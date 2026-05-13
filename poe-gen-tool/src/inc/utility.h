@@ -16,7 +16,8 @@
 
 namespace intel::tools::poe {
 
-[[nodiscard]] std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename);
+[[nodiscard]] std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
+                                                                     bool includeDeviceIds = true);
 
 [[nodiscard]] std::optional<std::string> retrievePIIDFromCert(std::string_view filename);
 

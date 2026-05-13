@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "cli_types.h"
 #include "utility.h"
 
 using namespace intel::tools::poe;
@@ -27,60 +28,6 @@ constexpr std::string_view VER_PRODUCTNAME_STR = "poe-gen-tool";
 #define POE_VERSION "9.9.9.9-dev"
 #endif
 constexpr std::string_view STRPRODUCTVER = POE_VERSION;
-
-enum class Command {
-    kNone,
-    kExtract,
-    kVersion,
-};
-
-enum class InputType {
-    kNone,
-    kPM,
-    kPckCert,
-    kQuote,
-};
-
-struct ParsedOptions {
-    InputType inputType = InputType::kNone;
-    Command command = Command::kNone;
-    std::string fileName;
-    bool verbFlag = false;
-};
-
-// Allows cxxopts to parse the --type parameter as enum
-std::istream& operator>>(std::istream& in, InputType& type) {
-    std::string token;
-    in >> token;
-
-    if (token == "pm") {
-        type = InputType::kPM;
-    } else if (token == "pck_cert") {
-        type = InputType::kPckCert;
-    } else if (token == "quote") {
-        type = InputType::kQuote;
-    } else {
-        in.setstate(std::ios::failbit);
-    }
-
-    return in;
-}
-
-// Allows cxxopts to parse the <command> param as enum
-std::istream& operator>>(std::istream& in, Command& command) {
-    std::string token;
-    in >> token;
-
-    if (token == "extract") {
-        command = Command::kExtract;
-    } else if (token == "version") {
-        command = Command::kVersion;
-    } else {
-        in.setstate(std::ios::failbit);
-    }
-
-    return in;
-}
 
 namespace {
 cxxopts::Options create_root_options() {
@@ -106,7 +53,7 @@ cxxopts::Options create_extract_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
 
-    options.custom_help("extract --type <pm|pck_cert|quote> <input_file>");
+    options.custom_help("extract --type <pm|pck_cert|quote> [--out <file>] [--no-deviceids] <input_file>");
     options.add_options()
         ("h,help", "Show this help message")
         ("t,type",
@@ -115,6 +62,9 @@ cxxopts::Options create_extract_options() {
          "  pck_cert : for PCK certificate (PEM format)\n"
          "  quote    : for quote",
          cxxopts::value<InputType>())
+        ("o,out", "Write JSON output to <file> instead of stdout",
+         cxxopts::value<std::string>())
+        ("no-deviceids", "Omit the deviceIds array from output (pm type only)")
         ("input_file", "Input file path", cxxopts::value<std::string>());
 
     options.parse_positional({"input_file"});
@@ -143,6 +93,8 @@ void show_extract_usage(const cxxopts::Options& options) {
     std::cout << options.help() << "\n";
     std::cout << "Examples:\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --out result.json\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --no-deviceids\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --verbose\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pck_cert pck_cert.pem\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type quote quote.dat\n\n";
@@ -150,13 +102,14 @@ void show_extract_usage(const cxxopts::Options& options) {
               << "  --verbose, -v   Show what is being done (can be placed before or after 'extract')\n\n";
     std::cout << "Notes:\n"
               << "  At the same time, you can only provide one and only one type for these "
-                 "three types: pm, pck_cert, quote.\n";
+                 "three types: pm, pck_cert, quote.\n"
+              << "  --no-deviceids applies to pm type only.\n";
 }
 
 }  // namespace
 
 // Returns ParsedOptions on success, or the exit code on error/early-exit.
-std::variant<ParsedOptions, int> parse_arg(int argc, const char* argv[]) {
+[[nodiscard]] std::variant<ParsedOptions, int> parse_arg(int argc, const char* argv[]) {
     auto rootOptions = create_root_options();
 
     if (argc == 1) {
@@ -248,6 +201,11 @@ std::variant<ParsedOptions, int> parse_arg(int argc, const char* argv[]) {
                 }
 
                 opts.fileName = extractResult["input_file"].as<std::string>();
+
+                if (extractResult.count("out")) {
+                    opts.outFile = extractResult["out"].as<std::string>();
+                }
+                opts.noDeviceIds = extractResult.count("no-deviceids") > 0;
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_extract_usage(extractOptions);
@@ -265,8 +223,6 @@ std::variant<ParsedOptions, int> parse_arg(int argc, const char* argv[]) {
 
 int main(int argc, const char* argv[]) {
     try {
-        int ret = 1;  // 1 = operational/runtime failure; 0 = success; 2 = usage error
-
         // parse the command options
         auto parseResult = parse_arg(argc, argv);
         if (auto* exitCode = std::get_if<int>(&parseResult)) {
@@ -286,68 +242,9 @@ int main(int argc, const char* argv[]) {
 
         if (opts.verbFlag) {
             std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            std::cout << "[INFO] Parameters:\n";
-            switch (opts.inputType) {
-                case InputType::kPM:
-                    std::cout << "  platform manifest file:   " << opts.fileName << "\n\n";
-                    break;
-                case InputType::kPckCert:
-                    std::cout << "  PCK Certificate:          " << opts.fileName << "\n\n";
-                    break;
-                case InputType::kQuote:
-                    std::cout << "  quote file:               " << opts.fileName << "\n\n";
-                    break;
-                default:
-                    break;
-            }
         }
-
-        switch (opts.inputType) {
-            case InputType::kPM: {
-                std::optional<std::string> piidAndPridsStr =
-                    retrievePIIDAndPRIDsFromPM(opts.fileName);
-                if (piidAndPridsStr) {
-                    std::cout << *piidAndPridsStr << '\n';
-                    ret = 0;
-                    if (opts.verbFlag) {
-                        std::cout << "[OK] Retrieved PIID and PRIDs from platform manifest successfully.\n";
-                    }
-                } else {
-                    std::cerr << "[ERROR]: Can NOT retrieve PIID and PRIDs from platform manifest.\n";
-                }
-                break;
-            }
-            case InputType::kPckCert: {
-                std::optional<std::string> piidStr = retrievePIIDFromCert(opts.fileName);
-                if (piidStr) {
-                    std::cout << *piidStr << '\n';
-                    ret = 0;
-                    if (opts.verbFlag) {
-                        std::cout << "[OK] Retrieved the PIID from PCK certificate successfully.\n";
-                    }
-                } else {
-                    std::cerr << "[ERROR]: Can NOT retrieve piid from PCK certificate.\n";
-                }
-                break;
-            }
-            case InputType::kQuote: {
-                std::optional<std::string> piidStr = retrievePIIDFromQuote(opts.fileName);
-                if (piidStr) {
-                    std::cout << *piidStr << '\n';
-                    ret = 0;
-                    if (opts.verbFlag) {
-                        std::cout << "[OK] Retrieved the PIID from Quote successfully.\n";
-                    }
-                } else {
-                    std::cerr << "[ERROR]: Can NOT retrieve piid from Quote.\n";
-                }
-                break;
-            }
-            default:
-                std::cerr << "[ERROR]: Input file was NOT provided.\n";
-                break;
-        }
-        return ret;
+        return run_extract(opts.inputType, opts.fileName, opts.verbFlag,
+                           opts.outFile, opts.noDeviceIds);
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: Unexpected exception: " << e.what() << '\n';
         return 1;

@@ -399,7 +399,8 @@ std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
     }
 }
 
-std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename) {
+std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
+                                                       bool includeDeviceIds) {
   try {
     auto file_ptr = open_file(filename);
     if (!file_ptr) {
@@ -496,7 +497,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename)
     std::ostringstream oss;
     oss << "{\n  \"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ",\n  \"platformInstanceId\" : \"";
     oss << extractLowerHexField(fileBuffer, pos + HEADER_LENGTH * 2, PIID_LENGTH)
-        << "\"," << std::endl;
+        << "\"";
 
     std::string numberOfPackagesString = fileBuffer.substr(
         pos + PLATFORM_INFO_LENGTH * 2 - PRID_NUMBER_LENGTH * 2, PRID_NUMBER_LENGTH * 2);
@@ -513,7 +514,14 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename)
     }
 
     pos = findIgnoreCase(fileBuffer, pairing_receipt_guid);
-    if (pos != std::string::npos) {
+    if (pos == std::string::npos) {
+        std::cerr << "ERROR: Failed to find the processor registration ID." << std::endl;
+        return std::nullopt;
+    }
+    if (!includeDeviceIds) {
+        oss << "\n}";
+    } else {
+        oss << ",\n";
         if (fileBuffer.length() < pos + FIRST_PRID_OFFSET_IN_PM * 2 + PRID_LENGTH * 2) {
             std::cerr << "ERROR: this is one invalid platform manifest, the size is too small. \n";
             return std::nullopt;
@@ -535,9 +543,6 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename)
                 << "\"";
         }
         oss << "]\n}";
-    } else {
-        std::cerr << "ERROR: Failed to find the processor registration ID." << std::endl;
-        return std::nullopt;
     }
     return oss.str();
   } catch (const std::invalid_argument& e) {

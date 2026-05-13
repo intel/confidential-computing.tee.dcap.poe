@@ -127,10 +127,15 @@ set(LINK_FLAGS
     -Wl,-z,relro,-z,now,-z,noexecstack
 )
 
-add_library(PoeGenToolUtility STATIC src/utility.cpp)
+add_library(PoeGenToolUtility STATIC
+    src/utility.cpp
+    src/commands/extract.cpp
+)
 
 target_include_directories(PoeGenToolUtility PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
 )
 
 target_compile_options(PoeGenToolUtility PRIVATE ${COMMON_FLAGS})

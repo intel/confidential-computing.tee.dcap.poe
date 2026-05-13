@@ -27,6 +27,7 @@ include(GoogleTest)
 add_executable(PoeGenToolTests
     UtilityUT.cpp
     POEToolUT.cpp
+    commands/ExtractUT.cpp
 )
 
 target_link_libraries(PoeGenToolTests PRIVATE
