@@ -29,18 +29,27 @@ Usage:
   -h, --help     Show command help
 
 Commands:
-  extract   Extract PIID/PRID from pm, pck_cert, or quote
-
-  version   Show tool version
+  extract     Extract PIID/PRID from pm, pck_cert, or quote
+  generate    Generate the unsigned PoE context envelope (poe.ctx.cbor)
+  derive-tbs  Derive COSE Sig_Structure (to-be-signed) bytes from poe.ctx.cbor
+  cat-sig     Assemble the final signed CoRIM from poe.ctx.cbor + external
+              raw ECDSA P-384 signature
+  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)
+  version     Show tool version
 
 Global options:
   --verbose can be placed before or after <command>
 
 Examples:
-  poe-gen-tool extract --help
-  poe-gen-tool extract --type pm        platform_manifest.bin
-  poe-gen-tool extract --type pck_cert  pck_cert.pem
-  poe-gen-tool extract --type quote     quote.dat
+  poe-gen-tool extract    --help
+  poe-gen-tool extract    --type pm        platform_manifest.bin
+  poe-gen-tool extract    --type pck_cert  pck_cert.pem
+  poe-gen-tool extract    --type quote     quote.dat
+  poe-gen-tool generate   --signer-name "Intel Corp" --owner "ACME" \
+                          --kid 000102...2e2f --out poe.ctx.cbor platform_identifiers.json
+  poe-gen-tool derive-tbs --out poe.tbs.bin poe.ctx.cbor
+  poe-gen-tool cat-sig    --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
+  poe-gen-tool sign       --key signer.key --out poe.signed.corim poe.ctx.cbor
   poe-gen-tool version
 ```
 
@@ -71,9 +80,301 @@ Notes:
 ```
 
 
-## Output Format
+### `generate` Command
 
-The `extract` command outputs JSON to stdout.
+```
+Usage:
+  poe-gen-tool generate [options] <platform_identifiers.json>
+
+Options:
+  -h, --help                  Show this help message
+  -o, --out FILE              Output path (default: poe.ctx.cbor)
+  -c, --config FILE           YAML configuration file (CLI flags override values from this file)
+      --signer-name NAME      COSE signer-name (required unless --cert provides a CN)
+      --owner OWNER           CoRIM owner string (required)
+      --kid HEX               COSE key-id, hex-encoded SHA-384 of the signing
+                              public key (96 hex chars = 48 bytes).
+                              Required unless --pubkey, --cert, or --cert-chain
+                              is supplied (in which case it is auto-derived).
+      --pubkey FILE           PEM SubjectPublicKeyInfo. Auto-derives --kid as
+                              SHA-384(SPKI) per RFC 9360. Mutually exclusive
+                              with --cert.
+      --cert FILE             PEM X.509 certificate. Auto-derives --kid as
+                              SHA-384(SPKI), and uses the subject CN as a
+                              fallback for --signer-name when --signer-name
+                              is not given. Mutually exclusive with --pubkey.
+      --cert-chain FILE       PEM bundle of X.509 certificates, leaf first,
+                              root last. Embedded into the ctx envelope under
+                              internal key 2 (mapped to COSE x5chain / RFC 9360
+                              header label 33 by the downstream assembler).
+                              Leaf must be EC P-384 (ES384). When --pubkey or
+                              --cert is also supplied, the leaf must match the
+                              signing key.
+      --issue-date DATE       Issue date in YYYY-MM-DD format (default: today, UTC)
+      --expiration-date DATE  Expiration date in YYYY-MM-DD format (default: issue-date + 1 year)
+      --url URL               Distribution URL (optional; omitted from the
+                              COSE protected header when not set)
+
+Input:
+  <platform_identifiers.json>  JSON object produced by `poe-gen-tool extract`,
+                               must contain at least the `platformInstanceId` field.
+
+Examples:
+  poe-gen-tool generate --signer-name "Intel Corp" --owner "ACME" \
+                        --kid 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f \
+                        --out poe.ctx.cbor platform_identifiers.json
+
+  poe-gen-tool generate --config gen.yml platform_identifiers.json
+
+  # CLI overrides config:
+  poe-gen-tool generate --config gen.yml --owner "Override Owner" platform_identifiers.json
+```
+
+#### Output: `poe.ctx.cbor`
+
+The `generate` command writes the **unsigned PoE context envelope**:
+
+```cddl
+poe-ctx = {
+  0 : bstr,  ; protected-bstr  — CBOR-encoded COSE protected header map
+  1 : bstr,  ; payload-bstr    — CBOR-encoded #6.501-tagged CoRIM
+}
+```
+
+A formal CDDL schema is provided at [`schemas/poe-ctx.cddl`](schemas/poe-ctx.cddl).
+
+This file is the **pre-signing artifact**. The `derive-tbs` sub-command
+(or the development helper `scripts/assemble_corim.py`) consumes this
+envelope to derive the COSE `Sig_structure` bytes that an external signer
+must sign. The `cat-sig` sub-command then folds the resulting raw
+signature back into a final `COSE_Sign1`-tagged CoRIM.
+
+#### Configuration File Format
+
+When `--config FILE` is supplied, the tool reads a YAML file with the
+following keys (all optional; any field can be overridden on the CLI):
+
+```yaml
+signer_name:      "Intel Corp"
+owner:            "ACME Owner"
+kid:              "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"  # 96 hex chars (SHA-384 of the signing key)
+validity_days:    365                                # optional, in (0, 36500]; default 365
+distribution_url: "https://example.com/corim"        # optional; omitted from the COSE protected header when unset
+
+# Optional signer-identity sources (mirror --pubkey / --cert / --cert-chain).
+# pubkey_file and cert_file are mutually exclusive.
+pubkey_file:      "/etc/poe/signer-pub.pem"          # auto-derives kid
+cert_file:        "/etc/poe/signer.pem"              # auto-derives kid; CN fallback for signer_name
+cert_chain_file:  "/etc/poe/signer-chain.pem"        # leaf -> root; embedded as COSE x5chain
+```
+
+When any of `pubkey_file`, `cert_file`, or `cert_chain_file` is set (or the
+matching CLI flag is used), `kid` is auto-derived as `SHA-384(SubjectPublicKeyInfo)`
+from the supplied key/cert/leaf and need not be set explicitly. If `kid` is
+also supplied, it must match the derived value or `generate` exits with code 1.
+
+Required fields (`signer_name`, `owner`, `kid`) must be supplied either via
+the config file or via the CLI flags; otherwise the command exits with an
+error. The `--issue-date` and `--expiration-date` flags are CLI-only and are
+not read from the config file.
+
+A fully-commented template is shipped alongside the tool at
+[`poe-gen-tool.yml.sample`](poe-gen-tool.yml.sample). Copy it to
+`poe-gen-tool.yml` (the default path the tool looks for in the current
+directory when `--config` is not given) and edit the values:
+
+```bash
+cp poe-gen-tool/poe-gen-tool.yml.sample ./poe-gen-tool.yml
+$EDITOR ./poe-gen-tool.yml
+```
+
+Note: the repository intentionally does **not** ship a ready-to-load
+`poe-gen-tool.yml` — only the `.sample`. This avoids accidentally signing a
+production CoRIM with placeholder credentials when the tool is run from the
+source tree.
+
+#### Exit codes
+
+| Code | Meaning                                                      |
+|:----:|--------------------------------------------------------------|
+|  0   | Success                                                      |
+|  1   | Runtime error (I/O, JSON/YAML parse, CBOR build, validation) |
+|  2   | CLI usage error (missing/unknown option, wrong argument)     |
+
+
+### `derive-tbs` Command
+
+```
+Usage:
+  poe-gen-tool derive-tbs [--out <file>] <poe.ctx.cbor>
+
+Options:
+  -h, --help        Show this help message
+  -o, --out FILE    Output path for the TBS bytes (default: <input_file>.tbs)
+
+Input:
+  <poe.ctx.cbor>    Unsigned PoE context envelope produced by `generate`.
+
+Examples:
+  poe-gen-tool derive-tbs poe.ctx.cbor
+  poe-gen-tool derive-tbs --out poe.tbs.bin poe.ctx.cbor
+```
+
+`derive-tbs` extracts the protected header and payload byte-strings from a
+`poe.ctx.cbor` envelope and writes the COSE `Sig_Structure` (RFC 9052 §4.4)
+bytes that an external signer must consume:
+
+```cddl
+Sig_Structure = [
+  context        : "Signature1",
+  body_protected : bstr,   ; protected-bstr from poe.ctx.cbor (key 0)
+  external_aad   : bstr,   ; empty bstr (h'') — no AAD for PoE
+  payload        : bstr    ; payload-bstr from poe.ctx.cbor (key 1)
+]
+```
+
+The output file contains the CBOR-encoded `Sig_Structure` and is intended
+to be fed directly to a signer which must compute `SHA-384` over the bytes 
+and produce a raw `r || s` ECDSA P-384 signature (96 bytes total). 
+The resulting signature is folded back into a `COSE_Sign1` CoRIM by the
+`cat-sig` sub-command.
+
+Example external signing with OpenSSL:
+
+```bash
+poe-gen-tool derive-tbs poe.ctx.cbor                       # → poe.ctx.cbor.tbs
+openssl dgst -sha384 -sign signer_key.pem \
+             -out signature.der poe.ctx.cbor.tbs           # DER signature
+```
+
+Existing destination files are overwritten silently.
+
+#### Exit codes
+
+| Code | Meaning                                                      |
+|:----:|--------------------------------------------------------------|
+|  0   | Success                                                      |
+|  1   | Runtime error (I/O, invalid CBOR, missing/malformed fields)  |
+|  2   | CLI usage error (missing/unknown option, wrong argument)     |
+
+
+### `cat-sig` Command
+
+```
+Usage:
+  poe-gen-tool cat-sig --sig <file> [--out <file>] <poe.ctx.cbor>
+
+Options:
+  -h, --help        Show this help message
+  -s, --sig FILE    ECDSA P-384 signature produced by the external signer
+                    over the `derive-tbs` output. Accepts either a raw
+                    96-byte `r || s` or an ASN.1 DER `Ecdsa-Sig-Value`
+                    (RFC 3279) — auto-detected by size.
+  -o, --out FILE    Output path for the signed CoRIM
+                    (default: <input_file>.signed.corim)
+
+Input:
+  <poe.ctx.cbor>    Context envelope produced by `generate`. MUST embed an
+                    x5chain (use `generate --cert-chain ...`); cat-sig will
+                    refuse to run on a chain-less envelope.
+
+Examples:
+  poe-gen-tool cat-sig --sig poe.sig.bin poe.ctx.cbor
+  poe-gen-tool cat-sig --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
+```
+
+`cat-sig` assembles the final, wire-format untagged `COSE_Sign1` (RFC 9052):
+
+```cddl
+COSE_Sign1 = [
+  protected   : bstr,            ; protected-bstr from poe.ctx.cbor (key 0)
+  unprotected : { 33 => x5chain }, ; RFC 9360 §2 x5chain (key 33), copied
+                                   ; from poe.ctx.cbor (key 2)
+  payload     : bstr,            ; payload-bstr from poe.ctx.cbor (key 1)
+  signature   : bstr             ; raw 96-byte ECDSA P-384 r||s
+]
+```
+
+Before writing any output, `cat-sig` **verifies** the supplied signature
+against the leaf certificate (`x5chain[0]`) using `ECDSA P-384 / SHA-384`.
+If verification fails the command exits with code 1 and **no output file
+is created** — this protects you from shipping a CoRIM the verifier would
+reject.
+
+End-to-end signing flow:
+
+```bash
+poe-gen-tool derive-tbs poe.ctx.cbor                        # → poe.ctx.cbor.tbs
+openssl dgst -sha384 -sign signer_key.pem \
+             -out poe.sig.bin poe.ctx.cbor.tbs              # DER signature
+poe-gen-tool cat-sig --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
+```
+
+Existing destination files are overwritten silently.
+
+#### Exit codes
+
+| Code | Meaning                                                          |
+|:----:|------------------------------------------------------------------|
+|  0   | Success (signature verified, signed CoRIM written)               |
+|  1   | Runtime error (I/O, invalid CBOR, missing x5chain, sig wrong     |
+|      | length, signature does NOT verify against leaf cert)             |
+|  2   | CLI usage error (missing/unknown option, wrong argument)         |
+
+
+### `sign` Command
+
+```
+Usage:
+  poe-gen-tool sign --key <pem> [--out <file>] <poe.ctx.cbor>
+
+Options:
+  -h, --help        Show this help message
+  -k, --key FILE    PEM-encoded EC P-384 private key (unencrypted)
+  -o, --out FILE    Output path for the signed CoRIM
+                    (default: <input_file>.signed.corim)
+
+Input:
+  <poe.ctx.cbor>    Context envelope produced by `generate`. MUST embed an
+                    x5chain (use `generate --cert-chain ...`); sign will
+                    refuse to run on a chain-less envelope.
+
+Examples:
+  poe-gen-tool sign --key signer.key poe.ctx.cbor
+  poe-gen-tool sign --key signer.key --out poe.signed.corim poe.ctx.cbor
+```
+
+`sign` is the in-process counterpart of the `derive-tbs` + `cat-sig` pair:
+it reads the unsigned `poe.ctx.cbor`, signs it locally with `ES384`
+(`ECDSA P-384 / SHA-384`) using the supplied PEM key, and writes the same
+wire-format untagged `COSE_Sign1` CoRIM that `cat-sig` would produce.
+
+Use `sign` when the private key material is available on the same host
+running the tool. When the key lives in an external signer (the key file
+is never present on this host, or it sits behind an external API), use the
+`derive-tbs` + `cat-sig` flow instead.
+
+Before signing, the tool verifies that the supplied private key matches the
+public key in `x5chain[0]`; on mismatch it exits with code 1 and writes no
+output. After signing, the produced signature is self-verified against the
+leaf cert as an extra safety net.
+
+Encrypted PEM private keys are **refused** with a clear error message;
+decrypt the key first (`openssl pkey -in signer.key.enc -out signer.key`)
+or use the external-signer flow.
+
+Existing destination files are overwritten silently.
+
+#### Exit codes
+
+| Code | Meaning                                                          |
+|:----:|------------------------------------------------------------------|
+|  0   | Success (CoRIM signed and self-verified)                         |
+|  1   | Runtime error (I/O, invalid CBOR, missing x5chain, key not on    |
+|      | P-384, key does not match leaf cert, encrypted PEM)              |
+|  2   | CLI usage error (missing/unknown option, wrong argument)         |
+
+
 The output includes a `syntaxVersion` field (currently `1`) that identifies the format version.
 Consumers should check this value before parsing to ensure compatibility with the expected format.
 

@@ -1,0 +1,30 @@
+; CDDL schema for `poe.ctx.cbor` — the unsigned PoE context envelope
+; produced by `poe-gen-tool generate` and consumed by the future
+; `derive-tbs` / `cat-sig` sub-commands (or, during development, by
+; `scripts/assemble_corim.py`).
+;
+; The envelope carries the pieces a downstream signer needs in order
+; to construct the COSE `Sig_structure` and assemble the final
+; `COSE_Sign1` CoRIM:
+;
+;   * the CBOR-encoded COSE protected header map (key 0)
+;   * the CBOR-encoded #6.501-tagged CoRIM payload   (key 1)
+;   * an optional ordered x5chain (key 2), embedded only when the
+;     generator was invoked with `--cert-chain <bundle.pem>`. The
+;     downstream assembler maps this to COSE unprotected header label
+;     33 (RFC 9360 x5chain).
+;
+; Note: this is NOT a COSE `Sig_structure` itself. The header and
+; payload fields are stored as opaque byte strings so that the signer
+; can re-emit them verbatim when deriving the bytes-to-be-signed.
+;
+; Label policy: integer labels in this map are PRIVATE to the
+; poe-gen-tool <-> assembler contract. They are NOT COSE labels and
+; have no relation to the COSE header label registry. New labels MUST
+; be added to this schema before being emitted by the generator.
+
+poe-ctx = {
+  0   : bstr,        ; protected-bstr — CBOR-encoded COSE protected header map
+  1   : bstr,        ; payload-bstr   — CBOR-encoded #6.501-tagged CoRIM
+  ? 2 : [+ bstr],    ; optional x5chain — DER X.509 certs, leaf first, root last
+}

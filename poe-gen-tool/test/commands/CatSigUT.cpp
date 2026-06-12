@@ -1,0 +1,435 @@
+/*
+ * Copyright (C) 2026 Intel Corporation. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#include "../ctx_test_helpers.h"
+#include "../pem_test_helpers.h"
+#include "../poe_tool_test_helpers.h"
+#include "cat_sig.h"
+#include "cbor_helpers.h"
+#include "cli_types.h"
+#include "cose_utils.h"
+
+#include <cbor.h>
+#include <openssl/bn.h>
+#include <openssl/ec.h>
+#include <openssl/ecdsa.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace intel::tools::poe;
+using namespace intel::tools::poe::test_helpers;
+
+namespace {
+
+// ─── Cert/key helpers ────────────────────────────────────────────────────────
+// ECDSA P-384 raw r||s (96 bytes) over `tbs` using `pkey`.
+std::vector<uint8_t> sign_raw_es384(EVP_PKEY* pkey, const std::vector<uint8_t>& tbs) {
+    std::unique_ptr<EVP_MD_CTX, OsslDel<EVP_MD_CTX, EVP_MD_CTX_free>> ctx{EVP_MD_CTX_new()};
+    EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha384(), nullptr, pkey);
+    EVP_DigestSignUpdate(ctx.get(), tbs.data(), tbs.size());
+    std::size_t sig_len = 0;
+    EVP_DigestSignFinal(ctx.get(), nullptr, &sig_len);
+    std::vector<uint8_t> der(sig_len);
+    EVP_DigestSignFinal(ctx.get(), der.data(), &sig_len);
+    der.resize(sig_len);
+
+    const uint8_t* p = der.data();
+    std::unique_ptr<ECDSA_SIG, OsslDel<ECDSA_SIG, ECDSA_SIG_free>> sig{
+        d2i_ECDSA_SIG(nullptr, &p, static_cast<long>(der.size()))};
+    const BIGNUM* r;
+    const BIGNUM* s;
+    ECDSA_SIG_get0(sig.get(), &r, &s);
+    std::vector<uint8_t> raw(96, 0);
+    BN_bn2binpad(r, raw.data(),       48);
+    BN_bn2binpad(s, raw.data() + 48,  48);
+    return raw;
+}
+
+class CatSigTest : public ::testing::Test {
+protected:
+    std::filesystem::path tmpDir;
+    void SetUp() override    { tmpDir = make_tmp_dir("poe_cat_sig_test"); }
+    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+};
+
+}  // namespace
+
+// ─── Happy paths ─────────────────────────────────────────────────────────────
+
+TEST_F(CatSigTest, HappyPath_RealEcdsa_WritesSign1) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "poe.ctx.cbor";
+    const auto sig_path = tmpDir / "poe.sig.raw";
+    const auto out_path = tmpDir / "poe.signed.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+
+    const auto tbs = compute_tbs(kProt, kPay);
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), tbs));
+
+    CatSigParams p;
+    p.inputFile     = ctx_path.string();
+    p.signatureFile = sig_path.string();
+    p.outFile       = out_path.string();
+    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+
+    // Parse back the COSE_Sign1 and assert structure.
+    const auto sign1_bytes = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
+    ASSERT_TRUE(cbor_isa_array(s1.get()));
+    ASSERT_EQ(cbor_array_size(s1.get()), 4u);
+    auto* arr = cbor_array_handle(s1.get());
+    EXPECT_TRUE(cbor_isa_bytestring(arr[0]));   // protected_bstr
+    ASSERT_TRUE(cbor_isa_map(arr[1]));          // unprotected
+    EXPECT_TRUE(cbor_isa_bytestring(arr[2]));   // payload_bstr
+    ASSERT_TRUE(cbor_isa_bytestring(arr[3]));   // raw signature
+    EXPECT_EQ(cbor_bytestring_length(arr[3]), 96u);
+
+    // Unprotected header MUST contain key 33 (x5chain) as an array.
+    cbor_pair* up = cbor_map_handle(arr[1]);
+    ASSERT_EQ(cbor_map_size(arr[1]), 1u);
+    ASSERT_TRUE(cbor_isa_uint(up[0].key));
+    EXPECT_EQ(cbor_get_int(up[0].key), 33u);
+    EXPECT_TRUE(cbor_isa_array(up[0].value));
+    EXPECT_EQ(cbor_array_size(up[0].value), 1u);
+}
+
+TEST_F(CatSigTest, HappyPath_DefaultOutputPath) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "x.ctx.cbor";
+    const auto sig_path = tmpDir / "x.sig.raw";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile     = ctx_path.string();
+    p.signatureFile = sig_path.string();
+    ASSERT_EQ(run_cat_sig(p), 0);
+    EXPECT_TRUE(std::filesystem::exists(ctx_path.string() + ".signed.corim"));
+}
+
+TEST_F(CatSigTest, HappyPath_MultiCertX5chain_PreservedInOrder) {
+    // Two leaf-shaped DERs in chain; cat-sig must preserve order.
+    auto leaf  = make_ephemeral_cert();
+    auto inter = make_ephemeral_cert();  // any DER blob; verify still uses chain[0]=leaf
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der, inter.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile     = ctx_path.string();
+    p.signatureFile = sig_path.string();
+    p.outFile       = out_path.string();
+    ASSERT_EQ(run_cat_sig(p), 0);
+
+    const auto sign1_bytes = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    auto** chain = cbor_array_handle(
+        cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value);
+    ASSERT_EQ(cbor_array_size(cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value), 2u);
+    const std::vector<uint8_t> c0(cbor_bytestring_handle(chain[0]),
+                                  cbor_bytestring_handle(chain[0]) + cbor_bytestring_length(chain[0]));
+    const std::vector<uint8_t> c1(cbor_bytestring_handle(chain[1]),
+                                  cbor_bytestring_handle(chain[1]) + cbor_bytestring_length(chain[1]));
+    EXPECT_EQ(c0, leaf.der);
+    EXPECT_EQ(c1, inter.der);
+}
+
+TEST_F(CatSigTest, OverwritesExistingOutputSilently) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+    write_all(out_path, {0xDE, 0xAD, 0xBE, 0xEF});
+
+    CatSigParams p;
+    p.inputFile     = ctx_path.string();
+    p.signatureFile = sig_path.string();
+    p.outFile       = out_path.string();
+    ASSERT_EQ(run_cat_sig(p), 0);
+    EXPECT_NE(read_all(out_path), (std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));
+}
+
+// ─── Negative paths — no output must be created on any failure ───────────────
+
+TEST_F(CatSigTest, TamperedSignature_Rejected_NoOutput) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    auto sig = sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay));
+    sig[0] ^= 0xFF;
+    write_all(sig_path, sig);
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string(); p.outFile = out_path.string();
+    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+TEST_F(CatSigTest, TamperedPayload_Rejected_NoOutput) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+    // Sign over kPay, then build ctx with a DIFFERENT payload.
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+    const std::vector<uint8_t> tampered_pay = {0xA1, 0x01, 0x02};  // {1:2}
+    write_all(ctx_path, build_ctx(kProt, tampered_pay, {leaf.der}));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string(); p.outFile = out_path.string();
+    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+TEST_F(CatSigTest, SigWrongLength_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    // 50 zero bytes: not 96B raw and not parseable as DER (0x00 != 0x30 SEQUENCE).
+    write_all(sig_path, std::vector<uint8_t>(50, 0));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(CatSigTest, HappyPath_DerSignature_Accepted) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.der";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+
+    // Produce a DER signature directly via EVP_DigestSign (no raw conversion).
+    const auto tbs = compute_tbs(kProt, kPay);
+    std::unique_ptr<EVP_MD_CTX, OsslDel<EVP_MD_CTX, EVP_MD_CTX_free>> ctx{EVP_MD_CTX_new()};
+    EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha384(), nullptr, leaf.key.get());
+    EVP_DigestSignUpdate(ctx.get(), tbs.data(), tbs.size());
+    std::size_t der_len = 0;
+    EVP_DigestSignFinal(ctx.get(), nullptr, &der_len);
+    std::vector<uint8_t> der_sig(der_len);
+    EVP_DigestSignFinal(ctx.get(), der_sig.data(), &der_len);
+    der_sig.resize(der_len);
+    ASSERT_NE(der_sig.size(), 96u) << "DER signature must differ in size from raw r||s";
+    write_all(sig_path, der_sig);
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = out_path.string();
+    ASSERT_EQ(run_cat_sig(p), 0);
+
+    // Final Sign1 must still embed the normalized 96-byte raw signature.
+    auto out_bytes = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded loaded(cbor_load(out_bytes.data(), out_bytes.size(), &lr));
+    ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
+    ASSERT_TRUE(cbor_isa_array(loaded.get()));
+    auto* arr = cbor_array_handle(loaded.get());
+    ASSERT_TRUE(cbor_isa_bytestring(arr[3]));
+    EXPECT_EQ(cbor_bytestring_length(arr[3]), 96u);
+}
+
+TEST_F(CatSigTest, DerSignature_Tampered_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.der";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+
+    // Build a valid DER signature, then flip a byte in its integer payload.
+    const auto raw = sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay));
+    // Re-encode as DER via OpenSSL helpers used in production code.
+    std::unique_ptr<BIGNUM, OsslDel<BIGNUM, BN_free>> r{BN_bin2bn(raw.data(),      48, nullptr)};
+    std::unique_ptr<BIGNUM, OsslDel<BIGNUM, BN_free>> s{BN_bin2bn(raw.data() + 48, 48, nullptr)};
+    std::unique_ptr<ECDSA_SIG, OsslDel<ECDSA_SIG, ECDSA_SIG_free>> sig{ECDSA_SIG_new()};
+    ECDSA_SIG_set0(sig.get(), r.release(), s.release());
+    const int dl = i2d_ECDSA_SIG(sig.get(), nullptr);
+    std::vector<uint8_t> der(static_cast<std::size_t>(dl));
+    auto* dp = der.data();
+    i2d_ECDSA_SIG(sig.get(), &dp);
+    der.back() ^= 0x01;  // tamper last byte of `s`
+    write_all(sig_path, der);
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = out_path.string();
+    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+TEST_F(CatSigTest, MissingX5chain_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(ctx_path, build_ctx(kProt, kPay, /*x5chain=*/{}));  // no key 2
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(CatSigTest, X5chainEmpty_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    using namespace cbor_helpers;
+    auto m = cbor_map(3);
+    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
+    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(2), cbor_arr(0));  // empty array
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, serialize(std::move(m)));
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, X5chainNotArray_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    using namespace cbor_helpers;
+    auto m = cbor_map(3);
+    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
+    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(2), cbor_bstr(std::vector<uint8_t>{0x01}));  // bstr, not array
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, serialize(std::move(m)));
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, X5chainLeafNotValidDer_Rejected) {
+    using namespace cbor_helpers;
+    auto m = cbor_map(3);
+    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
+    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
+    auto chain = cbor_arr(1);
+    arr_push(chain.get(), cbor_bstr(std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));  // garbage
+    map_add(m.get(), cbor_u(2), std::move(chain));
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, serialize(std::move(m)));
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(sig_path, std::vector<uint8_t>(96, 0));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, CtxNotValidCbor_Rejected) {
+    const auto ctx_path = tmpDir / "garbage.bin";
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(ctx_path, std::vector<uint8_t>{0xFF, 0xFF, 0xFF, 0xFF, 0xFF});
+    write_all(sig_path, std::vector<uint8_t>(96, 0));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, CtxNotMap_Rejected) {
+    using namespace cbor_helpers;
+    auto a = cbor_arr(1);
+    arr_push(a.get(), cbor_u(1));
+    const auto ctx_path = tmpDir / "arr.cbor";
+    write_all(ctx_path, serialize(std::move(a)));
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(sig_path, std::vector<uint8_t>(96, 0));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, CtxFileMissing_Rejected) {
+    CatSigParams p;
+    p.inputFile     = (tmpDir / "nope.cbor").string();
+    p.signatureFile = (tmpDir / "nope.raw").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+TEST_F(CatSigTest, SignatureFileMissing_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+
+    CatSigParams p;
+    p.inputFile     = ctx_path.string();
+    p.signatureFile = (tmpDir / "missing.raw").string();
+    EXPECT_NE(run_cat_sig(p), 0);
+}
+
+// ─── cat-sig — CLI parsing tests ─────────────────────────────────────────────
+
+TEST(CatSigParseTest, Help_ReturnsZero) {
+    auto r = runParse({"poe-gen-tool", "cat-sig", "--help"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 0);
+}
+
+TEST(CatSigParseTest, NoInputFile_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "cat-sig", "--sig", "x.raw"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 2);
+}
+
+TEST(CatSigParseTest, NoSig_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "cat-sig", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 2);
+}
+
+TEST(CatSigParseTest, AllArgs_Parsed) {
+    auto r = runParse({"poe-gen-tool", "cat-sig",
+                       "--sig", "sig.raw", "--out", "out.corim", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    EXPECT_EQ(opts.command,       Command::kCatSig);
+    EXPECT_EQ(opts.fileName,      "poe.ctx.cbor");
+    EXPECT_EQ(opts.signatureFile, "sig.raw");
+    EXPECT_EQ(opts.outFile,       "out.corim");
+}
+
+TEST(CatSigParseTest, ShortFlags_Parsed) {
+    auto r = runParse({"poe-gen-tool", "cat-sig",
+                       "-s", "sig.raw", "-o", "out.corim", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    EXPECT_EQ(opts.command,       Command::kCatSig);
+    EXPECT_EQ(opts.signatureFile, "sig.raw");
+    EXPECT_EQ(opts.outFile,       "out.corim");
+}

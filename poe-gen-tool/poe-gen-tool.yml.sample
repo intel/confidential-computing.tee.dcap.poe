@@ -1,0 +1,51 @@
+# =============================================================================
+# Sample configuration for `poe-gen-tool generate`.
+#
+# Copy this file to `poe-gen-tool.yml` (in your working directory, or at any
+# path passed via `-c/--config FILE`) and edit the values to suit your
+# deployment. Any field can also be overridden on the command line; CLI flags
+# take precedence over values read from this file.
+#
+# Required fields: signer_name, owner, kid.
+# (They may be supplied either here or via CLI flags; otherwise the command
+# exits with an error.)
+#
+# CLI-only flags (not read from this file):
+#   --issue-date YYYY-MM-DD       defaults to today (UTC)
+#   --expiration-date YYYY-MM-DD  defaults to issue-date + validity_days
+# =============================================================================
+
+# Human-readable name placed in the COSE signer-name header.
+signer_name: "Intel Corporation"
+
+# CoRIM `corim-meta-map.signer.entity-name` — the platform owner / issuing org.
+owner: "My Platform Owner"
+
+# COSE key-id: hex-encoded SHA-384 of the signing public key.
+# Must be exactly 96 hex characters (48 bytes). Example below is all-zero
+# placeholder — REPLACE with your real key id.
+kid: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+
+# Validity window length in days, used when --expiration-date is not given
+# on the command line. Allowed range: (0, 36500]. Default: 365.
+validity_days: 365
+
+# Optional. URL placed in the COSE distribution-url header. If omitted, the
+# header is not emitted at all (no default is applied).
+# distribution_url: "https://example.com/corim"
+
+# -----------------------------------------------------------------------------
+# Optional signer identity sources.
+#
+# When set, `kid` above is auto-derived as SHA-384 of the SubjectPublicKeyInfo
+# (RFC 9360 §2). `pubkey_file` and `cert_file` are mutually exclusive.
+# If `cert_file` is used, its subject CN is also used as `signer_name` when
+# the latter is not otherwise provided.
+#
+# `cert_chain_file` is a PEM bundle in leaf-to-root order; its contents are
+# embedded in the signed CoRIM as the COSE x5chain unprotected header
+# (label 33). The verifier uses this chain to validate the signature.
+# -----------------------------------------------------------------------------
+# pubkey_file:     "/path/to/signer_pub.pem"
+# cert_file:       "/path/to/signer.pem"
+# cert_chain_file: "/path/to/chain.pem"

@@ -27,12 +27,20 @@ include(GoogleTest)
 add_executable(PoeGenToolTests
     UtilityUT.cpp
     POEToolUT.cpp
+    AtomicFileUT.cpp
+    KeyLoaderUT.cpp
+    CertChainUT.cpp
     commands/ExtractUT.cpp
+    commands/GenerateUT.cpp
+    commands/DeriveTbsUT.cpp
+    commands/CatSigUT.cpp
+    commands/SignUT.cpp
 )
 
 target_link_libraries(PoeGenToolTests PRIVATE
     PoeGenToolUtility
     cxxopts
+    yaml-cpp
     GTest::gtest
     GTest::gtest_main
 )

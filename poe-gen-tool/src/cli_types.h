@@ -10,12 +10,17 @@
 #include <variant>
 
 #include "commands/extract.h"
+#include "commands/generate.h"
 
 namespace intel::tools::poe {
 
 enum class Command {
     kNone,
     kExtract,
+    kGenerate,
+    kDeriveTbs,
+    kCatSig,
+    kSign,
     kVersion,
 };
 
@@ -26,6 +31,14 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
 
     if (token == "extract") {
         command = Command::kExtract;
+    } else if (token == "generate") {
+        command = Command::kGenerate;
+    } else if (token == "derive-tbs") {
+        command = Command::kDeriveTbs;
+    } else if (token == "cat-sig") {
+        command = Command::kCatSig;
+    } else if (token == "sign") {
+        command = Command::kSign;
     } else if (token == "version") {
         command = Command::kVersion;
     } else {
@@ -36,12 +49,34 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
 }
 
 struct ParsedOptions {
-    InputType inputType = InputType::kNone;
-    Command command = Command::kNone;
+    InputType   inputType    = InputType::kNone;
+    Command     command      = Command::kNone;
     std::string fileName;
     std::string outFile;
-    bool verbFlag    = false;
-    bool noDeviceIds = false;
+    std::string signatureFile;  // cat-sig only: raw 96-byte ECDSA P-384 r||s
+    std::string keyFile;        // sign only: PEM EC P-384 private key
+    bool        verbFlag     = false;
+    bool        noDeviceIds  = false;
+
+    // Subcommand-specific options. Only the field corresponding to the
+    // selected `command` is meaningful; the others remain default-constructed.
+    struct GenerateOptions {
+        std::string configFile;
+        std::string signerName;
+        std::string owner;
+        std::string kid;
+        std::string issueDate;
+        std::string expirationDate;
+        std::string distributionUrl;
+        // Signer identity sources (mutually exclusive at validation time):
+        //   pubkeyFile     -- PEM SubjectPublicKeyInfo; auto-derives kid
+        //   certFile       -- PEM X.509 cert; auto-derives kid, CN -> signerName fallback
+        // x5chain bundle to embed in the COSE unprotected header (RFC 9360):
+        //   certChainFile  -- PEM bundle, leaf first, root last
+        std::string pubkeyFile;
+        std::string certFile;
+        std::string certChainFile;
+    } generate;
 };
 
 }  // namespace intel::tools::poe

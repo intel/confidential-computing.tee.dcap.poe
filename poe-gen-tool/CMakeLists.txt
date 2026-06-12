@@ -54,6 +54,33 @@ set_target_properties(OpenSSL::Crypto PROPERTIES
 )
 add_dependencies(OpenSSL::Crypto openssl_ext)
 
+# ── libcbor 0.11.0 ────────────────────────────────────────────────────────────
+set(LIBCBOR_INSTALL_DIR "${CMAKE_BINARY_DIR}/libcbor-install")
+
+ExternalProject_Add(libcbor_ext
+    URL             "https://github.com/PJK/libcbor/archive/refs/tags/v0.11.0.tar.gz"
+    URL_HASH        SHA256=89e0a83d16993ce50651a7501355453f5250e8729dfc8d4a251a78ea23bb26d7
+    PREFIX          ${CMAKE_BINARY_DIR}/libcbor
+    CMAKE_ARGS
+        -DCMAKE_INSTALL_PREFIX=${LIBCBOR_INSTALL_DIR}
+        -DWITH_EXAMPLES=OFF
+        -DCMAKE_BUILD_TYPE=Release
+    BUILD_BYPRODUCTS ${LIBCBOR_INSTALL_DIR}/lib/libcbor.a
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    LOG_DOWNLOAD  TRUE
+    LOG_CONFIGURE TRUE
+    LOG_BUILD     TRUE
+    LOG_INSTALL   TRUE
+)
+
+file(MAKE_DIRECTORY "${LIBCBOR_INSTALL_DIR}/include")
+add_library(libcbor STATIC IMPORTED GLOBAL)
+set_target_properties(libcbor PROPERTIES
+    IMPORTED_LOCATION             "${LIBCBOR_INSTALL_DIR}/lib/libcbor.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${LIBCBOR_INSTALL_DIR}/include"
+)
+add_dependencies(libcbor libcbor_ext)
+
 find_package(Threads REQUIRED)
 
 # Set C++ standard to C++20 (required for modern features)
@@ -114,6 +141,31 @@ endif()
 add_library(cxxopts INTERFACE)
 target_include_directories(cxxopts INTERFACE ${cxxopts_SOURCE_DIR}/include)
 
+# ── yaml-cpp 0.8.0 (YAML config file support) ─────────────────────────────────
+set(YAML_CPP_BUILD_TESTS   OFF CACHE BOOL "yaml-cpp: skip tests"   FORCE)
+set(YAML_CPP_BUILD_TOOLS   OFF CACHE BOOL "yaml-cpp: skip tools"   FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "yaml-cpp: skip contrib" FORCE)
+FetchContent_Declare(
+    yaml-cpp
+    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+    GIT_TAG        0.8.0
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(yaml-cpp)
+
+# ── nlohmann/json 3.11.3 (header-only JSON for parsing extract output) ────────
+# Chosen over RapidJSON because RapidJSON v1.1.0 (2016) has unpatched
+# vulnerabilities and the upstream repo is largely unmaintained.
+set(JSON_BuildTests OFF CACHE INTERNAL "nlohmann_json: skip tests")
+set(JSON_Install    OFF CACHE INTERNAL "nlohmann_json: skip install rules")
+FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG        v3.11.3
+    GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
 # Set compiler flags based on build type
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     list(APPEND COMMON_FLAGS -Og -ggdb -DDEBUG -UNDEBUG)
@@ -129,19 +181,35 @@ set(LINK_FLAGS
 
 add_library(PoeGenToolUtility STATIC
     src/utility.cpp
+    src/cbor_helpers.cpp
+    src/cose_utils.cpp
+    src/atomic_file.cpp
+    src/key_loader.cpp
+    src/cert_chain.cpp
     src/commands/extract.cpp
+    src/commands/generate.cpp
+    src/commands/derive_tbs.cpp
+    src/commands/cat_sig.cpp
+    src/commands/sign.cpp
+    src/commands/platform_ids.cpp
+    src/commands/corim_builder.cpp
+    src/config/poe_config.cpp
 )
 
 target_include_directories(PoeGenToolUtility PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/config
 )
 
 target_compile_options(PoeGenToolUtility PRIVATE ${COMMON_FLAGS})
 
 target_link_libraries(PoeGenToolUtility PUBLIC
     OpenSSL::Crypto
+    libcbor
+    yaml-cpp
+    nlohmann_json::nlohmann_json
     ${CMAKE_DL_LIBS}
     Threads::Threads
     $<$<AND:$<CXX_COMPILER_ID:GNU>,$<VERSION_LESS:$<CXX_COMPILER_VERSION>,9.0>>:stdc++fs>

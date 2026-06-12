@@ -1,0 +1,101 @@
+/*
+ * Copyright(c) 2026 Intel Corporation
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#pragma once
+
+#include <cbor.h>
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace intel::tools::poe {
+
+// ---- RAII owners ------------------------------------------------------------
+
+// libcbor item tree returned by cbor_load.
+struct CborLoadDeleter {
+    void operator()(cbor_item_t* p) const noexcept {
+        if (p) cbor_decref(&p);
+    }
+};
+using CborLoaded = std::unique_ptr<cbor_item_t, CborLoadDeleter>;
+
+// OpenSSL handles. Kept in the public header so command code can pass owned
+// keys/certs across cose_utils boundaries without leaking implementation types.
+template <typename T, void (*Free)(T*)>
+struct OsslDeleter { void operator()(T* p) const noexcept { if (p) Free(p); } };
+
+using EvpPkeyPtr = std::unique_ptr<EVP_PKEY, OsslDeleter<EVP_PKEY, EVP_PKEY_free>>;
+using X509Ptr   = std::unique_ptr<X509,     OsslDeleter<X509,     X509_free>>;
+
+// ---- COSE / CBOR helpers ---------------------------------------------------
+
+// Parsed ctx envelope: the libcbor item tree plus the two byte-strings the
+// downstream COSE flow needs (protected header at key 0, payload at key 1).
+struct CtxEnvelope {
+    CborLoaded            ctx;
+    std::vector<uint8_t>  protected_bstr;
+    std::vector<uint8_t>  payload_bstr;
+};
+
+// Read `path`, parse it as CBOR, validate the top-level shape and extract the
+// protected / payload bstrs. Throws on any I/O, parse, or shape error.
+[[nodiscard]] CtxEnvelope load_ctx_envelope(const std::string& path);
+
+// Read a definite bstr at integer `key`; `what` labels the value in errors.
+[[nodiscard]] std::vector<uint8_t> extract_bstr_at(cbor_item_t* map, uint64_t key,
+                                                   std::string_view what);
+
+// COSE Sig_Structure (RFC 9052 §4.4): ["Signature1", protected, h'', payload].
+[[nodiscard]] std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
+                                               const std::vector<uint8_t>& payload_bstr);
+
+// Extract x5chain (ctx key 2) as DER blobs. Throws if missing/empty/malformed.
+[[nodiscard]] std::vector<std::vector<uint8_t>> extract_x5chain(cbor_item_t* ctx_map);
+
+// Verify ES384 (raw r||s, 96B) over `tbs` against the key in `cert_der`.
+// Input must already be raw — use normalize_es384_signature() for user input.
+// Returns true on a cryptographic match, false on a pure verify-mismatch
+// (a normal control-flow outcome — not an exception). Throws on provider /
+// library failures: bad cert, non-ES384 key, OpenSSL alloc/init errors, or
+// EVP_DigestVerifyFinal returning a negative value.
+[[nodiscard]] bool verify_ecdsa_es384_raw(const std::vector<uint8_t>& cert_der,
+                                          const std::vector<uint8_t>& tbs,
+                                          const std::vector<uint8_t>& raw_sig);
+
+// Accept raw 96B r||s or DER Ecdsa-Sig-Value (RFC 3279); return canonical raw.
+// Auto-detects by size (96 → raw, otherwise DER). Throws if neither.
+[[nodiscard]] std::vector<uint8_t> normalize_es384_signature(
+    const std::vector<uint8_t>& bytes);
+
+// Untagged COSE_Sign1 (RFC 9052 §4): [protected, {33: x5chain}, payload, sig].
+// `raw_sig` is embedded verbatim (raw 96B r||s for ES384).
+[[nodiscard]] std::vector<uint8_t> build_cose_sign1(
+    const std::vector<uint8_t>& protected_bstr,
+    const std::vector<std::vector<uint8_t>>& x5chain,
+    const std::vector<uint8_t>& payload_bstr,
+    const std::vector<uint8_t>& raw_sig);
+
+// ---- ES384 in-process signing helpers (used by `sign` command) ------------
+
+// Load an unencrypted PEM EC P-384 private key. Throws with a clear message if
+// the key is encrypted, wrong curve, or not an EC key.
+[[nodiscard]] EvpPkeyPtr load_ec_p384_private_key(const std::string& path);
+
+// Verify that `pkey` is the private counterpart of the public key in `cert_der`.
+// Throws on mismatch or malformed certificate.
+void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der);
+
+// Sign `tbs` with ES384 (SHA-384 + ECDSA P-384), returning canonical raw 96B
+// r||s as embedded in COSE_Sign1. Throws on any OpenSSL failure.
+[[nodiscard]] std::vector<uint8_t> sign_ecdsa_es384_raw(
+    EVP_PKEY* pkey, const std::vector<uint8_t>& tbs);
+
+}  // namespace intel::tools::poe

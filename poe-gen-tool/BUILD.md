@@ -5,10 +5,39 @@
 - C++20 compatible compiler (GCC 10+ or Clang 10+)
 - A C compiler and `make` (used internally to build OpenSSL)
 
-All dependencies (OpenSSL, cxxopts, GoogleTest) are fetched and built automatically
-by CMake — no system-level development packages are required.
+All dependencies are fetched and built automatically by CMake — no
+system-level development packages are required:
+
+| Dependency      | Version  | Purpose                                       |
+|-----------------|----------|-----------------------------------------------|
+| OpenSSL         | 3.x      | PEM parsing, randomness                       |
+| cxxopts         | 3.x      | Command-line option parsing                   |
+| GoogleTest      | latest   | Unit tests                                    |
+| libcbor         | 0.11.0   | CBOR encoding for `generate` (poe.ctx.cbor)   |
+| yaml-cpp        | 0.8.0    | YAML config parsing for `generate --config`   |
+| nlohmann/json   | v3.11.3  | JSON parsing of `platform_identifiers.json`   |
 
 Supported architectures: x86_64, aarch64.
+
+### Optional: Python helper script
+
+The development helper `scripts/assemble_corim.py` (used to turn the
+unsigned `poe.ctx.cbor` envelope into a signed CoRIM during local testing)
+requires Python 3.8+ and two PyPI packages:
+
+| Package        | Version  | Purpose                                     |
+|----------------|----------|---------------------------------------------|
+| `cbor2`        | >= 5.4   | Parse / re-emit CBOR                        |
+| `cryptography` | >= 41.0  | ES384 signing, X.509 parsing                |
+
+Install with:
+
+```sh
+python3 -m pip install "cbor2>=5.4" "cryptography>=41.0"
+```
+
+These dependencies are required only for running the helper script; the
+C++ `poe-gen-tool` binary itself has no Python dependency.
 
 ## How to build this tool
 

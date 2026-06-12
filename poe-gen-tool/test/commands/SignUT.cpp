@@ -1,0 +1,312 @@
+/*
+ * Copyright (C) 2026 Intel Corporation. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#include "../ctx_test_helpers.h"
+#include "../pem_test_helpers.h"
+#include "../poe_tool_test_helpers.h"
+#include "cli_types.h"
+#include "cose_utils.h"
+#include "sign.h"
+
+#include <cbor.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace intel::tools::poe;
+using namespace intel::tools::poe::test_helpers;
+
+namespace {
+
+// Write an encrypted PEM private key (AES-256-CBC, passphrase "topsecret").
+void write_encrypted_privkey_pem(EVP_PKEY* pkey, const std::filesystem::path& path) {
+    BioPtr bio{BIO_new_file(path.c_str(), "w")};
+    if (!bio) throw std::runtime_error("BIO_new_file failed");
+    const char* pass = "topsecret";
+    if (PEM_write_bio_PrivateKey(bio.get(), pkey, EVP_aes_256_cbc(),
+                                 reinterpret_cast<unsigned char*>(const_cast<char*>(pass)),
+                                 static_cast<int>(std::string(pass).size()),
+                                 nullptr, nullptr) != 1) {
+        throw std::runtime_error("PEM_write_bio_PrivateKey (encrypted) failed");
+    }
+}
+
+class SignTest : public ::testing::Test {
+protected:
+    std::filesystem::path tmpDir;
+    void SetUp() override    { tmpDir = make_tmp_dir("poe_sign_test"); }
+    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+};
+
+}  // namespace
+
+// ─── Happy paths ─────────────────────────────────────────────────────────────
+
+TEST_F(SignTest, HappyPath_WritesValidSign1) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "poe.ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    const auto out_path = tmpDir / "poe.signed.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+
+    const auto sign1_bytes = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
+    ASSERT_TRUE(cbor_isa_array(s1.get()));
+    ASSERT_EQ(cbor_array_size(s1.get()), 4u);
+    auto* arr = cbor_array_handle(s1.get());
+    EXPECT_TRUE(cbor_isa_bytestring(arr[0]));
+    ASSERT_TRUE(cbor_isa_map(arr[1]));
+    EXPECT_TRUE(cbor_isa_bytestring(arr[2]));
+    ASSERT_TRUE(cbor_isa_bytestring(arr[3]));
+    EXPECT_EQ(cbor_bytestring_length(arr[3]), 96u);
+}
+
+TEST_F(SignTest, HappyPath_DefaultOutputPath) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "x.ctx.cbor";
+    const auto key_path = tmpDir / "x.key";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    ASSERT_EQ(run_sign(p), 0);
+    EXPECT_TRUE(std::filesystem::exists(ctx_path.string() + ".signed.corim"));
+}
+
+TEST_F(SignTest, HappyPath_MultiCertX5chain_PreservedInOrder) {
+    auto leaf  = make_ephemeral_cert();
+    auto inter = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der, inter.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    ASSERT_EQ(run_sign(p), 0);
+
+    const auto sign1_bytes = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    auto** chain = cbor_array_handle(
+        cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value);
+    ASSERT_EQ(cbor_array_size(cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value), 2u);
+    const std::vector<uint8_t> c0(cbor_bytestring_handle(chain[0]),
+                                  cbor_bytestring_handle(chain[0]) + cbor_bytestring_length(chain[0]));
+    const std::vector<uint8_t> c1(cbor_bytestring_handle(chain[1]),
+                                  cbor_bytestring_handle(chain[1]) + cbor_bytestring_length(chain[1]));
+    EXPECT_EQ(c0, leaf.der);
+    EXPECT_EQ(c1, inter.der);
+}
+
+TEST_F(SignTest, OverwritesExistingOutputSilently) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+    write_all(out_path, {0xDE, 0xAD, 0xBE, 0xEF});
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    ASSERT_EQ(run_sign(p), 0);
+    EXPECT_NE(read_all(out_path), (std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));
+}
+
+TEST_F(SignTest, OutputVerifiesAgainstLeafCert) {
+    // The output produced by sign MUST verify with the standard verify helper
+    // against the leaf certificate (end-to-end cross-check vs cat-sig flow).
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    ASSERT_EQ(run_sign(p), 0);
+
+    // Parse output and extract sig (arr[3]). Verify against leaf.
+    const auto sign1 = read_all(out_path);
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1.data(), sign1.size(), &lr));
+    ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
+    auto* arr = cbor_array_handle(s1.get());
+    const auto* sp = cbor_bytestring_handle(arr[3]);
+    const std::vector<uint8_t> raw_sig(sp, sp + cbor_bytestring_length(arr[3]));
+    const auto tbs = compute_tbs(kProt, kPay);
+    EXPECT_TRUE(verify_ecdsa_es384_raw(leaf.der, tbs, raw_sig));
+}
+
+// ─── Negative paths — no output must be created on any failure ───────────────
+
+TEST_F(SignTest, KeyDoesNotMatchLeaf_Rejected_NoOutput) {
+    auto leaf       = make_ephemeral_cert();
+    auto other_key  = make_ec_key("P-384");
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(other_key.get(), key_path);  // wrong key
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+TEST_F(SignTest, KeyIsEcP256_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    auto p256 = make_ec_key("P-256");
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(p256.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(SignTest, KeyIsRsa_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    PkeyPtr rsa{EVP_RSA_gen(2048)};
+    ASSERT_TRUE(rsa);
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(rsa.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(SignTest, KeyIsEncrypted_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "k.pem";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_encrypted_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(SignTest, KeyFileMissing_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = (tmpDir / "nope.pem").string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(SignTest, KeyFileMalformed_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "garbage.pem";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_all(key_path, {'n', 'o', 't', ' ', 'p', 'e', 'm'});
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_NE(run_sign(p), 0);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+// NOTE: ctx envelope / x5chain validation negatives (NotCbor, FileMissing,
+// MissingX5chain, X5chainEmpty, X5chainLeafNotValidDer) are covered by the
+// shared helpers' contract in CatSigUT. Sign command shares the same
+// load_ctx_envelope() + extract_x5chain() helpers and the same try/catch
+// flow, so duplicating those scenarios here adds no signal. A dedicated
+// CoseUtilsUT for helper-level coverage is tracked separately.
+
+// ─── sign — CLI parsing tests ────────────────────────────────────────────────
+
+TEST(SignParseTest, Help_ReturnsZero) {
+    auto r = runParse({"poe-gen-tool", "sign", "--help"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 0);
+}
+
+TEST(SignParseTest, NoInputFile_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign", "--key", "x.pem"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 2);
+}
+
+TEST(SignParseTest, NoKey_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<int>(r));
+    EXPECT_EQ(std::get<int>(r), 2);
+}
+
+TEST(SignParseTest, AllArgs_Parsed) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--key", "signer.key", "--out", "out.corim", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    EXPECT_EQ(opts.command,  Command::kSign);
+    EXPECT_EQ(opts.fileName, "poe.ctx.cbor");
+    EXPECT_EQ(opts.keyFile,  "signer.key");
+    EXPECT_EQ(opts.outFile,  "out.corim");
+}
+
+TEST(SignParseTest, ShortFlags_Parsed) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "-k", "signer.key", "-o", "out.corim", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    EXPECT_EQ(opts.command, Command::kSign);
+    EXPECT_EQ(opts.keyFile, "signer.key");
+    EXPECT_EQ(opts.outFile, "out.corim");
+}

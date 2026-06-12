@@ -11,6 +11,8 @@
  */
 #include "utility.h"
 
+#include "x509_utils.h"
+
 #include <openssl/asn1.h>
 #include <openssl/obj_mac.h>
 #include <openssl/pem.h>
@@ -513,14 +515,16 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
         return std::nullopt;
     }
 
-    pos = findIgnoreCase(fileBuffer, pairing_receipt_guid);
-    if (pos == std::string::npos) {
-        std::cerr << "ERROR: Failed to find the processor registration ID." << std::endl;
-        return std::nullopt;
-    }
     if (!includeDeviceIds) {
+        // Caller opted out of the deviceIds section; do not require the PRID
+        // pairing-receipt region to be present in the manifest.
         oss << "\n}";
     } else {
+        pos = findIgnoreCase(fileBuffer, pairing_receipt_guid);
+        if (pos == std::string::npos) {
+            std::cerr << "ERROR: Failed to find the processor registration ID." << std::endl;
+            return std::nullopt;
+        }
         oss << ",\n";
         if (fileBuffer.length() < pos + FIRST_PRID_OFFSET_IN_PM * 2 + PRID_LENGTH * 2) {
             std::cerr << "ERROR: this is one invalid platform manifest, the size is too small. \n";
@@ -552,6 +556,34 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
       std::cerr << "ERROR: Numeric value out of range: " << e.what() << "\n";
       return std::nullopt;
   }
+}
+
+std::vector<uint8_t> read_file_bytes(const std::string& path) {
+    namespace fs = std::filesystem;
+    std::error_code ec{};
+    if (!fs::is_regular_file(path, ec) || ec) {
+        throw std::runtime_error("input file does not exist or is not a regular file: " + path);
+    }
+    const auto size = fs::file_size(path, ec);
+    if (ec) {
+        throw std::runtime_error("failed to stat file: " + path);
+    }
+    if (size == 0) {
+        throw std::runtime_error("input file is empty: " + path);
+    }
+    if (size > MAX_ALLOWED_FILE_SIZE) {
+        throw std::runtime_error("input file is larger than 20 MB: " + path);
+    }
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        throw std::runtime_error("failed to open file: " + path);
+    }
+    std::vector<uint8_t> buf(static_cast<std::size_t>(size));
+    if (!ifs.read(reinterpret_cast<char*>(buf.data()),
+                  static_cast<std::streamsize>(buf.size()))) {
+        throw std::runtime_error("failed to read file: " + path);
+    }
+    return buf;
 }
 
 }  // namespace intel::tools::poe

@@ -1,0 +1,142 @@
+/*
+ * Copyright(c) 2026 Intel Corporation
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+// Shared OpenSSL / PEM helpers for unit tests that need to materialise
+// real EC keys and X.509 certificates on disk. Header-only, inline.
+
+#pragma once
+
+#include "cose_utils.h"
+
+#include <openssl/asn1.h>
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
+
+namespace intel::tools::poe::test_helpers {
+
+namespace fs = std::filesystem;
+
+// Re-use the public RAII owners from cose_utils.h to avoid type-ambiguity in
+// tests that pull in both namespaces via `using namespace`.
+using PkeyPtr = ::intel::tools::poe::EvpPkeyPtr;
+using X509Ptr = ::intel::tools::poe::X509Ptr;
+
+// BIO is test-only; keep a local deleter for it.
+template <typename T, void (*Free)(T*)>
+struct OsslDel { void operator()(T* p) const noexcept { if (p) Free(p); } };
+using BioPtr = std::unique_ptr<BIO, OsslDel<BIO, BIO_free_all>>;
+
+inline PkeyPtr make_ec_key(const char* curve = "P-384") {
+    PkeyPtr p{EVP_EC_gen(curve)};
+    if (!p) throw std::runtime_error(std::string("EVP_EC_gen failed: ") + curve);
+    return p;
+}
+
+// Build an X.509 cert.
+//   subject_cn  : if set, adds CN=<value>; otherwise adds O="PoE-Test" so
+//                 the subject name is never empty.
+//   subject_key : public key bound to the cert (also signs when self-signed).
+//   issuer_cn   : when issuer_key != nullptr, sets issuer CN. Ignored for
+//                 self-signed (issuer name == subject name).
+//   issuer_key  : signs the cert. nullptr => self-signed with subject_key.
+// All string entries use MBSTRING_UTF8 to preserve non-ASCII CNs.
+inline X509Ptr make_cert(const std::optional<std::string>& subject_cn,
+                         EVP_PKEY*                         subject_key,
+                         const std::optional<std::string>& issuer_cn = std::nullopt,
+                         EVP_PKEY*                         issuer_key = nullptr) {
+    X509Ptr cert{X509_new()};
+    if (!cert) throw std::runtime_error("X509_new failed");
+    ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1);
+    X509_gmtime_adj(X509_getm_notBefore(cert.get()), 0);
+    X509_gmtime_adj(X509_getm_notAfter(cert.get()), 3600);
+    X509_set_pubkey(cert.get(), subject_key);
+
+    X509_NAME* subj = X509_get_subject_name(cert.get());
+    if (subject_cn) {
+        X509_NAME_add_entry_by_txt(
+            subj, "CN", MBSTRING_UTF8,
+            reinterpret_cast<const unsigned char*>(subject_cn->c_str()),
+            -1, -1, 0);
+    } else {
+        X509_NAME_add_entry_by_txt(
+            subj, "O", MBSTRING_UTF8,
+            reinterpret_cast<const unsigned char*>("PoE-Test"), -1, -1, 0);
+    }
+
+    X509Ptr issuer_name_holder;
+    X509_NAME* issuer_name = subj;
+    EVP_PKEY*  signing_key = subject_key;
+    if (issuer_key != nullptr) {
+        signing_key = issuer_key;
+        issuer_name_holder.reset(X509_new());
+        X509_NAME* tmp = X509_get_subject_name(issuer_name_holder.get());
+        const std::string cn = issuer_cn.value_or("PoE-Test-Issuer");
+        X509_NAME_add_entry_by_txt(
+            tmp, "CN", MBSTRING_UTF8,
+            reinterpret_cast<const unsigned char*>(cn.c_str()), -1, -1, 0);
+        issuer_name = tmp;
+    }
+    X509_set_issuer_name(cert.get(), issuer_name);
+    if (X509_sign(cert.get(), signing_key, EVP_sha384()) == 0) {
+        throw std::runtime_error("X509_sign failed");
+    }
+    return cert;
+}
+
+inline void write_pubkey_pem(EVP_PKEY* pkey, const fs::path& path) {
+    BioPtr bio{BIO_new_file(path.c_str(), "w")};
+    if (!bio) throw std::runtime_error("BIO_new_file failed: " + path.string());
+    if (PEM_write_bio_PUBKEY(bio.get(), pkey) != 1) {
+        throw std::runtime_error("PEM_write_bio_PUBKEY failed: " + path.string());
+    }
+}
+
+inline void write_privkey_pem(EVP_PKEY* pkey, const fs::path& path) {
+    BioPtr bio{BIO_new_file(path.c_str(), "w")};
+    if (!bio) throw std::runtime_error("BIO_new_file failed: " + path.string());
+    if (PEM_write_bio_PrivateKey(bio.get(), pkey, nullptr, nullptr, 0, nullptr, nullptr) != 1) {
+        throw std::runtime_error("PEM_write_bio_PrivateKey failed: " + path.string());
+    }
+}
+
+// Truncating write — single cert PEM file.
+inline void write_cert_pem(X509* cert, const fs::path& path) {
+    BioPtr bio{BIO_new_file(path.c_str(), "w")};
+    if (!bio) throw std::runtime_error("BIO_new_file failed: " + path.string());
+    if (PEM_write_bio_X509(bio.get(), cert) != 1) {
+        throw std::runtime_error("PEM_write_bio_X509 failed: " + path.string());
+    }
+}
+
+// Appending write — for building multi-cert bundles in order.
+inline void append_cert_pem(const fs::path& path, X509* cert) {
+    BioPtr bio{BIO_new_file(path.c_str(), "a")};
+    if (!bio) throw std::runtime_error("BIO_new_file failed: " + path.string());
+    if (PEM_write_bio_X509(bio.get(), cert) != 1) {
+        throw std::runtime_error("PEM_write_bio_X509 failed: " + path.string());
+    }
+}
+
+// Unique per-process, per-call directory under the system temp dir.
+inline fs::path make_tmp_dir(const std::string& prefix) {
+    static std::atomic<int> counter{0};
+    const auto dir = fs::temp_directory_path() /
+        (prefix + "_" + std::to_string(::getpid()) + "_" +
+         std::to_string(counter.fetch_add(1)));
+    fs::create_directories(dir);
+    return dir;
+}
+
+}  // namespace intel::tools::poe::test_helpers
