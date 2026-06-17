@@ -71,4 +71,11 @@ void arr_push(cbor_item_t* arr, CborItem item);
 // std::vector copy below cannot leak it.
 std::vector<uint8_t> serialize(CborItem item);
 
+// ─── Derived IDs ──────────────────────────────────────────────────────────────
+
+// SHA-384 over serialized CBOR of `item`, truncated to 16B with UUIDv8
+// version/variant bits set per RFC 9562. Throws on null/serialize/digest fail.
+[[nodiscard]] std::array<uint8_t, 16>
+sha384_truncated_uuidv8(const cbor_item_t* item);
+
 }  // namespace intel::tools::poe::cbor_helpers

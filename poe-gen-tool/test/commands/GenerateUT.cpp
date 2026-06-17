@@ -556,6 +556,21 @@ cbor_item_t* map_lookup_uint(cbor_item_t* map, uint64_t key) {
     return nullptr;
 }
 
+// Find map entry by text-string key. Returns nullptr if not found.
+cbor_item_t* map_lookup_tstr(cbor_item_t* map, const std::string& key) {
+    if (!map || !cbor_isa_map(map)) return nullptr;
+    auto pairs = cbor_map_handle(map);
+    const size_t n = cbor_map_size(map);
+    for (size_t i = 0; i < n; ++i) {
+        if (cbor_isa_string(pairs[i].key)
+            && cbor_string_length(pairs[i].key) == key.size()
+            && std::memcmp(cbor_string_handle(pairs[i].key), key.data(), key.size()) == 0) {
+            return pairs[i].value;
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
@@ -595,13 +610,14 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_TRUE(cbor_isa_bytestring(prot_bstr));
     ASSERT_TRUE(cbor_isa_bytestring(payload_bstr));
 
-    // ── protected header: alg=-35, content-type, kid (48 bytes), corim-meta, url ──
+    // ── protected header: alg=-35, content-type, kid (48 B),
+    //    CWT-Claims (/15) sole REQUIRED carrier, "tee.refresh-uri" optional ──
     cbor_load_result lr2{};
     CborLoaded prot(cbor_load(cbor_bytestring_handle(prot_bstr),
                               cbor_bytestring_length(prot_bstr), &lr2));
     ASSERT_EQ(lr2.error.code, CBOR_ERR_NONE);
     ASSERT_TRUE(cbor_isa_map(prot.get()));
-    EXPECT_EQ(cbor_map_size(prot.get()), 5u);  // 1, 3, 4, 8, 9
+    EXPECT_EQ(cbor_map_size(prot.get()), 5u);  // 1, 3, 4, 15, "tee.refresh-uri"
 
     cbor_item_t* alg = map_lookup_uint(prot.get(), 1);
     ASSERT_NE(alg, nullptr);
@@ -613,9 +629,25 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_TRUE(cbor_isa_bytestring(kid));
     EXPECT_EQ(cbor_bytestring_length(kid), 48u);  // SHA-384
 
-    cbor_item_t* url = map_lookup_uint(prot.get(), 9);
-    ASSERT_NE(url, nullptr);
-    ASSERT_TRUE(cbor_isa_string(url));
+    // CWT-Claims (/15) — direct CBOR map (NOT bstr-wrapped) per RFC 9597.
+    // Profile populates only `iss` (=1); corim-meta (/8) MUST NOT be emitted.
+    cbor_item_t* cwt = map_lookup_uint(prot.get(), 15);
+    ASSERT_NE(cwt, nullptr);
+    ASSERT_TRUE(cbor_isa_map(cwt));
+    EXPECT_EQ(cbor_map_size(cwt), 1u);  // only iss
+    cbor_item_t* iss = map_lookup_uint(cwt, 1);
+    ASSERT_NE(iss, nullptr);
+    ASSERT_TRUE(cbor_isa_string(iss));
+    EXPECT_EQ(map_lookup_uint(prot.get(), 8), nullptr);  // legacy carrier absent
+
+    // "tee.refresh-uri" (text label) → #6.32(tstr) URI.
+    cbor_item_t* refresh = map_lookup_tstr(prot.get(), "tee.refresh-uri");
+    ASSERT_NE(refresh, nullptr);
+    ASSERT_TRUE(cbor_isa_tag(refresh));
+    EXPECT_EQ(cbor_tag_value(refresh), 32u);
+    cbor_item_t* refresh_uri = cbor_tag_item(refresh);
+    ASSERT_TRUE(cbor_isa_string(refresh_uri));
+    EXPECT_EQ(map_lookup_uint(prot.get(), 9), nullptr);  // legacy custom label absent
 
     // ── payload: tag 501 around CoRIM map ────────────────────────────────
     cbor_load_result lr3{};
@@ -628,17 +660,27 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_TRUE(cbor_isa_map(corim));
     EXPECT_EQ(cbor_map_size(corim), 4u);  // 0,1,3,4
 
-    // profile (3): URI string "2.16.840.1.113741.1.16.1"
+    // corim-id (0): untagged bstr .size 16, UUIDv8 derived from
+    // SHA-384 over #6.501(corim_map without /0).
+    cbor_item_t* corim_id = map_lookup_uint(corim, 0);
+    ASSERT_NE(corim_id, nullptr);
+    ASSERT_TRUE(cbor_isa_bytestring(corim_id));
+    ASSERT_EQ(cbor_bytestring_length(corim_id), 16u);
+    const uint8_t* corim_uuid = cbor_bytestring_handle(corim_id);
+    EXPECT_EQ(corim_uuid[6] & 0xF0u, 0x80u);  // UUIDv8 version
+    EXPECT_EQ(corim_uuid[8] & 0xC0u, 0x80u);  // variant 10xx
+
+    // profile (3): URI string "tag:intel.com,2026:tee.poe#1.0"
     cbor_item_t* prof = map_lookup_uint(corim, 3);
     ASSERT_NE(prof, nullptr);
     ASSERT_TRUE(cbor_isa_string(prof));
     const std::string prof_str(
         reinterpret_cast<const char*>(cbor_string_handle(prof)),
         cbor_string_length(prof));
-    EXPECT_EQ(prof_str, "2.16.840.1.113741.1.16.1");
+    EXPECT_EQ(prof_str, "tag:intel.com,2026:tee.poe#1.0");
 
-    // validity (4): {0: uint, 1: uint}  (raw uint epoch seconds; deployed
-    // PoE evaluator parses these via .asUint())
+    // validity (4): {0: #6.1(uint), 1: #6.1(uint)} — epoch-uint per CDDL
+    // prelude time = #6.1(number); rim-validity replaces RFC-3339 tdate.
     cbor_item_t* validity = map_lookup_uint(corim, 4);
     ASSERT_NE(validity, nullptr);
     ASSERT_TRUE(cbor_isa_map(validity));
@@ -646,27 +688,52 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     cbor_item_t* na = map_lookup_uint(validity, 1);
     ASSERT_NE(nb, nullptr);
     ASSERT_NE(na, nullptr);
-    ASSERT_TRUE(cbor_isa_uint(nb));
-    ASSERT_TRUE(cbor_isa_uint(na));
+    ASSERT_TRUE(cbor_isa_tag(nb));
+    ASSERT_TRUE(cbor_isa_tag(na));
+    EXPECT_EQ(cbor_tag_value(nb), 1u);
+    EXPECT_EQ(cbor_tag_value(na), 1u);
+    cbor_item_t* nb_val = cbor_tag_item(nb);
+    cbor_item_t* na_val = cbor_tag_item(na);
+    ASSERT_TRUE(cbor_isa_uint(nb_val));
+    ASSERT_TRUE(cbor_isa_uint(na_val));
+    const uint64_t nb_epoch = cbor_get_int(nb_val);
+    const uint64_t na_epoch = cbor_get_int(na_val);
+    // Sanity: not-after must follow not-before.
+    EXPECT_GT(na_epoch, nb_epoch);
+    // Plausibility: both timestamps are within a sane window around test wall-clock.
+    EXPECT_GT(nb_epoch, 1'600'000'000u);   // > 2020-09-13
+    EXPECT_LT(na_epoch, 4'000'000'000u);   // < 2096
 
-    // tags (1): [comid] — comid contains tag-identity (1) with fixed UUID
+    // tags (1): exactly one element, must be #6.506(bstr .cbor concise-mid-tag-map)
     cbor_item_t* tags = map_lookup_uint(corim, 1);
     ASSERT_NE(tags, nullptr);
     ASSERT_TRUE(cbor_isa_array(tags));
     ASSERT_EQ(cbor_array_size(tags), 1u);
-    cbor_item_t* comid = cbor_array_handle(tags)[0];
+
+    cbor_item_t* comid_tag = cbor_array_handle(tags)[0];
+    ASSERT_TRUE(cbor_isa_tag(comid_tag));
+    EXPECT_EQ(cbor_tag_value(comid_tag), 506u);  // tagged-concise-mid-tag
+    cbor_item_t* comid_bstr = cbor_tag_item(comid_tag);
+    ASSERT_TRUE(cbor_isa_bytestring(comid_bstr));
+
+    cbor_load_result lr_comid{};
+    CborLoaded comid_loaded(cbor_load(cbor_bytestring_handle(comid_bstr),
+                                      cbor_bytestring_length(comid_bstr), &lr_comid));
+    ASSERT_EQ(lr_comid.error.code, CBOR_ERR_NONE);
+    cbor_item_t* comid = comid_loaded.get();
     ASSERT_TRUE(cbor_isa_map(comid));
+
     cbor_item_t* tag_identity = map_lookup_uint(comid, 1);
     ASSERT_NE(tag_identity, nullptr);
+    ASSERT_TRUE(cbor_isa_map(tag_identity));
+    EXPECT_EQ(cbor_map_size(tag_identity), 1u);  // tag-version/1 withdrawn
     cbor_item_t* tag_id = map_lookup_uint(tag_identity, 0);
     ASSERT_NE(tag_id, nullptr);
-    ASSERT_TRUE(cbor_isa_tag(tag_id));
-    EXPECT_EQ(cbor_tag_value(tag_id), 37u);
-    cbor_item_t* uuid_bstr = cbor_tag_item(tag_id);
-    ASSERT_TRUE(cbor_isa_bytestring(uuid_bstr));
-    ASSERT_EQ(cbor_bytestring_length(uuid_bstr), 16u);
-    const uint8_t* uuid = cbor_bytestring_handle(uuid_bstr);
-    EXPECT_EQ(uuid[6] & 0xF0u, 0x40u);  // RFC 4122 v4 nibble
+    // uuid-type = untagged bstr .size 16 (no #6.37 wrapper).
+    ASSERT_TRUE(cbor_isa_bytestring(tag_id));
+    ASSERT_EQ(cbor_bytestring_length(tag_id), 16u);
+    const uint8_t* uuid = cbor_bytestring_handle(tag_id);
+    EXPECT_EQ(uuid[6] & 0xF0u, 0x80u);  // RFC 9562 §5.8 UUIDv8 version
     EXPECT_EQ(uuid[8] & 0xC0u, 0x80u);  // variant 10xx
 }
 

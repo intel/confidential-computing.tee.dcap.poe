@@ -16,13 +16,17 @@ namespace intel::tools::poe {
 /**
  * Build the COSE protected header map (not yet serialized to bstr).
  *
- *   { 1: -35,                        ; alg-id ES384
- *     3: "application/rim+cbor",     ; content-type
- *     4: kid_bytes,                  ; kid (SHA-384 of signing key, 48 bytes)
- *     8: {0:{0:signer_name}},        ; corim-meta → signer → signer-name
- *     [9: url] }                     ; corim-distribution-point-url (optional)
+ *   { 1: -35,                          ; alg-id ES384
+ *     3: "application/rim+cbor",       ; content-type
+ *     4: kid_bytes,                    ; kid (SHA-384(SubjectPublicKeyInfo), 48 B)
+ *     15: { 1: signer_name },          ; CWT-Claims (iss); sole REQUIRED carrier
+ *     ["tee.refresh-uri": #6.32(url)]  ; optional refresh URI (text label)
+ *   }
  *
- * TODO(spec): the COSE header label for `corim-distribution-point-url` is TBD in the spec. We pick 9 here arbitrarily as an unused small integer label, but this may need to be updated once the spec defines the label.
+ * corim-meta (/8) is NOT emitted; CWT-Claims (RFC 9597, /15) is
+ * the sole REQUIRED signer-metadata carrier. nbf/exp are forbidden by profile.
+ * The refresh-uri uses a profile-private text label "tee.refresh-uri" carried
+ * via the COSE protected header extension point and wrapped in tag 32 (uri).
  */
 cbor_helpers::CborItem build_protected_header_map(const std::vector<uint8_t>& kid_bytes,
                                                    const std::string& signer_name,

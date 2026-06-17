@@ -5,6 +5,9 @@
 
 #include "cbor_helpers.h"
 
+#include <openssl/evp.h>
+
+#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -89,6 +92,37 @@ std::vector<uint8_t> serialize(CborItem item) {
         throw std::runtime_error("CBOR serialization produced empty output");
     }
     return std::vector<uint8_t>(buf.get(), buf.get() + written);
+}
+
+std::array<uint8_t, 16> sha384_truncated_uuidv8(const cbor_item_t* item) {
+    if (!item) {
+        throw std::invalid_argument("cbor_helpers::sha384_truncated_uuidv8: null item");
+    }
+
+    // libcbor's cbor_serialize_alloc takes a non-const cbor_item_t* but does
+    // not mutate it; const-cast is safe.
+    unsigned char* raw_buf = nullptr;
+    size_t buf_size = 0;
+    const size_t written = cbor_serialize_alloc(
+        const_cast<cbor_item_t*>(item), &raw_buf, &buf_size);
+    std::unique_ptr<unsigned char, CFreeDeleter> buf(raw_buf);
+    if (!buf || written == 0) {
+        throw std::runtime_error("cbor_helpers::sha384_truncated_uuidv8: serialize failed");
+    }
+
+    std::array<uint8_t, 48> digest{};
+    size_t digest_len = digest.size();
+    if (EVP_Q_digest(nullptr, "SHA384", nullptr, buf.get(), written,
+                     digest.data(), &digest_len) != 1
+        || digest_len != digest.size()) {
+        throw std::runtime_error("cbor_helpers::sha384_truncated_uuidv8: SHA-384 failed");
+    }
+
+    std::array<uint8_t, 16> uuid{};
+    std::copy_n(digest.begin(), uuid.size(), uuid.begin());
+    uuid[6] = (uuid[6] & 0x0F) | 0x80;  // RFC 9562 §5.8 version 8
+    uuid[8] = (uuid[8] & 0x3F) | 0x80;  // RFC 9562 §4.1 variant 10xx
+    return uuid;
 }
 
 }  // namespace intel::tools::poe::cbor_helpers

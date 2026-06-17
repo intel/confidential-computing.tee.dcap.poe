@@ -30,6 +30,7 @@ add_executable(PoeGenToolTests
     AtomicFileUT.cpp
     KeyLoaderUT.cpp
     CertChainUT.cpp
+    CborHelpersUT.cpp
     commands/ExtractUT.cpp
     commands/GenerateUT.cpp
     commands/DeriveTbsUT.cpp
