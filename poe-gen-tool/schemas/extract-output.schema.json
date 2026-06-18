@@ -26,7 +26,7 @@
     },
     "deviceIds": {
       "type": "array",
-      "description": "An array of Processor Registration IDs (PRIDs), also known as Device IDs. Each PRID uniquely identifies a processor package on the platform. This field is only present when extracting from a Platform Manifest. The number of entries in the array corresponds to the number of processor packages reported in the manifest. In practice, current platforms commonly report up to 8 processor packages; the schema allows up to 1024 entries for future platforms and forward compatibility.",
+      "description": "An array of Processor Registration IDs (PRIDs), also known as Device IDs. Each PRID uniquely identifies a processor package on the platform. This field is only present when extracting from a Platform Manifest AND the caller passed the opt-in --deviceids flag to the extract command. The number of entries in the array corresponds to the number of processor packages reported in the manifest. In practice, current platforms commonly report up to 8 processor packages; the schema allows up to 1024 entries for future platforms and forward compatibility.",
       "items": {
         "type": "string",
         "description": "A single Processor Registration ID (PRID). This is a 16-byte value encoded as a hexadecimal string (32 characters).",
@@ -44,8 +44,8 @@
   "additionalProperties": true,
   "oneOf": [
     {
-      "title": "Platform Manifest Extraction",
-      "description": "Information was extracted from a Platform Manifest. Result contains the Platform Instance ID (PIID) and one or more Device IDs (PRIDs).",
+      "title": "Platform Manifest Extraction with Device IDs",
+      "description": "Information was extracted from a Platform Manifest with the opt-in --deviceids flag. Result contains the Platform Instance ID (PIID) and one or more Device IDs (PRIDs).",
       "required": [
         "syntaxVersion",
         "platformInstanceId",
@@ -53,8 +53,8 @@
       ]
     },
     {
-      "title": "PCK Certificate or Quote Extraction",
-      "description": "Information was extracted from a PCK Certificate or an SGX/TD Quote file. Result contains only the Platform Instance ID (PIID).",
+      "title": "PIID-only Extraction",
+      "description": "Information was extracted from a PCK Certificate, an SGX/TD Quote file, or a Platform Manifest without the --deviceids opt-in flag. Result contains only the Platform Instance ID (PIID); no PRIDs are emitted.",
       "required": [
         "syntaxVersion",
         "platformInstanceId"

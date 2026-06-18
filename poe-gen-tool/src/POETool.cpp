@@ -123,18 +123,20 @@ cxxopts::Options create_extract_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
 
-    options.custom_help("extract --type <pm|pck_cert|quote> [--out <file>] [--no-deviceids] <input_file>");
+    options.custom_help("extract [--type <pm|pck_cert|quote>] [--out <file>] [--deviceids] <input_file>");
     options.add_options()
         ("h,help", "Show this help message")
         ("t,type",
-         "Type of the input_file (required). One of:\n"
+         "Type of the input_file (autodetected when omitted). One of:\n"
          "  pm       : for platform manifest (Base16 format)\n"
          "  pck_cert : for PCK certificate (PEM format)\n"
          "  quote    : for quote",
          cxxopts::value<InputType>())
         ("o,out", "Write JSON output to <file> instead of stdout",
          cxxopts::value<std::string>())
-        ("no-deviceids", "Omit the deviceIds array from output (pm type only)")
+        ("d,deviceids",
+         "Include the deviceIds (PRIDs) array in the output (pm type only). "
+         "Default omits PRIDs from the JSON.")
         ("input_file", "Input file path", cxxopts::value<std::string>());
 
     options.parse_positional({"input_file"});
@@ -274,7 +276,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     std::cout << "Examples:\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --out result.json\n";
-    std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --no-deviceids\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --deviceids\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pm platform_manifest.bin --verbose\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pck_cert pck_cert.pem\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type quote quote.dat\n\n";
@@ -283,7 +285,9 @@ void show_extract_usage(const cxxopts::Options& options) {
     std::cout << "Notes:\n"
               << "  At the same time, you can only provide one and only one type for these "
                  "three types: pm, pck_cert, quote.\n"
-              << "  --no-deviceids applies to pm type only.\n";
+              << "  --type is optional; when omitted, the source kind is autodetected from "
+                 "the input file's leading bytes.\n"
+              << "  --deviceids applies to pm type only; on other types it is silently ignored.\n";
 }
 
 }  // namespace
@@ -532,14 +536,6 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return 2;
                 }
 
-                if (!extractResult.count("type")) {
-                    std::cerr << "Error: --type is required for 'extract'\n";
-                    show_extract_usage(extractOptions);
-                    return 2;
-                }
-
-                opts.inputType = extractResult["type"].as<InputType>();
-
                 if (!extractResult.count("input_file")) {
                     std::cerr << "Error: Missing input file\n";
                     show_extract_usage(extractOptions);
@@ -548,10 +544,23 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 opts.fileName = extractResult["input_file"].as<std::string>();
 
+                if (extractResult.count("type")) {
+                    opts.inputType = extractResult["type"].as<InputType>();
+                } else {
+                    auto detected = detect_input_type(opts.fileName);
+                    if (!detected) {
+                        std::cerr << "Error: --type omitted and source kind could not be "
+                                     "autodetected from "
+                                  << opts.fileName << "\n";
+                        return 2;
+                    }
+                    opts.inputType = *detected;
+                }
+
                 if (extractResult.count("out")) {
                     opts.outFile = extractResult["out"].as<std::string>();
                 }
-                opts.noDeviceIds = extractResult.count("no-deviceids") > 0;
+                opts.includeDeviceIds = extractResult.count("deviceids") > 0;
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_extract_usage(extractOptions);
@@ -647,7 +656,7 @@ int main(int argc, const char* argv[]) {
             std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
         }
         return run_extract(opts.inputType, opts.fileName, opts.verbFlag,
-                           opts.outFile, opts.noDeviceIds);
+                           opts.outFile, opts.includeDeviceIds);
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: Unexpected exception: " << e.what() << '\n';
         return 1;

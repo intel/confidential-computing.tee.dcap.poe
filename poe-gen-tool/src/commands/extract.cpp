@@ -5,15 +5,84 @@
 
 #include "extract.h"
 
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "utility.h"
 
 namespace intel::tools::poe {
+
+namespace {
+
+constexpr const char* kSuppressWarningsEnv = "POE_NO_BACKWARD_COMPAT_WARNINGS";
+
+// Platform Manifest header GUID, in Base16 ASCII form (first 32 chars of any PM hex file).
+constexpr std::string_view kPlatformManifestHexPrefix = "178E874B49E44AA599BB3057170925B4";
+
+// Opening line of a PEM CERTIFICATE block; other PEM TYPEs are not PckCert.
+constexpr std::string_view kPemCertPrefix = "-----BEGIN CERTIFICATE-----";
+
+// Head bytes sniffed for content-type detection (covers longest prefix above).
+constexpr std::size_t kProbeBufferBytes = 64;
+
+bool warnings_suppressed() {
+    const char* env_value = std::getenv(kSuppressWarningsEnv);
+    return env_value != nullptr && std::string_view(env_value) == "1";
+}
+
+bool equals_ignore_case(std::string_view a, std::string_view b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::toupper(static_cast<unsigned char>(x))
+                   == std::toupper(static_cast<unsigned char>(y));
+           });
+}
+
+}  // namespace
+
+std::optional<InputType> detect_input_type(const std::string& fileName) {
+    std::ifstream input(fileName, std::ios::binary);
+    if (!input.is_open()) return std::nullopt;
+
+    std::array<unsigned char, kProbeBufferBytes> probe{};
+    input.read(reinterpret_cast<char*>(probe.data()),
+               static_cast<std::streamsize>(probe.size()));
+    const auto bytes_read = static_cast<std::size_t>(input.gcount());
+    if (bytes_read == 0) return std::nullopt;
+
+    const std::string_view head(reinterpret_cast<const char*>(probe.data()), bytes_read);
+
+    if (head.starts_with(kPemCertPrefix)) {
+        return InputType::kPckCert;
+    }
+
+    if (head.size() >= kPlatformManifestHexPrefix.size() &&
+        equals_ignore_case(head.substr(0, kPlatformManifestHexPrefix.size()),
+                           kPlatformManifestHexPrefix)) {
+        return InputType::kPM;
+    }
+
+    // Quote: little-endian u16 header version at offset 0 (supported: 3, 4, 5).
+    if (bytes_read >= 2) {
+        const std::uint16_t version =
+            static_cast<std::uint16_t>(probe[0]) |
+            static_cast<std::uint16_t>(static_cast<std::uint16_t>(probe[1]) << 8);
+        if (version == 3 || version == 4 || version == 5) {
+            return InputType::kQuote;
+        }
+    }
+
+    return std::nullopt;
+}
 
 std::istream& operator>>(std::istream& in, InputType& type) {
     std::string token;
@@ -33,7 +102,7 @@ std::istream& operator>>(std::istream& in, InputType& type) {
 }
 
 int run_extract(InputType type, const std::string& fileName, bool verbose,
-                const std::string& outFile, bool noDeviceIds) {
+                const std::string& outFile, bool includeDeviceIds) {
     auto write_output = [&](const std::string& data) -> bool {
         if (outFile.empty()) {
             std::cout << data << '\n';
@@ -75,13 +144,18 @@ int run_extract(InputType type, const std::string& fileName, bool verbose,
         }
     }
 
-    if (noDeviceIds && type != InputType::kPM) {
-        std::cerr << "[WARNING]: --no-deviceids has no effect for type pck_cert/quote.\n";
-    }
-
     switch (type) {
         case InputType::kPM: {
-            std::optional<std::string> result = retrievePIIDAndPRIDsFromPM(fileName, !noDeviceIds);
+            if (!includeDeviceIds && !warnings_suppressed()) {
+                std::cerr
+                    << "[WARN] PRIDs omitted; pass --deviceids to include them. "
+                       "See SECURITY.md. Set "
+                    << kSuppressWarningsEnv
+                    << "=1 env variable to suppress this warning (will be "
+                       "removed in future versions)\n";
+            }
+            std::optional<std::string> result =
+                retrievePIIDAndPRIDsFromPM(fileName, includeDeviceIds);
             if (result) {
                 if (!write_output(*result)) return 1;
                 if (verbose) {

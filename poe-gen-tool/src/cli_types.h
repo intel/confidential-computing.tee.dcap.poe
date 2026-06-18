@@ -55,8 +55,8 @@ struct ParsedOptions {
     std::string outFile;
     std::string signatureFile;  // cat-sig only: raw 96-byte ECDSA P-384 r||s
     std::string keyFile;        // sign only: PEM EC P-384 private key
-    bool        verbFlag     = false;
-    bool        noDeviceIds  = false;
+    bool        verbFlag         = false;
+    bool        includeDeviceIds = false;  // pm + --deviceids opt-in
 
     // Subcommand-specific options. Only the field corresponding to the
     // selected `command` is meaningful; the others remain default-constructed.

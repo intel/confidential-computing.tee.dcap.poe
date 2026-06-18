@@ -6,6 +6,7 @@
 #pragma once
 
 #include <istream>
+#include <optional>
 #include <string>
 
 namespace intel::tools::poe {
@@ -20,10 +21,14 @@ enum class InputType {
 // Allows cxxopts to parse the --type parameter as enum.
 std::istream& operator>>(std::istream& in, InputType& type);
 
+// Auto-detect the source kind from a file's leading bytes. Returns nullopt
+// when the file is unreadable or matches none of: PEM PCK certificate,
+// Base16-encoded Platform Manifest, raw SGX/TDX Quote.
+std::optional<InputType> detect_input_type(const std::string& fileName);
+
 // Execute the extract command. Returns process exit code.
-// outFile: write JSON output to this path instead of stdout (empty = stdout).
-// noDeviceIds: omit the "deviceIds" array (pm type only).
+// outFile (empty = stdout). includeDeviceIds: PM-only opt-in; no-op elsewhere.
 int run_extract(InputType type, const std::string& fileName, bool verbose,
-                const std::string& outFile, bool noDeviceIds);
+                const std::string& outFile, bool includeDeviceIds);
 
 }  // namespace intel::tools::poe

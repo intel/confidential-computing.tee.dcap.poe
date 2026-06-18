@@ -6,6 +6,8 @@
 
 #include "../poe_tool_test_helpers.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -21,8 +23,10 @@ TEST(ExtractParseTest, ExtractHelp_ReturnsZero)
     EXPECT_EQ(std::get<int>(r), 0);
 }
 
-TEST(ExtractParseTest, ExtractNoType_ReturnsUsageError)
+TEST(ExtractParseTest, ExtractNoType_NonExistentFile_ReturnsInputError)
 {
+    // Without --type, the parser falls back to autodetect; an unreadable file
+    // cannot be probed so the parser MUST fail with the input-class exit code.
     auto r = runParse({"poe-gen-tool", "extract", "file.hex"});
     ASSERT_TRUE(std::holds_alternative<int>(r));
     EXPECT_EQ(std::get<int>(r), 2);
@@ -89,13 +93,13 @@ TEST(ExtractParseTest, ExtractWithVerboseFlag_PropagatesVerbose)
     EXPECT_TRUE(std::get<ParsedOptions>(r).verbFlag);
 }
 
-TEST(ExtractParseTest, ExtractDefaults_OutFileEmptyNoDeviceIdsFalse)
+TEST(ExtractParseTest, ExtractDefaults_OutFileEmptyIncludeDeviceIdsFalse)
 {
     auto r = runParse({"poe-gen-tool", "extract", "--type", "pm", "f.hex"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_TRUE(opts.outFile.empty());
-    EXPECT_FALSE(opts.noDeviceIds);
+    EXPECT_FALSE(opts.includeDeviceIds);
 }
 
 TEST(ExtractParseTest, ExtractOutOption_SetsOutFile)
@@ -104,7 +108,7 @@ TEST(ExtractParseTest, ExtractOutOption_SetsOutFile)
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.outFile, "result.json");
-    EXPECT_FALSE(opts.noDeviceIds);
+    EXPECT_FALSE(opts.includeDeviceIds);
 }
 
 TEST(ExtractParseTest, ExtractShortOutOption_SetsOutFile)
@@ -114,23 +118,30 @@ TEST(ExtractParseTest, ExtractShortOutOption_SetsOutFile)
     EXPECT_EQ(std::get<ParsedOptions>(r).outFile, "out.json");
 }
 
-TEST(ExtractParseTest, ExtractNoDeviceIds_SetsFlag)
+TEST(ExtractParseTest, ExtractDeviceIds_SetsFlag)
 {
-    auto r = runParse({"poe-gen-tool", "extract", "--type", "pm", "--no-deviceids", "f.hex"});
+    auto r = runParse({"poe-gen-tool", "extract", "--type", "pm", "--deviceids", "f.hex"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
-    EXPECT_TRUE(opts.noDeviceIds);
+    EXPECT_TRUE(opts.includeDeviceIds);
     EXPECT_TRUE(opts.outFile.empty());
 }
 
-TEST(ExtractParseTest, ExtractNoDeviceIds_NonPmType_FlagStillParsed)
+TEST(ExtractParseTest, ExtractShortDeviceIds_SetsFlag)
 {
-    // --no-deviceids is accepted by the parser for any type; the warning is
-    // emitted at run time in run_extract(), not at parse time.
-    auto r = runParse({"poe-gen-tool", "extract", "--type", "pck_cert",
-                       "--no-deviceids", "cert.pem"});
+    auto r = runParse({"poe-gen-tool", "extract", "--type", "pm", "-d", "f.hex"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
-    EXPECT_TRUE(std::get<ParsedOptions>(r).noDeviceIds);
+    EXPECT_TRUE(std::get<ParsedOptions>(r).includeDeviceIds);
+}
+
+TEST(ExtractParseTest, ExtractDeviceIds_NonPmType_FlagStillParsed)
+{
+    // --deviceids is accepted by the parser for any type; it is silently
+    // a no-op for pck_cert/quote at runtime in run_extract().
+    auto r = runParse({"poe-gen-tool", "extract", "--type", "pck_cert",
+                       "--deviceids", "cert.pem"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    EXPECT_TRUE(std::get<ParsedOptions>(r).includeDeviceIds);
 }
 
 // ── run_extract integration tests ─────────────────────────────────────────────
@@ -155,6 +166,18 @@ std::string buildMinimalValidPM(
     return pm;
 }
 
+constexpr const char* kSuppressWarningsEnv = "POE_NO_BACKWARD_COMPAT_WARNINGS";
+
+// RAII helper: sets an env var on construction, unsets it on destruction.
+struct ScopedEnvVar
+{
+    const char* name;
+    ScopedEnvVar(const char* n, const char* value) : name(n) { ::setenv(n, value, /*overwrite=*/1); }
+    ~ScopedEnvVar() { ::unsetenv(name); }
+    ScopedEnvVar(const ScopedEnvVar&)            = delete;
+    ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
+};
+
 }  // namespace
 
 class RunExtractTest : public ::testing::Test
@@ -174,6 +197,9 @@ protected:
             created = std::filesystem::create_directories(tmpDir);
         }
         ASSERT_TRUE(created) << "Could not create temp directory";
+
+        // Ensure tests start from a clean baseline w.r.t. the warning-suppression env var.
+        ::unsetenv(kSuppressWarningsEnv);
     }
 
     void TearDown() override
@@ -202,7 +228,7 @@ TEST_F(RunExtractTest, PM_WritesToOutFile_ReturnsZeroAndFileContainsJSON)
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
     const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               outFile.string(), /*noDeviceIds=*/false);
+                               outFile.string(), /*includeDeviceIds=*/true);
     EXPECT_EQ(rc, 0);
     ASSERT_TRUE(std::filesystem::exists(outFile));
 
@@ -223,7 +249,7 @@ TEST_F(RunExtractTest, PM_OutPathIsDirectory_ReturnsOne)
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
     const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               tmpDir.string(), /*noDeviceIds=*/false);
+                               tmpDir.string(), /*includeDeviceIds=*/false);
     EXPECT_EQ(rc, 1);
 }
 
@@ -235,17 +261,236 @@ TEST_F(RunExtractTest, PM_NonExistentInputFile_ReturnsOne)
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
     const int rc = run_extract(InputType::kPM, path("no_such.hex").string(), /*verbose=*/false,
-                               outFile.string(), /*noDeviceIds=*/false);
+                               outFile.string(), /*includeDeviceIds=*/false);
     EXPECT_EQ(rc, 1);
     EXPECT_FALSE(std::filesystem::exists(outFile));
 }
 
-TEST(ExtractParseTest, ExtractOutAndNoDeviceIds_BothSet)
+// ── deviceIds opt-in semantics ────────────────────────────────────────────────
+
+TEST_F(RunExtractTest, PM_DefaultOmitsDeviceIds_AndEmitsDeprecationWarning)
+{
+    const auto inFile  = path("manifest.hex");
+    const auto outFile = path("result.json");
+    writeFile(inFile, buildMinimalValidPM());
+
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                               outFile.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, 0);
+
+    std::ifstream ifs(outFile);
+    std::string content((std::istreambuf_iterator<char>(ifs)),
+                         std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find("platformInstanceId"), std::string::npos);
+    EXPECT_EQ(content.find("deviceIds"),          std::string::npos);
+
+    const std::string err = cerrSink.str();
+    EXPECT_NE(err.find("PRIDs omitted"),                   std::string::npos);
+    EXPECT_NE(err.find("--deviceids"),                     std::string::npos);
+    EXPECT_NE(err.find(kSuppressWarningsEnv),              std::string::npos);
+}
+
+TEST_F(RunExtractTest, PM_WithIncludeDeviceIds_DoesNotEmitDeprecationWarning)
+{
+    const auto inFile  = path("manifest.hex");
+    const auto outFile = path("result.json");
+    writeFile(inFile, buildMinimalValidPM());
+
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                               outFile.string(), /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, 0);
+
+    std::ifstream ifs(outFile);
+    std::string content((std::istreambuf_iterator<char>(ifs)),
+                         std::istreambuf_iterator<char>());
+    EXPECT_NE(content.find("deviceIds"), std::string::npos);
+
+    EXPECT_EQ(cerrSink.str().find("PRIDs omitted"), std::string::npos);
+}
+
+TEST_F(RunExtractTest, PM_EnvVarSuppressesDeprecationWarning)
+{
+    const auto inFile  = path("manifest.hex");
+    const auto outFile = path("result.json");
+    writeFile(inFile, buildMinimalValidPM());
+
+    ScopedEnvVar suppress(kSuppressWarningsEnv, "1");
+
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                               outFile.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, 0);
+
+    std::ifstream ifs(outFile);
+    std::string content((std::istreambuf_iterator<char>(ifs)),
+                         std::istreambuf_iterator<char>());
+    EXPECT_EQ(content.find("deviceIds"), std::string::npos);
+
+    EXPECT_EQ(cerrSink.str().find("PRIDs omitted"), std::string::npos);
+}
+
+TEST_F(RunExtractTest, PM_EnvVarOtherValue_DoesNotSuppress)
+{
+    const auto inFile  = path("manifest.hex");
+    const auto outFile = path("result.json");
+    writeFile(inFile, buildMinimalValidPM());
+
+    ScopedEnvVar nonSuppress(kSuppressWarningsEnv, "0");
+
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                outFile.string(), /*includeDeviceIds=*/false);
+
+    EXPECT_NE(cerrSink.str().find("PRIDs omitted"), std::string::npos);
+}
+
+TEST_F(RunExtractTest, PckCert_FlagOnNonPmType_NoDeprecationWarning)
+{
+    // The deprecation notice is specific to the PM source path.
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    run_extract(InputType::kPckCert, path("missing.pem").string(), /*verbose=*/false,
+                /*outFile=*/"", /*includeDeviceIds=*/true);
+
+    EXPECT_EQ(cerrSink.str().find("PRIDs omitted"), std::string::npos);
+}
+
+TEST(ExtractParseTest, ExtractOutAndDeviceIds_BothSet)
 {
     auto r = runParse({"poe-gen-tool", "extract", "--type", "pm",
-                       "--out", "out.json", "--no-deviceids", "f.hex"});
+                       "--out", "out.json", "--deviceids", "f.hex"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.outFile, "out.json");
-    EXPECT_TRUE(opts.noDeviceIds);
+    EXPECT_TRUE(opts.includeDeviceIds);
+}
+
+// ── detect_input_type unit tests ──────────────────────────────────────────────
+
+class DetectInputTypeTest : public RunExtractTest {};
+
+TEST_F(DetectInputTypeTest, PmHex_ReturnsPM)
+{
+    const auto in = path("manifest.hex");
+    writeFile(in, buildMinimalValidPM());
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kPM);
+}
+
+TEST_F(DetectInputTypeTest, PmHex_LowercaseGuid_ReturnsPM)
+{
+    const auto in = path("manifest_lower.hex");
+    auto pm = buildMinimalValidPM();
+    std::transform(pm.begin(), pm.begin() + 32, pm.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    writeFile(in, pm);
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kPM);
+}
+
+TEST_F(DetectInputTypeTest, PemCert_ReturnsPckCert)
+{
+    const auto in = path("cert.pem");
+    writeFile(in, "-----BEGIN CERTIFICATE-----\nMIIBkTCC...\n-----END CERTIFICATE-----\n");
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kPckCert);
+}
+
+TEST_F(DetectInputTypeTest, PemPublicKey_ReturnsNullopt)
+{
+    const auto in = path("pub.pem");
+    writeFile(in, "-----BEGIN PUBLIC KEY-----\nMFkwEw...\n-----END PUBLIC KEY-----\n");
+    EXPECT_FALSE(detect_input_type(in.string()).has_value());
+}
+
+TEST_F(DetectInputTypeTest, PemRsaPrivateKey_ReturnsNullopt)
+{
+    const auto in = path("rsa.pem");
+    writeFile(in, "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----\n");
+    EXPECT_FALSE(detect_input_type(in.string()).has_value());
+}
+
+TEST_F(DetectInputTypeTest, QuoteV3_ReturnsQuote)
+{
+    const auto in = path("quote_v3.bin");
+    writeFile(in, std::string{'\x03', '\x00', '\x00', '\x00', '\x10', '\x20'});
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kQuote);
+}
+
+TEST_F(DetectInputTypeTest, QuoteV4_ReturnsQuote)
+{
+    const auto in = path("quote_v4.bin");
+    writeFile(in, std::string{'\x04', '\x00', '\x00', '\x00'});
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kQuote);
+}
+
+TEST_F(DetectInputTypeTest, QuoteV5_ReturnsQuote)
+{
+    const auto in = path("quote_v5.bin");
+    writeFile(in, std::string{'\x05', '\x00', '\x00', '\x00'});
+    EXPECT_EQ(detect_input_type(in.string()), InputType::kQuote);
+}
+
+TEST_F(DetectInputTypeTest, UnknownBinary_ReturnsNullopt)
+{
+    const auto in = path("garbage.bin");
+    writeFile(in, std::string{'\xFF', '\xFF', '\x42', '\x42'});
+    EXPECT_FALSE(detect_input_type(in.string()).has_value());
+}
+
+TEST_F(DetectInputTypeTest, EmptyFile_ReturnsNullopt)
+{
+    const auto in = path("empty.bin");
+    writeFile(in, "");
+    EXPECT_FALSE(detect_input_type(in.string()).has_value());
+}
+
+TEST_F(DetectInputTypeTest, MissingFile_ReturnsNullopt)
+{
+    EXPECT_FALSE(detect_input_type(path("does_not_exist").string()).has_value());
+}
+
+TEST_F(DetectInputTypeTest, HexButWrongGuid_ReturnsNullopt)
+{
+    // 32 valid hex chars but not the platform-manifest GUID; first two bytes
+    // 0xDE 0xAD do not match a Quote version either.
+    const auto in = path("hex_other.hex");
+    writeFile(in, std::string("DEADBEEFDEADBEEFDEADBEEFDEADBEEF") + "AABBCC");
+    EXPECT_FALSE(detect_input_type(in.string()).has_value());
+}
+
+// ── --type-autodetect integration through the parser ─────────────────────────
+
+TEST_F(DetectInputTypeTest, Parser_NoType_AutodetectsPmFromFile)
+{
+    const auto in = path("detect_pm.hex");
+    writeFile(in, buildMinimalValidPM());
+    const std::string inStr = in.string();
+    auto r = runParse({"poe-gen-tool", "extract", inStr.c_str()});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    EXPECT_EQ(std::get<ParsedOptions>(r).inputType, InputType::kPM);
+}
+
+TEST_F(DetectInputTypeTest, Parser_TypeOverridesAutodetect)
+{
+    // File content sniffs as Quote (v3) but --type pm must take precedence.
+    const auto in = path("quote_overridden.bin");
+    writeFile(in, std::string{'\x03', '\x00', '\x00', '\x00'});
+    const std::string inStr = in.string();
+    auto r = runParse({"poe-gen-tool", "extract", "--type", "pm", inStr.c_str()});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    EXPECT_EQ(std::get<ParsedOptions>(r).inputType, InputType::kPM);
 }
