@@ -4,6 +4,13 @@ cmake_minimum_required(VERSION 3.18)
 # Define project name and languages
 project(poe-gen-tool LANGUAGES CXX)
 
+# CMake 4.0 removed compatibility with cmake_minimum_required(VERSION < 3.5).
+# Several fetched dependencies (yaml-cpp 0.8.0, nlohmann_json 3.11.3, libcbor
+# 0.11.0) still request an older minimum, so raise the policy floor to 3.5 for
+# their sub-builds. This is propagated to the FetchContent sub-projects (built
+# in-process) and forwarded explicitly to the libcbor ExternalProject below.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
 option(BUILD_TESTS "Build poe-gen-tool unit tests" ON)
 
 include(ExternalProject)
@@ -63,8 +70,11 @@ ExternalProject_Add(libcbor_ext
     PREFIX          ${CMAKE_BINARY_DIR}/libcbor
     CMAKE_ARGS
         -DCMAKE_INSTALL_PREFIX=${LIBCBOR_INSTALL_DIR}
+        -DCMAKE_INSTALL_LIBDIR=lib
+        -DCMAKE_POSITION_INDEPENDENT_CODE=ON
         -DWITH_EXAMPLES=OFF
         -DCMAKE_BUILD_TYPE=Release
+        -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     BUILD_BYPRODUCTS ${LIBCBOR_INSTALL_DIR}/lib/libcbor.a
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     LOG_DOWNLOAD  TRUE
@@ -214,6 +224,14 @@ target_link_libraries(PoeGenToolUtility PUBLIC
     Threads::Threads
     $<$<AND:$<CXX_COMPILER_ID:GNU>,$<VERSION_LESS:$<CXX_COMPILER_VERSION>,9.0>>:stdc++fs>
 )
+
+# Guarantee the ExternalProject static libraries are fully built (and their .a
+# artifacts exist on disk) before anything that links against them. The
+# add_dependencies() on the IMPORTED targets above does not reliably create the
+# Makefile-level build ordering through a STATIC intermediary under recursive
+# "make -j", which surfaces as "No rule to make target '.../libcbor.a'" when the
+# poe-gen-tool executable links. Depend on the ExternalProject targets directly.
+add_dependencies(PoeGenToolUtility openssl_ext libcbor_ext)
 
 set_target_properties(PoeGenToolUtility PROPERTIES
     CXX_STANDARD          20
