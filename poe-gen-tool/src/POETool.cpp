@@ -59,6 +59,7 @@ cxxopts::Options create_generate_options() {
     options.custom_help(
         "generate [--config <file>] [--signer-name <n>] [--owner <o>] [--kid <id>]\n"
         "         [--pubkey <pem> | --cert <pem>] [--cert-chain <pem-bundle>]\n"
+        "         [--strip-root]\n"
         "         [--issue-date <date>] [--expiration-date <date>] [--url <url>]\n"
         "         [--out <file>] <platform_identifiers.json>");
     options.add_options()
@@ -77,6 +78,8 @@ cxxopts::Options create_generate_options() {
          cxxopts::value<std::string>())
         ("cert-chain",       "PEM bundle (leaf->root) embedded as COSE x5chain (header 33)",
          cxxopts::value<std::string>())
+        ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
+         cxxopts::value<bool>()->default_value("false"))
         ("issue-date",       "Issue date YYYY-MM-DD[THH:MM:SSZ] (default: now)",
          cxxopts::value<std::string>())
         ("expiration-date",  "Expiration date (default: issue-date + validity_days)",
@@ -381,6 +384,8 @@ void show_extract_usage(const cxxopts::Options& options) {
                 if (genResult.count("issue-date"))      opts.generate.issueDate       = genResult["issue-date"].as<std::string>();
                 if (genResult.count("expiration-date")) opts.generate.expirationDate  = genResult["expiration-date"].as<std::string>();
                 if (genResult.count("url"))             opts.generate.distributionUrl = genResult["url"].as<std::string>();
+                // Boolean flag with a default; cxxopts' count() is always true
+                opts.generate.stripSelfSignedRoot = genResult["strip-root"].as<bool>();
 
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
@@ -581,19 +586,20 @@ int main(int argc, const char* argv[]) {
                 std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
             }
             GenerateParams gp;
-            gp.inputFile       = opts.fileName;
-            gp.outFile         = opts.outFile;
-            gp.configFile      = opts.generate.configFile;
-            gp.signerName      = opts.generate.signerName;
-            gp.owner           = opts.generate.owner;
-            gp.kid             = opts.generate.kid;
-            gp.issueDate       = opts.generate.issueDate;
-            gp.expirationDate  = opts.generate.expirationDate;
-            gp.distributionUrl = opts.generate.distributionUrl;
-            gp.pubkeyFile      = opts.generate.pubkeyFile;
-            gp.certFile        = opts.generate.certFile;
-            gp.certChainFile   = opts.generate.certChainFile;
-            gp.verbose         = opts.verbFlag;
+            gp.inputFile            = opts.fileName;
+            gp.outFile              = opts.outFile;
+            gp.configFile           = opts.generate.configFile;
+            gp.signerName           = opts.generate.signerName;
+            gp.owner                = opts.generate.owner;
+            gp.kid                  = opts.generate.kid;
+            gp.issueDate            = opts.generate.issueDate;
+            gp.expirationDate       = opts.generate.expirationDate;
+            gp.distributionUrl      = opts.generate.distributionUrl;
+            gp.pubkeyFile           = opts.generate.pubkeyFile;
+            gp.certFile             = opts.generate.certFile;
+            gp.certChainFile        = opts.generate.certChainFile;
+            gp.stripSelfSignedRoot  = opts.generate.stripSelfSignedRoot;
+            gp.verbose              = opts.verbFlag;
             return run_generate(gp);
         }
 

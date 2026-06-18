@@ -79,6 +79,12 @@ int run_generate(const GenerateParams& params) {
         try {
             chain = load_cert_chain_pem(chain_path);
             assert_leaf_supports_es384(chain, chain_path);
+            // Optionally drop the self-signed root before applying the size
+            // cap, so users near the 10 kB limit can shrink the bundle.
+            if (params.stripSelfSignedRoot) {
+                strip_self_signed_root(chain, chain_path);
+            }
+            assert_x5chain_size_within_cap(chain, chain_path);
             chain_leaf_kid = compute_kid_from_cert_der(chain.der.front(), chain_path);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';

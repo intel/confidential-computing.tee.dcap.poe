@@ -72,10 +72,13 @@ struct ParsedOptions {
         //   pubkeyFile     -- PEM SubjectPublicKeyInfo; auto-derives kid
         //   certFile       -- PEM X.509 cert; auto-derives kid, CN -> signerName fallback
         // x5chain bundle to embed in the COSE unprotected header (RFC 9360):
-        //   certChainFile  -- PEM bundle, leaf first, root last
+        //   certChainFile        -- PEM bundle, leaf first, root last
+        //   stripSelfSignedRoot  -- when true, drop the trailing self-signed
+        //                           root cert before embedding (--strip-root)
         std::string pubkeyFile;
         std::string certFile;
         std::string certChainFile;
+        bool        stripSelfSignedRoot = false;
     } generate;
 };
 

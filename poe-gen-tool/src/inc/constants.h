@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <string_view>
 
 namespace intel::tools::poe::constants {
@@ -35,6 +36,9 @@ inline constexpr int kDefaultValidityDays = 365;
 /// Maximum accepted `validity_days` value. ~100 years is a sanity ceiling
 /// that catches typoed huge values without preventing any legitimate use.
 inline constexpr int kMaxValidityDays = 36500;
+
+/// Maximum total DER size (in bytes) accepted for the x5chain bundle.
+inline constexpr std::size_t kMaxX5ChainEncodedBytes = 10240;
 
 static_assert(kDefaultValidityDays > 0 &&
                   kDefaultValidityDays <= kMaxValidityDays,

@@ -57,14 +57,6 @@ inline std::vector<uint8_t> build_ctx(const std::vector<uint8_t>& prot,
     return serialize(std::move(m));
 }
 
-inline std::vector<uint8_t> cert_to_der(X509* cert) {
-    const int len = i2d_X509(cert, nullptr);
-    std::vector<uint8_t> der(static_cast<std::size_t>(len));
-    uint8_t* p = der.data();
-    i2d_X509(cert, &p);
-    return der;
-}
-
 struct EphemeralCert {
     PkeyPtr               key;
     X509Ptr               cert;

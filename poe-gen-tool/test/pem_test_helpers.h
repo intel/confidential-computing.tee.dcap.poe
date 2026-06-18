@@ -17,11 +17,13 @@
 #include <openssl/x509.h>
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <unistd.h>
 
 namespace intel::tools::poe::test_helpers {
@@ -127,6 +129,19 @@ inline void append_cert_pem(const fs::path& path, X509* cert) {
     if (PEM_write_bio_X509(bio.get(), cert) != 1) {
         throw std::runtime_error("PEM_write_bio_X509 failed: " + path.string());
     }
+}
+
+// DER-encode an X.509 cert into a byte vector — for byte-equality
+// assertions against entries in CertChain::der.
+inline std::vector<uint8_t> cert_to_der(X509* cert) {
+    unsigned char* p = nullptr;
+    const int len = i2d_X509(cert, &p);
+    if (len <= 0 || p == nullptr) {
+        throw std::runtime_error("i2d_X509 failed");
+    }
+    std::vector<uint8_t> out(p, p + len);
+    OPENSSL_free(p);
+    return out;
 }
 
 // Unique per-process, per-call directory under the system temp dir.

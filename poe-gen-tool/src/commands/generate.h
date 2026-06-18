@@ -27,6 +27,8 @@ namespace intel::tools::poe {
  *   pubkeyFile      - signer public key PEM; mutually exclusive with certFile
  *   certFile        - signer X.509 PEM; mutually exclusive with pubkeyFile
  *   certChainFile   - x5chain PEM bundle (leaf->root) embedded in COSE header 33
+ *   stripSelfSignedRoot - when true, drop the trailing self-signed root cert
+ *                         from the loaded chain before embedding (--strip-root)
  */
 struct GenerateParams {
     std::string inputFile;        ///< platform_identifiers.json from extract
@@ -41,6 +43,7 @@ struct GenerateParams {
     std::string pubkeyFile;       ///< signer pubkey PEM (xor certFile)
     std::string certFile;         ///< signer cert PEM   (xor pubkeyFile)
     std::string certChainFile;    ///< x5chain PEM bundle (leaf first)
+    bool        stripSelfSignedRoot = false;  ///< drop trailing self-signed root before embed
     bool        verbose = false;
 };
 

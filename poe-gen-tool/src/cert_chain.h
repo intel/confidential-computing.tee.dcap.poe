@@ -28,6 +28,9 @@ struct CertChain {
  * Does NOT perform signature verification — the verifier-side does that
  * with its own trust anchors.
  *
+ * DER-equal duplicate certificates are silently dropped. Order is
+ * preserved.
+ *
  * Throws std::runtime_error with `[ERROR]: ... '<path>'` on failure
  * (missing/unreadable file, no certs, malformed PEM, wrong order).
  */
@@ -43,5 +46,20 @@ CertChain load_cert_chain_pem(const std::string& bundle_path);
  */
 void assert_leaf_supports_es384(const CertChain& chain,
                                 const std::string& source_path);
+
+/**
+ * Reject a chain whose total DER size exceeds
+ * `constants::kMaxX5ChainEncodedBytes`.
+ *
+ * Throws std::runtime_error when the cap is exceeded.
+ */
+void assert_x5chain_size_within_cap(const CertChain& chain,
+                                    const std::string& source_path);
+
+/**
+ * Drop the trailing certificate iff it is self-signed and the chain has
+ * at least two certificates (so the chain is never emptied).
+ */
+void strip_self_signed_root(CertChain& chain, const std::string& source_path);
 
 }  // namespace intel::tools::poe

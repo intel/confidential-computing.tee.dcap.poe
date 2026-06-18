@@ -5,6 +5,8 @@
 
 #include "cert_chain.h"
 
+#include "inc/constants.h"
+
 #include <openssl/bio.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>
@@ -13,6 +15,7 @@
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -95,8 +98,17 @@ CertChain load_cert_chain_pem(const std::string& bundle_path) {
 
     CertChain out;
     out.der.reserve(certs.size());
-    for (const auto& c : certs) {
-        out.der.push_back(cert_to_der(c.get(), bundle_path));
+    for (const auto& cert : certs) {
+        auto der = cert_to_der(cert.get(), bundle_path);
+        // Drop DER-equal duplicates, preserving order.
+        const bool is_duplicate = std::any_of(
+            out.der.begin(), out.der.end(),
+            [&der](const std::vector<uint8_t>& existing) {
+                return existing == der;
+            });
+        if (!is_duplicate) {
+            out.der.push_back(std::move(der));
+        }
     }
     return out;
 }
@@ -139,6 +151,47 @@ void assert_leaf_supports_es384(const CertChain& chain,
             "leaf certificate uses curve '" + actual +
                 "' (P-256 / other); ES384 requires P-384 (secp384r1) in",
             source_path);
+    }
+}
+
+void assert_x5chain_size_within_cap(const CertChain& chain,
+                                    const std::string& source_path) {
+
+    std::size_t total = 0;
+    for (const auto& der : chain.der) {
+        if (der.size() > constants::kMaxX5ChainEncodedBytes - total) {
+            throw_with_path(
+                "encoded x5chain exceeds the " +
+                    std::to_string(constants::kMaxX5ChainEncodedBytes) +
+                    " B cap from",
+                source_path);
+        }
+        total += der.size();
+    }
+}
+
+void strip_self_signed_root(CertChain& chain, const std::string& source_path) {
+    // A single-cert chain is left as-is so callers cannot end up with an
+    // empty x5chain after asking to strip the root.
+    if (chain.der.size() < 2) {
+        return;
+    }
+
+    const auto& tail_der = chain.der.back();
+    const uint8_t* tail_bytes = tail_der.data();
+    X509Ptr tail_cert{
+        d2i_X509(nullptr, &tail_bytes, static_cast<long>(tail_der.size()))};
+    if (!tail_cert) {
+        throw_with_path(
+            "failed to re-parse tail certificate while stripping root in",
+            source_path);
+    }
+
+    const bool tail_is_self_signed =
+        X509_NAME_cmp(X509_get_issuer_name(tail_cert.get()),
+                      X509_get_subject_name(tail_cert.get())) == 0;
+    if (tail_is_self_signed) {
+        chain.der.pop_back();
     }
 }
 
