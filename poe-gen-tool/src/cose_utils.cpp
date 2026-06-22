@@ -6,6 +6,7 @@
 #include "cose_utils.h"
 
 #include "cbor_helpers.h"
+#include "constants.h"
 #include "utility.h"
 
 #include <cbor.h>
@@ -17,10 +18,12 @@
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -30,6 +33,17 @@
 namespace intel::tools::poe {
 
 namespace {
+
+// Find the value for integer `key` in a CBOR map. Returns nullptr if absent.
+// Caller validates the value's type against the schema.
+cbor_item_t* find_value_for_key(cbor_item_t* map, std::uint64_t key) {
+    const std::span<cbor_pair> pairs(cbor_map_handle(map), cbor_map_size(map));
+    const auto match = std::find_if(pairs.begin(), pairs.end(),
+        [key](const cbor_pair& pair) {
+            return cbor_isa_uint(pair.key) && cbor_get_int(pair.key) == key;
+        });
+    return match != pairs.end() ? match->value : nullptr;
+}
 
 // ─── OpenSSL RAII (file-scope; not exposed to callers) ───────────────────────
 // EvpPkeyPtr / X509Ptr live in cose_utils.h since they cross the API boundary.
@@ -114,38 +128,78 @@ std::vector<uint8_t> normalize_es384_signature(const std::vector<uint8_t>& bytes
 
 CtxEnvelope load_ctx_envelope(const std::string& path) {
     const auto ctx_bytes = read_file_bytes(path);
-    cbor_load_result lr{};
-    CborLoaded ctx(cbor_load(ctx_bytes.data(), ctx_bytes.size(), &lr));
-    if (lr.error.code != CBOR_ERR_NONE || !ctx) {
+    cbor_load_result load_result{};
+    CborLoaded ctx(cbor_load(ctx_bytes.data(), ctx_bytes.size(), &load_result));
+    if (load_result.error.code != CBOR_ERR_NONE || !ctx) {
         throw std::runtime_error("'" + path + "' is not valid CBOR (libcbor error code " +
-                                 std::to_string(lr.error.code) + ")");
+                                 std::to_string(load_result.error.code) + ")");
     }
-    if (!cbor_isa_map(ctx.get())) {
-        throw std::runtime_error("'" + path + "' is not a CBOR map (expected ctx envelope)");
+    if (!cbor_isa_tag(ctx.get())) {
+        throw std::runtime_error(
+            "'" + path + "' is not a tagged ctx envelope (expected #6." +
+            std::to_string(constants::kPoeCtxTag) + ")");
     }
-    auto prot = extract_bstr_at(ctx.get(), 0, "protected header");
-    auto pay  = extract_bstr_at(ctx.get(), 1, "payload");
-    return {std::move(ctx), std::move(prot), std::move(pay)};
+    const std::uint64_t outer_tag = cbor_tag_value(ctx.get());
+    if (outer_tag != constants::kPoeCtxTag) {
+        throw std::runtime_error(
+            "'" + path + "' has wrong CBOR tag: got " + std::to_string(outer_tag) +
+            ", expected " + std::to_string(constants::kPoeCtxTag));
+    }
+    cbor_item_t* inner = cbor_tag_item(ctx.get());
+    if (!cbor_isa_map(inner)) {
+        throw std::runtime_error("'" + path + "' tag content is not a CBOR map");
+    }
+
+    cbor_item_t* syntax_ver_item = find_value_for_key(inner, constants::kCtxKeySyntaxVersion);
+    if (!syntax_ver_item) {
+        throw std::runtime_error("ctx envelope: missing ctx-syntax-version (key " +
+                                 std::to_string(constants::kCtxKeySyntaxVersion) + ")");
+    }
+    if (!cbor_isa_uint(syntax_ver_item)) {
+        throw std::runtime_error("ctx envelope: ctx-syntax-version is not a uint");
+    }
+    const std::uint64_t syntax_ver = cbor_get_int(syntax_ver_item);
+
+    cbor_item_t* tool_ver_item = find_value_for_key(inner, constants::kCtxKeyToolVersion);
+    if (!tool_ver_item) {
+        throw std::runtime_error("ctx envelope: missing tool-version (key " +
+                                 std::to_string(constants::kCtxKeyToolVersion) + ")");
+    }
+    if (!cbor_isa_string(tool_ver_item) || cbor_string_is_indefinite(tool_ver_item)) {
+        throw std::runtime_error("ctx envelope: tool-version is not a definite tstr");
+    }
+    std::string tool_ver(
+        reinterpret_cast<const char*>(cbor_string_handle(tool_ver_item)),
+        cbor_string_length(tool_ver_item));
+
+    if (syntax_ver != constants::kCtxSyntaxVersion) {
+        throw std::runtime_error(
+            "Unsupported ctx-syntax-version: rejected=" + std::to_string(syntax_ver) +
+            ", accepted=[" + std::to_string(constants::kCtxSyntaxVersion) +
+            "], producer tool-version=\"" + tool_ver +
+            "\", local tool-version=\"" + std::string(constants::kToolVersion) + "\"");
+    }
+
+    auto prot_bytes = extract_bstr_at(inner, constants::kCtxKeyProtected, "protected header");
+    auto pay_bytes  = extract_bstr_at(inner, constants::kCtxKeyPayload,   "payload");
+    return {std::move(ctx), inner, std::move(prot_bytes), std::move(pay_bytes),
+            syntax_ver, std::move(tool_ver)};
 }
 
 std::vector<uint8_t> extract_bstr_at(cbor_item_t* map, uint64_t key, std::string_view what) {
-    auto* pairs  = cbor_map_handle(map);
-    const auto n = cbor_map_size(map);
-    for (std::size_t i = 0; i < n; ++i) {
-        if (cbor_isa_uint(pairs[i].key) && cbor_get_int(pairs[i].key) == key) {
-            cbor_item_t* val = pairs[i].value;
-            if (!cbor_isa_bytestring(val) || cbor_bytestring_is_indefinite(val)) {
-                throw std::runtime_error(
-                    "ctx envelope: " + std::string(what) +
-                    " (key " + std::to_string(key) + ") is not a definite byte-string");
-            }
-            const auto* data = cbor_bytestring_handle(val);
-            const auto len   = cbor_bytestring_length(val);
-            return std::vector<uint8_t>(data, data + len);
-        }
+    cbor_item_t* value = find_value_for_key(map, key);
+    if (!value) {
+        throw std::runtime_error("ctx envelope: missing required " + std::string(what) +
+                                 " (key " + std::to_string(key) + ")");
     }
-    throw std::runtime_error("ctx envelope: missing required " + std::string(what) +
-                             " (key " + std::to_string(key) + ")");
+    if (!cbor_isa_bytestring(value) || cbor_bytestring_is_indefinite(value)) {
+        throw std::runtime_error(
+            "ctx envelope: " + std::string(what) +
+            " (key " + std::to_string(key) + ") is not a definite byte-string");
+    }
+    const auto* data = cbor_bytestring_handle(value);
+    const auto length = cbor_bytestring_length(value);
+    return std::vector<uint8_t>(data, data + length);
 }
 
 std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
@@ -159,38 +213,57 @@ std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
     return serialize(std::move(arr));
 }
 
-std::vector<std::vector<uint8_t>> extract_x5chain(cbor_item_t* ctx_map) {
-    cbor_pair* pairs = cbor_map_handle(ctx_map);
-    const std::size_t n = cbor_map_size(ctx_map);
-    for (std::size_t i = 0; i < n; ++i) {
-        cbor_item_t* k = pairs[i].key;
-        if (!cbor_isa_uint(k) || cbor_get_int(k) != 2) {
-            continue;
-        }
-        cbor_item_t* arr = pairs[i].value;
-        if (!cbor_isa_array(arr)) {
-            throw std::runtime_error("ctx envelope key 2 (x5chain) is not a CBOR array");
-        }
-        const std::size_t m = cbor_array_size(arr);
-        if (m == 0) {
-            throw std::runtime_error("ctx envelope x5chain array is empty");
-        }
-        cbor_item_t** items = cbor_array_handle(arr);
-        std::vector<std::vector<uint8_t>> out;
-        out.reserve(m);
-        for (std::size_t j = 0; j < m; ++j) {
-            if (!cbor_isa_bytestring(items[j]) || cbor_bytestring_is_indefinite(items[j])) {
-                throw std::runtime_error("ctx envelope x5chain entry " +
-                                         std::to_string(j) + " is not a definite bstr");
-            }
-            const uint8_t* p = cbor_bytestring_handle(items[j]);
-            const std::size_t sz = cbor_bytestring_length(items[j]);
-            out.emplace_back(p, p + sz);
-        }
-        return out;
+static std::vector<std::vector<uint8_t>> parse_x5chain_array(cbor_item_t* array_item) {
+    if (!cbor_isa_array(array_item)) {
+        throw std::runtime_error("ctx envelope x5chain is not a CBOR array");
     }
-    throw std::runtime_error(
-        "ctx envelope is missing key 2 (x5chain); embed it with 'generate --cert-chain'");
+    const std::size_t cert_count = cbor_array_size(array_item);
+    if (cert_count == 0) {
+        throw std::runtime_error("ctx envelope x5chain array is empty");
+    }
+    const std::span<cbor_item_t*> entries(cbor_array_handle(array_item), cert_count);
+    std::vector<std::vector<uint8_t>> chain;
+    chain.reserve(cert_count);
+    for (std::size_t cert_index = 0; cert_index < cert_count; ++cert_index) {
+        cbor_item_t* entry = entries[cert_index];
+        if (!cbor_isa_bytestring(entry) || cbor_bytestring_is_indefinite(entry)) {
+            throw std::runtime_error("ctx envelope x5chain entry " +
+                                     std::to_string(cert_index) + " is not a definite bstr");
+        }
+        const auto* data = cbor_bytestring_handle(entry);
+        const auto length = cbor_bytestring_length(entry);
+        const uint8_t* parse_ptr = data;
+        X509Ptr cert{d2i_X509(nullptr, &parse_ptr, static_cast<long>(length))};
+        if (!cert) {
+            throw std::runtime_error("ctx envelope x5chain entry " +
+                                     std::to_string(cert_index) +
+                                     " is not valid DER X.509");
+        }
+        if (parse_ptr != data + length) {
+            throw std::runtime_error("ctx envelope x5chain entry " +
+                                     std::to_string(cert_index) +
+                                     " has trailing bytes after DER X.509");
+        }
+        chain.emplace_back(data, data + length);
+    }
+    return chain;
+}
+
+CtxX5Chain extract_x5chain(cbor_item_t* ctx_map) {
+    cbor_item_t* value = find_value_for_key(ctx_map, constants::kCtxKeyX5Chain);
+    if (!value) {
+        return CtxX5Chain{{}, /*deferred=*/false, /*present=*/false};
+    }
+    if (cbor_isa_string(value) && !cbor_string_is_indefinite(value)) {
+        std::string text(reinterpret_cast<const char*>(cbor_string_handle(value)),
+                         cbor_string_length(value));
+        if (text != constants::kX5ChainDeferredMarker) {
+            throw std::runtime_error(
+                "ctx envelope x5chain tstr has unknown value: \"" + text + "\"");
+        }
+        return CtxX5Chain{{}, /*deferred=*/true, /*present=*/true};
+    }
+    return CtxX5Chain{parse_x5chain_array(value), /*deferred=*/false, /*present=*/true};
 }
 
 bool verify_ecdsa_es384_raw(const std::vector<uint8_t>& cert_der,

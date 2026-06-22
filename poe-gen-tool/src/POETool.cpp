@@ -19,6 +19,8 @@
 #include "commands/sign.h"
 #include "commands/derive_tbs.h"
 #include "commands/generate.h"
+#include "inc/exit_codes.h"
+#include "constants.h"
 #include "utility.h"
 
 using namespace intel::tools::poe;
@@ -28,10 +30,7 @@ constexpr std::string_view VER_FILE_DESCRIPTION_STR =
     "platform ownership endorsement";
 constexpr std::string_view VER_PRODUCTNAME_STR = "poe-gen-tool";
 
-#ifndef POE_VERSION
-#define POE_VERSION "9.9.9.9-dev"
-#endif
-constexpr std::string_view STRPRODUCTVER = POE_VERSION;
+constexpr std::string_view STRPRODUCTVER = constants::kToolVersion;
 
 namespace {
 cxxopts::Options create_root_options() {
@@ -86,7 +85,7 @@ cxxopts::Options create_generate_options() {
          cxxopts::value<std::string>())
         ("url",              "CoRIM distribution URL (overrides config)",
          cxxopts::value<std::string>())
-        ("o,out",            "Write ctx envelope {0:protected,1:payload} to <file> (default: poe.ctx.cbor)",
+        ("o,out",            "Write tagged ctx envelope #6.1347372387(...) to <file> (default: poe.ctx.cbor)",
          cxxopts::value<std::string>())
         ("input_file",       "platform_identifiers.json from extract",
          cxxopts::value<std::string>());
@@ -207,10 +206,10 @@ void show_cat_sig_usage(const cxxopts::Options& options) {
     std::cout << "Notes:\n"
               << "  Assembles the final untagged COSE_Sign1 (RFC 9052):\n"
               << "    [protected_bstr, {33: x5chain}, payload_bstr, raw_sig]\n"
-              << "  The ctx envelope MUST embed an x5chain (key 2) from\n"
+              << "  The ctx envelope MUST embed an x5chain (key 5) from\n"
               << "  'generate --cert-chain'. The signature is verified against\n"
               << "  the leaf cert (x5chain[0]) BEFORE the output is written;\n"
-              << "  a verification failure aborts with exit 1.\n"
+              << "  a verification failure aborts with exit " << ExitCode::Policy << ".\n"
               << "  Existing output files are overwritten silently.\n";
 }
 
@@ -292,13 +291,13 @@ void show_extract_usage(const cxxopts::Options& options) {
 
 }  // namespace
 
-// Returns ParsedOptions on success, or the exit code on error/early-exit.
-[[nodiscard]] std::variant<ParsedOptions, int> parse_arg(int argc, const char* argv[]) {
+// Returns ParsedOptions on success, or the typed ExitCode on error/early-exit.
+[[nodiscard]] std::variant<ParsedOptions, ExitCode> parse_arg(int argc, const char* argv[]) {
     auto rootOptions = create_root_options();
 
     if (argc == 1) {
         show_root_usage(rootOptions);
-        return 0;
+        return ExitCode::Success;
     }
 
     cxxopts::ParseResult rootResult;
@@ -309,7 +308,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     } catch (const cxxopts::exceptions::exception& e) {
         std::cerr << "Error parsing options: " << e.what() << '\n';
         show_root_usage(rootOptions);
-        return 2;
+        return ExitCode::Input;
     }
 
     ParsedOptions opts;
@@ -317,13 +316,13 @@ void show_extract_usage(const cxxopts::Options& options) {
 
     if (rootResult.count("help") && !rootResult.count("command")) {
         show_root_usage(rootOptions);
-        return 0;
+        return ExitCode::Success;
     }
 
     if (!rootResult.count("command")) {
         std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
         show_root_usage(rootOptions);
-        return 2;
+        return ExitCode::Input;
     }
 
     opts.command = rootResult["command"].as<Command>();
@@ -342,12 +341,12 @@ void show_extract_usage(const cxxopts::Options& options) {
         case Command::kVersion:
             if (rootResult.count("help")) {
                 show_root_usage(rootOptions);
-                return 0;
+                return ExitCode::Success;
             }
             if (!rootResult.unmatched().empty()) {
                 std::cerr << "Error: 'version' does not take additional arguments.\n";
                 show_root_usage(rootOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
 
@@ -356,7 +355,7 @@ void show_extract_usage(const cxxopts::Options& options) {
 
             if (rootResult.count("help")) {
                 show_generate_usage(generateOptions);
-                return 0;
+                return ExitCode::Success;
             }
 
             try {
@@ -367,13 +366,13 @@ void show_extract_usage(const cxxopts::Options& options) {
                 // re-parsed here; show help and exit cleanly.
                 if (genResult.count("help")) {
                     show_generate_usage(generateOptions);
-                    return 0;
+                    return ExitCode::Success;
                 }
 
                 if (!genResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (platform_identifiers.json)\n";
                     show_generate_usage(generateOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 opts.fileName = genResult["input_file"].as<std::string>();
@@ -394,7 +393,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_generate_usage(generateOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
         }
@@ -404,7 +403,7 @@ void show_extract_usage(const cxxopts::Options& options) {
 
             if (rootResult.count("help")) {
                 show_derive_tbs_usage(deriveTbsOptions);
-                return 0;
+                return ExitCode::Success;
             }
 
             try {
@@ -413,13 +412,13 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 if (dtResult.count("help")) {
                     show_derive_tbs_usage(deriveTbsOptions);
-                    return 0;
+                    return ExitCode::Success;
                 }
 
                 if (!dtResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (poe.ctx.cbor)\n";
                     show_derive_tbs_usage(deriveTbsOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 opts.fileName = dtResult["input_file"].as<std::string>();
@@ -429,7 +428,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_derive_tbs_usage(deriveTbsOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
         }
@@ -439,7 +438,7 @@ void show_extract_usage(const cxxopts::Options& options) {
 
             if (rootResult.count("help")) {
                 show_cat_sig_usage(catSigOptions);
-                return 0;
+                return ExitCode::Success;
             }
 
             try {
@@ -448,18 +447,18 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 if (csResult.count("help")) {
                     show_cat_sig_usage(catSigOptions);
-                    return 0;
+                    return ExitCode::Success;
                 }
 
                 if (!csResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (poe.ctx.cbor)\n";
                     show_cat_sig_usage(catSigOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
                 if (!csResult.count("sig")) {
                     std::cerr << "Error: Missing --sig <file> (raw 96-byte ECDSA P-384 signature)\n";
                     show_cat_sig_usage(catSigOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 opts.fileName      = csResult["input_file"].as<std::string>();
@@ -470,7 +469,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_cat_sig_usage(catSigOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
         }
@@ -480,7 +479,7 @@ void show_extract_usage(const cxxopts::Options& options) {
 
             if (rootResult.count("help")) {
                 show_sign_usage(signOptions);
-                return 0;
+                return ExitCode::Success;
             }
 
             try {
@@ -489,18 +488,18 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 if (snResult.count("help")) {
                     show_sign_usage(signOptions);
-                    return 0;
+                    return ExitCode::Success;
                 }
 
                 if (!snResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (poe.ctx.cbor)\n";
                     show_sign_usage(signOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
                 if (!snResult.count("key")) {
                     std::cerr << "Error: Missing --key <pem> (EC P-384 private key)\n";
                     show_sign_usage(signOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 opts.fileName = snResult["input_file"].as<std::string>();
@@ -511,7 +510,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_sign_usage(signOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
         }
@@ -523,7 +522,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             // help is always shown cleanly, even when other args are invalid.
             if (rootResult.count("help")) {
                 show_extract_usage(extractOptions);
-                return 0;
+                return ExitCode::Success;
             }
 
             try {
@@ -533,13 +532,13 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 if (extractResult.count("type") > 1) {
                     std::cerr << "Error: --type/-t specified multiple times.\n";
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 if (!extractResult.count("input_file")) {
                     std::cerr << "Error: Missing input file\n";
                     show_extract_usage(extractOptions);
-                    return 2;
+                    return ExitCode::Input;
                 }
 
                 opts.fileName = extractResult["input_file"].as<std::string>();
@@ -552,7 +551,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                         std::cerr << "Error: --type omitted and source kind could not be "
                                      "autodetected from "
                                   << opts.fileName << "\n";
-                        return 2;
+                        return ExitCode::Input;
                     }
                     opts.inputType = *detected;
                 }
@@ -564,7 +563,7 @@ void show_extract_usage(const cxxopts::Options& options) {
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_extract_usage(extractOptions);
-                return 2;
+                return ExitCode::Input;
             }
             return opts;
         }
@@ -572,7 +571,7 @@ void show_extract_usage(const cxxopts::Options& options) {
         default:
             std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
             show_root_usage(rootOptions);
-            return 2;
+            return ExitCode::Input;
     }
 }
 
@@ -580,14 +579,14 @@ int main(int argc, const char* argv[]) {
     try {
         // parse the command options
         auto parseResult = parse_arg(argc, argv);
-        if (auto* exitCode = std::get_if<int>(&parseResult)) {
-            return *exitCode;
+        if (auto* exitCode = std::get_if<ExitCode>(&parseResult)) {
+            return static_cast<int>(*exitCode);
         }
         const auto& opts = std::get<ParsedOptions>(parseResult);
 
         if (opts.command == Command::kVersion) {
             std::cout << STRPRODUCTVER << '\n';
-            return 0;
+            return static_cast<int>(ExitCode::Success);
         }
 
         if (opts.command == Command::kGenerate) {
@@ -609,7 +608,7 @@ int main(int argc, const char* argv[]) {
             gp.certChainFile        = opts.generate.certChainFile;
             gp.stripSelfSignedRoot  = opts.generate.stripSelfSignedRoot;
             gp.verbose              = opts.verbFlag;
-            return run_generate(gp);
+            return static_cast<int>(run_generate(gp));
         }
 
         if (opts.command == Command::kDeriveTbs) {
@@ -620,7 +619,7 @@ int main(int argc, const char* argv[]) {
             dp.inputFile = opts.fileName;
             dp.outFile   = opts.outFile;
             dp.verbose   = opts.verbFlag;
-            return run_derive_tbs(dp);
+            return static_cast<int>(run_derive_tbs(dp));
         }
 
         if (opts.command == Command::kCatSig) {
@@ -632,7 +631,7 @@ int main(int argc, const char* argv[]) {
             cp.signatureFile = opts.signatureFile;
             cp.outFile       = opts.outFile;
             cp.verbose       = opts.verbFlag;
-            return run_cat_sig(cp);
+            return static_cast<int>(run_cat_sig(cp));
         }
 
         if (opts.command == Command::kSign) {
@@ -644,24 +643,21 @@ int main(int argc, const char* argv[]) {
             sp.keyFile   = opts.keyFile;
             sp.outFile   = opts.outFile;
             sp.verbose   = opts.verbFlag;
-            return run_sign(sp);
+            return static_cast<int>(run_sign(sp));
         }
 
         if (opts.command != Command::kExtract) {
             std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
-            return 2;
+            return static_cast<int>(ExitCode::Input);
         }
 
         if (opts.verbFlag) {
             std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
         }
-        return run_extract(opts.inputType, opts.fileName, opts.verbFlag,
-                           opts.outFile, opts.includeDeviceIds);
+        return static_cast<int>(run_extract(opts.inputType, opts.fileName, opts.verbFlag,
+                                            opts.outFile, opts.includeDeviceIds));
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: Unexpected exception: " << e.what() << '\n';
-        return 1;
-    } catch (...) {
-        std::cerr << "[ERROR]: Unknown unexpected exception.\n";
-        return 1;
+        return static_cast<int>(ExitCode::Internal);
     }
 }

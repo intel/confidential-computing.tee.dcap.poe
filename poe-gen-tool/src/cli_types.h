@@ -11,6 +11,7 @@
 
 #include "commands/extract.h"
 #include "commands/generate.h"
+#include "inc/exit_codes.h"
 
 namespace intel::tools::poe {
 
@@ -86,4 +87,5 @@ struct ParsedOptions {
 
 // Defined in POETool.cpp; declared here so test TUs can call it
 // without re-including the whole translation unit.
-[[nodiscard]] std::variant<intel::tools::poe::ParsedOptions, int> parse_arg(int argc, const char* argv[]);
+[[nodiscard]] std::variant<intel::tools::poe::ParsedOptions, intel::tools::poe::ExitCode>
+parse_arg(int argc, const char* argv[]);

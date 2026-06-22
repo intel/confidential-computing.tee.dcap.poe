@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "inc/exit_codes.h"
+
 namespace intel::tools::poe {
 
 /**
@@ -52,17 +54,21 @@ struct GenerateParams {
  * unsigned CoRIM Platform Ownership Endorsement payload and its associated
  * COSE protected header.
  *
- * Output format (CBOR):
- *   { 0: protected_bstr,   ; CBOR-encoded COSE protected header map
- *     1: payload_bstr  }   ; CBOR-encoded #6.501-tagged CoRIM
+ * Output format (CBOR) — #6.kPoeCtxTag(poe-ctx-map) per CDDL:
+ *   poe-ctx-map = {
+ *       1 => uint,            ; ctx-syntax-version
+ *       2 => tstr,            ; tool-version
+ *       3 => bstr,            ; payload (CBOR-encoded #6.501 CoRIM)
+ *       4 => bstr,            ; COSE protected header
+ *     ? 5 => [+ bstr],        ; x5chain (DER cert chain, leaf first)
+ *   }
  *
- * The output file is the pre-signing artifact. Use the future
- * `derive-tbs` / `cat-sig` sub-commands (or scripts/assemble_corim.py
- * during development) to derive the TBS, sign it, and assemble the final
- * COSE Sign1 CoRIM.
+ * The output file is the pre-signing artifact. Use the `derive-tbs` /
+ * `cat-sig` sub-commands (or scripts/assemble_corim.py during development)
+ * to derive the TBS, sign it, and assemble the final COSE Sign1 CoRIM.
  *
- * Returns 0 on success, 1 on error.
+ * Returns ExitCode::Success on success; Input/Operational/Internal on failure.
  */
-int run_generate(const GenerateParams& params);
+[[nodiscard]] ExitCode run_generate(const GenerateParams& params);
 
 }  // namespace intel::tools::poe

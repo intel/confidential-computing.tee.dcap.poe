@@ -26,29 +26,29 @@
 TEST(ParseArgTest, NoArgs_PrintsHelpReturnsZero)
 {
     auto r = runParse({"poe-gen-tool"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(ParseArgTest, LongHelpFlag_ReturnsZero)
 {
     auto r = runParse({"poe-gen-tool", "--help"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(ParseArgTest, ShortHelpFlag_ReturnsZero)
 {
     auto r = runParse({"poe-gen-tool", "-h"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(ParseArgTest, VerboseWithNoCommand_ReturnsUsageError)
 {
     auto r = runParse({"poe-gen-tool", "--verbose"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 // ── version command tests ──────────────────────────────────────────────────────
@@ -64,8 +64,8 @@ TEST(ParseArgTest, VersionCommand_ReturnsParsedOptions)
 TEST(ParseArgTest, VersionWithExtraArg_ReturnsUsageError)
 {
     auto r = runParse({"poe-gen-tool", "version", "unexpected"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(ParseArgTest, VerboseFlagBeforeVersion_PropagatesVerbose)

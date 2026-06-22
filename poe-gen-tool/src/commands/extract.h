@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+#include "inc/exit_codes.h"
+
 namespace intel::tools::poe {
 
 enum class InputType {
@@ -26,9 +28,11 @@ std::istream& operator>>(std::istream& in, InputType& type);
 // Base16-encoded Platform Manifest, raw SGX/TDX Quote.
 std::optional<InputType> detect_input_type(const std::string& fileName);
 
-// Execute the extract command. Returns process exit code.
-// outFile (empty = stdout). includeDeviceIds: PM-only opt-in; no-op elsewhere.
-int run_extract(InputType type, const std::string& fileName, bool verbose,
-                const std::string& outFile, bool includeDeviceIds);
+// Execute the extract command.
+// outFile: write JSON output to this path instead of stdout (empty = stdout).
+// includeDeviceIds: PM-only opt-in; no-op elsewhere.
+[[nodiscard]] ExitCode run_extract(InputType type, const std::string& fileName,
+                                   bool verbose, const std::string& outFile,
+                                   bool includeDeviceIds);
 
 }  // namespace intel::tools::poe

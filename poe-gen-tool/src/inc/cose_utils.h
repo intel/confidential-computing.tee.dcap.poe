@@ -37,16 +37,21 @@ using X509Ptr   = std::unique_ptr<X509,     OsslDeleter<X509,     X509_free>>;
 
 // ---- COSE / CBOR helpers ---------------------------------------------------
 
-// Parsed ctx envelope: the libcbor item tree plus the two byte-strings the
-// downstream COSE flow needs (protected header at key 0, payload at key 1).
+// Parsed ctx envelope. The libcbor item tree owns the outer #6.kPoeCtxTag
+// wrapper; `inner_map` is a non-owning pointer into it. Diagnostic fields
+// carry the producer-side ctx-syntax-version / tool-version for logging.
 struct CtxEnvelope {
     CborLoaded            ctx;
+    cbor_item_t*          inner_map = nullptr;
     std::vector<uint8_t>  protected_bstr;
     std::vector<uint8_t>  payload_bstr;
+    std::uint64_t         syntax_version = 0;
+    std::string           tool_version;
 };
 
-// Read `path`, parse it as CBOR, validate the top-level shape and extract the
-// protected / payload bstrs. Throws on any I/O, parse, or shape error.
+// Read `path`, parse it as CBOR, validate the outer tag and required keys,
+// and gate on ctx-syntax-version. Throws on any I/O, parse, shape, or
+// version-mismatch error.
 [[nodiscard]] CtxEnvelope load_ctx_envelope(const std::string& path);
 
 // Read a definite bstr at integer `key`; `what` labels the value in errors.
@@ -57,8 +62,19 @@ struct CtxEnvelope {
 [[nodiscard]] std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
                                                const std::vector<uint8_t>& payload_bstr);
 
-// Extract x5chain (ctx key 2) as DER blobs. Throws if missing/empty/malformed.
-[[nodiscard]] std::vector<std::vector<uint8_t>> extract_x5chain(cbor_item_t* ctx_map);
+// Result of reading the x5chain entry (poe-ctx-map key 5).
+//   chain non-empty       : embedded DER certificates, in chain order
+//   chain empty + deferred: producer wrote the "x5chain-deferred" marker
+//   absent                : poe-ctx-map has no key 5 (caller decides)
+struct CtxX5Chain {
+    std::vector<std::vector<uint8_t>> chain;
+    bool                              deferred = false;
+    bool                              present  = false;
+};
+
+// Read poe-ctx-map key 5. Throws on malformed shapes; missing key returns
+// a CtxX5Chain with present=false.
+[[nodiscard]] CtxX5Chain extract_x5chain(cbor_item_t* ctx_map);
 
 // Verify ES384 (raw r||s, 96B) over `tbs` against the key in `cert_der`.
 // Input must already be raw — use normalize_es384_signature() for user input.

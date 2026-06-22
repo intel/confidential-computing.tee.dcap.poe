@@ -7,60 +7,89 @@
 
 #include "atomic_file.h"
 #include "cose_utils.h"
+#include "error_io.h"
 #include "utility.h"
 
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <vector>
 
 namespace intel::tools::poe {
 
-int run_cat_sig(const CatSigParams& params) {
+ExitCode run_cat_sig(const CatSigParams& params) {
+    // load + validate inputs
+    CtxEnvelope env{};
+    CtxX5Chain x5{};
+    std::vector<uint8_t> sig_bytes{};
+    std::vector<uint8_t> raw_sig{};
     try {
-        // 1. Load + validate ctx envelope, extract x5chain.
-        auto env           = load_ctx_envelope(params.inputFile);
-        const auto x5chain = extract_x5chain(env.ctx.get());
-
-        // 2. Load signature (raw r||s or DER) and verify against the leaf BEFORE writing.
-        const auto sig_bytes = read_file_bytes(params.signatureFile);
-        const auto raw_sig   = normalize_es384_signature(sig_bytes);
-        const auto tbs       = compute_tbs(env.protected_bstr, env.payload_bstr);
-        if (!verify_ecdsa_es384_raw(x5chain.front(), tbs, raw_sig)) {
-            std::cerr << "[ERROR]: signature does NOT verify against the leaf "
-                         "certificate (x5chain[0]). Check that the "
-                         ".sig was produced by signing the TBS for THIS .ctx.\n";
-            return 1;
+        env       = load_ctx_envelope(params.inputFile);
+        x5        = extract_x5chain(env.inner_map);
+        if (!x5.present || x5.deferred) {
+            return report_error("'cat-sig' requires an embedded x5chain in the ctx envelope; "
+                                "rebuild with 'generate --cert-chain'",
+                                ExitCode::Input);
         }
-
-        // 3. Assemble + write.
-        const auto sign1_bytes = build_cose_sign1(env.protected_bstr, x5chain,
-                                                  env.payload_bstr, raw_sig);
-        const std::string out_path = params.outFile.empty()
-            ? params.inputFile + ".signed.corim"
-            : params.outFile;
-        atomic_write_file(out_path, sign1_bytes);
-
-        if (params.verbose) {
-            std::cout << "[INFO] Assembled signed CoRIM\n"
-                      << "  ctx          : " << params.inputFile          << '\n'
-                      << "  signature    : " << params.signatureFile      << '\n'
-                      << "  sig format   : "
-                      << (sig_bytes.size() == raw_sig.size() ? "raw r||s" : "DER")
-                      << " (" << sig_bytes.size() << " bytes on disk)\n"
-                      << "  output       : " << out_path                  << '\n'
-                      << "  protected    : " << env.protected_bstr.size() << " bytes\n"
-                      << "  payload      : " << env.payload_bstr.size()   << " bytes\n"
-                      << "  x5chain      : " << x5chain.size()            << " cert(s)\n"
-                      << "  sign1        : " << sign1_bytes.size()        << " bytes\n"
-                      << "  verify       : OK (ES384 vs x5chain[0])\n";
-        }
-        return 0;
+        sig_bytes = read_file_bytes(params.signatureFile);
+        raw_sig   = normalize_es384_signature(sig_bytes);
     } catch (const std::exception& e) {
-        std::cerr << "[ERROR]: " << e.what() << '\n';
-        return 1;
+        return report_error(e.what(), ExitCode::Input);
     }
+
+    // derive TBS, verify signature against the leaf cert.
+    std::vector<uint8_t> tbs{};
+    bool verified = false;
+    try {
+        tbs      = compute_tbs(env.protected_bstr, env.payload_bstr);
+        verified = verify_ecdsa_es384_raw(x5.chain.front(), tbs, raw_sig);
+    } catch (const std::exception& e) {
+        return report_error(e.what(), ExitCode::Internal);
+    }
+    if (!verified) {
+        return report_error("signature does NOT verify against the leaf "
+                            "certificate (x5chain[0]). Check that the "
+                            ".sig was produced by signing the TBS for THIS .ctx.",
+                            ExitCode::Policy);
+    }
+
+    // assemble + write
+    std::vector<uint8_t> sign1_bytes{};
+    try {
+        sign1_bytes = build_cose_sign1(env.protected_bstr, x5.chain,
+                                       env.payload_bstr, raw_sig);
+    } catch (const std::exception& e) {
+        return report_error(e.what(), ExitCode::Internal);
+    }
+    // Default output path is "<input>.signed.corim" -- a literal suffix
+    // append (not an extension replacement), expressed via fs::path::concat
+    // so the operation is anchored in std::filesystem types.
+    const std::string out_path = params.outFile.empty()
+        ? std::filesystem::path{params.inputFile}.concat(".signed.corim").string()
+        : params.outFile;
+    try {
+        atomic_write_file(out_path, sign1_bytes);
+    } catch (const std::exception& e) {
+        return report_error(e.what(), ExitCode::Operational);
+    }
+
+    if (params.verbose) {
+        std::cout << "[INFO] Assembled signed CoRIM\n"
+                  << "  ctx          : " << params.inputFile          << '\n'
+                  << "  signature    : " << params.signatureFile      << '\n'
+                  << "  sig format   : "
+                  << (sig_bytes.size() == raw_sig.size() ? "raw r||s" : "DER")
+                  << " (" << sig_bytes.size() << " bytes on disk)\n"
+                  << "  output       : " << out_path                  << '\n'
+                  << "  protected    : " << env.protected_bstr.size() << " bytes\n"
+                  << "  payload      : " << env.payload_bstr.size()   << " bytes\n"
+                  << "  x5chain      : " << x5.chain.size()            << " cert(s)\n"
+                  << "  sign1        : " << sign1_bytes.size()        << " bytes\n"
+                  << "  verify       : OK (ES384 vs x5chain[0])\n";
+    }
+    return ExitCode::Success;
 }
 
 }  // namespace intel::tools::poe

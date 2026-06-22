@@ -19,8 +19,8 @@ using namespace intel::tools::poe;
 TEST(ExtractParseTest, ExtractHelp_ReturnsZero)
 {
     auto r = runParse({"poe-gen-tool", "extract", "--help"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(ExtractParseTest, ExtractNoType_NonExistentFile_ReturnsInputError)
@@ -28,22 +28,22 @@ TEST(ExtractParseTest, ExtractNoType_NonExistentFile_ReturnsInputError)
     // Without --type, the parser falls back to autodetect; an unreadable file
     // cannot be probed so the parser MUST fail with the input-class exit code.
     auto r = runParse({"poe-gen-tool", "extract", "file.hex"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(ExtractParseTest, ExtractTypeWithoutFile_ReturnsUsageError)
 {
     auto r = runParse({"poe-gen-tool", "extract", "--type", "pm"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(ExtractParseTest, ExtractUnknownType_ReturnsUsageError)
 {
     auto r = runParse({"poe-gen-tool", "extract", "--type", "invalid", "file"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(ExtractParseTest, ExtractTypePm_ReturnsParsedOptions)
@@ -227,9 +227,9 @@ TEST_F(RunExtractTest, PM_WritesToOutFile_ReturnsZeroAndFileContainsJSON)
     std::ostringstream sink;
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               outFile.string(), /*includeDeviceIds=*/true);
-    EXPECT_EQ(rc, 0);
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    outFile.string(), /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, ExitCode::Success);
     ASSERT_TRUE(std::filesystem::exists(outFile));
 
     std::ifstream ifs(outFile);
@@ -248,9 +248,9 @@ TEST_F(RunExtractTest, PM_OutPathIsDirectory_ReturnsOne)
     std::ostringstream sink;
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               tmpDir.string(), /*includeDeviceIds=*/false);
-    EXPECT_EQ(rc, 1);
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    tmpDir.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, ExitCode::Operational);
 }
 
 TEST_F(RunExtractTest, PM_NonExistentInputFile_ReturnsOne)
@@ -260,9 +260,9 @@ TEST_F(RunExtractTest, PM_NonExistentInputFile_ReturnsOne)
     std::ostringstream sink;
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, path("no_such.hex").string(), /*verbose=*/false,
-                               outFile.string(), /*includeDeviceIds=*/false);
-    EXPECT_EQ(rc, 1);
+    const ExitCode rc = run_extract(InputType::kPM, path("no_such.hex").string(), /*verbose=*/false,
+                                    outFile.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(outFile));
 }
 
@@ -278,9 +278,9 @@ TEST_F(RunExtractTest, PM_DefaultOmitsDeviceIds_AndEmitsDeprecationWarning)
     std::ostringstream cerrSink;
     StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               outFile.string(), /*includeDeviceIds=*/false);
-    EXPECT_EQ(rc, 0);
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    outFile.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, ExitCode::Success);
 
     std::ifstream ifs(outFile);
     std::string content((std::istreambuf_iterator<char>(ifs)),
@@ -304,9 +304,9 @@ TEST_F(RunExtractTest, PM_WithIncludeDeviceIds_DoesNotEmitDeprecationWarning)
     std::ostringstream cerrSink;
     StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               outFile.string(), /*includeDeviceIds=*/true);
-    EXPECT_EQ(rc, 0);
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    outFile.string(), /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, ExitCode::Success);
 
     std::ifstream ifs(outFile);
     std::string content((std::istreambuf_iterator<char>(ifs)),
@@ -328,9 +328,9 @@ TEST_F(RunExtractTest, PM_EnvVarSuppressesDeprecationWarning)
     std::ostringstream cerrSink;
     StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
 
-    const int rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                               outFile.string(), /*includeDeviceIds=*/false);
-    EXPECT_EQ(rc, 0);
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    outFile.string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, ExitCode::Success);
 
     std::ifstream ifs(outFile);
     std::string content((std::istreambuf_iterator<char>(ifs)),
@@ -352,8 +352,8 @@ TEST_F(RunExtractTest, PM_EnvVarOtherValue_DoesNotSuppress)
     std::ostringstream cerrSink;
     StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
 
-    run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                outFile.string(), /*includeDeviceIds=*/false);
+    (void)run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                      outFile.string(), /*includeDeviceIds=*/false);
 
     EXPECT_NE(cerrSink.str().find("PRIDs omitted"), std::string::npos);
 }
@@ -365,8 +365,8 @@ TEST_F(RunExtractTest, PckCert_FlagOnNonPmType_NoDeprecationWarning)
     std::ostringstream cerrSink;
     StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
 
-    run_extract(InputType::kPckCert, path("missing.pem").string(), /*verbose=*/false,
-                /*outFile=*/"", /*includeDeviceIds=*/true);
+    (void)run_extract(InputType::kPckCert, path("missing.pem").string(), /*verbose=*/false,
+                      /*outFile=*/"", /*includeDeviceIds=*/true);
 
     EXPECT_EQ(cerrSink.str().find("PRIDs omitted"), std::string::npos);
 }

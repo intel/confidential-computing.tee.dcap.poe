@@ -63,7 +63,7 @@ TEST_F(SignTest, HappyPath_WritesValidSign1) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
     ASSERT_TRUE(std::filesystem::exists(out_path));
 
     const auto sign1_bytes = read_all(out_path);
@@ -90,7 +90,7 @@ TEST_F(SignTest, HappyPath_DefaultOutputPath) {
     SignParams p;
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
-    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
     EXPECT_TRUE(std::filesystem::exists(ctx_path.string() + ".signed.corim"));
 }
 
@@ -107,7 +107,7 @@ TEST_F(SignTest, HappyPath_MultiCertX5chain_PreservedInOrder) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
 
     const auto sign1_bytes = read_all(out_path);
     cbor_load_result lr{};
@@ -136,7 +136,7 @@ TEST_F(SignTest, OverwritesExistingOutputSilently) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
     EXPECT_NE(read_all(out_path), (std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));
 }
 
@@ -154,7 +154,7 @@ TEST_F(SignTest, OutputVerifiesAgainstLeafCert) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_sign(p), 0);
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
 
     // Parse output and extract sig (arr[3]). Verify against leaf.
     const auto sign1 = read_all(out_path);
@@ -183,7 +183,7 @@ TEST_F(SignTest, KeyDoesNotMatchLeaf_Rejected_NoOutput) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = out_path.string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(out_path));
 }
 
@@ -199,7 +199,7 @@ TEST_F(SignTest, KeyIsEcP256_Rejected) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -216,7 +216,7 @@ TEST_F(SignTest, KeyIsRsa_Rejected) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -231,7 +231,7 @@ TEST_F(SignTest, KeyIsEncrypted_Rejected) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -244,7 +244,7 @@ TEST_F(SignTest, KeyFileMissing_Rejected) {
     p.inputFile = ctx_path.string();
     p.keyFile   = (tmpDir / "nope.pem").string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -259,7 +259,7 @@ TEST_F(SignTest, KeyFileMalformed_Rejected) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_sign(p), 0);
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -270,24 +270,39 @@ TEST_F(SignTest, KeyFileMalformed_Rejected) {
 // flow, so duplicating those scenarios here adds no signal. A dedicated
 // CoseUtilsUT for helper-level coverage is tracked separately.
 
+TEST_F(SignTest, X5chainDeferred_Rejected) {
+    auto signer = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    write_all(ctx_path, build_ctx_x5chain_deferred(kProt, kPay));
+    write_privkey_pem(signer.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
 // ─── sign — CLI parsing tests ────────────────────────────────────────────────
 
 TEST(SignParseTest, Help_ReturnsZero) {
     auto r = runParse({"poe-gen-tool", "sign", "--help"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(SignParseTest, NoInputFile_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "sign", "--key", "x.pem"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(SignParseTest, NoKey_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "sign", "poe.ctx.cbor"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(SignParseTest, AllArgs_Parsed) {

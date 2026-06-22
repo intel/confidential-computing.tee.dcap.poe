@@ -101,8 +101,8 @@ std::istream& operator>>(std::istream& in, InputType& type) {
     return in;
 }
 
-int run_extract(InputType type, const std::string& fileName, bool verbose,
-                const std::string& outFile, bool includeDeviceIds) {
+ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
+                     const std::string& outFile, bool includeDeviceIds) {
     auto write_output = [&](const std::string& data) -> bool {
         if (outFile.empty()) {
             std::cout << data << '\n';
@@ -157,42 +157,42 @@ int run_extract(InputType type, const std::string& fileName, bool verbose,
             std::optional<std::string> result =
                 retrievePIIDAndPRIDsFromPM(fileName, includeDeviceIds);
             if (result) {
-                if (!write_output(*result)) return 1;
+                if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
                     std::cout << "[OK] Retrieved PIID and PRIDs from platform manifest successfully.\n";
                 }
-                return 0;
+                return ExitCode::Success;
             }
             std::cerr << "[ERROR]: Can NOT retrieve PIID and PRIDs from platform manifest.\n";
-            return 1;
+            return ExitCode::Input;
         }
         case InputType::kPckCert: {
             std::optional<std::string> result = retrievePIIDFromCert(fileName);
             if (result) {
-                if (!write_output(*result)) return 1;
+                if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
                     std::cout << "[OK] Retrieved the PIID from PCK certificate successfully.\n";
                 }
-                return 0;
+                return ExitCode::Success;
             }
             std::cerr << "[ERROR]: Can NOT retrieve piid from PCK certificate.\n";
-            return 1;
+            return ExitCode::Input;
         }
         case InputType::kQuote: {
             std::optional<std::string> result = retrievePIIDFromQuote(fileName);
             if (result) {
-                if (!write_output(*result)) return 1;
+                if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
                     std::cout << "[OK] Retrieved the PIID from Quote successfully.\n";
                 }
-                return 0;
+                return ExitCode::Success;
             }
             std::cerr << "[ERROR]: Can NOT retrieve piid from Quote.\n";
-            return 1;
+            return ExitCode::Input;
         }
         default:
             std::cerr << "[ERROR]: Input file was NOT provided.\n";
-            return 1;
+            return ExitCode::Input;
     }
 }
 

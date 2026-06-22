@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "inc/exit_codes.h"
+
 namespace intel::tools::poe {
 
 struct SignParams {
@@ -18,7 +20,6 @@ struct SignParams {
 
 // Sign the ctx envelope in-process and write the final COSE_Sign1 CoRIM.
 // The key MUST match the public key in x5chain[0] (verified before signing).
-// Returns 0 on success, non-zero on error.
-[[nodiscard]] int run_sign(const SignParams& params);
+[[nodiscard]] ExitCode run_sign(const SignParams& params);
 
 }  // namespace intel::tools::poe

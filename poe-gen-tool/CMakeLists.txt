@@ -189,6 +189,13 @@ set(LINK_FLAGS
     -Wl,-z,relro,-z,now,-z,noexecstack
 )
 
+# Inject version from build system (defaults to dev build if not specified).
+# Defined PUBLIC on the static lib so generate/cose_utils and tests linking
+# against it all see the same kToolVersion baked in at compile time.
+if(NOT DEFINED POE_VERSION)
+    set(POE_VERSION "9.9.9.9-dev")
+endif()
+
 add_library(PoeGenToolUtility STATIC
     src/utility.cpp
     src/cbor_helpers.cpp
@@ -205,6 +212,8 @@ add_library(PoeGenToolUtility STATIC
     src/commands/corim_builder.cpp
     src/config/poe_config.cpp
 )
+
+target_compile_definitions(PoeGenToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
 
 target_include_directories(PoeGenToolUtility PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -252,12 +261,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 set_target_properties(${PROJECT_NAME} PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin
 )
-
-# Inject version from build system (defaults to dev build if not specified)
-if(NOT DEFINED POE_VERSION)
-    set(POE_VERSION "9.9.9.9-dev")
-endif()
-target_compile_definitions(${PROJECT_NAME} PRIVATE POE_VERSION="${POE_VERSION}")
 
 if(BUILD_TESTS)
     enable_testing()

@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "inc/exit_codes.h"
+
 namespace intel::tools::poe {
 
 struct DeriveTbsParams {
@@ -16,7 +18,6 @@ struct DeriveTbsParams {
 };
 
 // Read ctx envelope and write TBS bytes (default outFile: <inputFile>.tbs).
-// Returns 0 on success, non-zero on error.
-[[nodiscard]] int run_derive_tbs(const DeriveTbsParams& params);
+[[nodiscard]] ExitCode run_derive_tbs(const DeriveTbsParams& params);
 
 }  // namespace intel::tools::poe

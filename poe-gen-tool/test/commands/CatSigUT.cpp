@@ -10,6 +10,7 @@
 #include "cat_sig.h"
 #include "cbor_helpers.h"
 #include "cli_types.h"
+#include "constants.h"
 #include "cose_utils.h"
 
 #include <cbor.h>
@@ -81,7 +82,7 @@ TEST_F(CatSigTest, HappyPath_RealEcdsa_WritesSign1) {
     p.inputFile     = ctx_path.string();
     p.signatureFile = sig_path.string();
     p.outFile       = out_path.string();
-    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
     ASSERT_TRUE(std::filesystem::exists(out_path));
 
     // Parse back the COSE_Sign1 and assert structure.
@@ -117,7 +118,7 @@ TEST_F(CatSigTest, HappyPath_DefaultOutputPath) {
     CatSigParams p;
     p.inputFile     = ctx_path.string();
     p.signatureFile = sig_path.string();
-    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
     EXPECT_TRUE(std::filesystem::exists(ctx_path.string() + ".signed.corim"));
 }
 
@@ -135,7 +136,7 @@ TEST_F(CatSigTest, HappyPath_MultiCertX5chain_PreservedInOrder) {
     p.inputFile     = ctx_path.string();
     p.signatureFile = sig_path.string();
     p.outFile       = out_path.string();
-    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
 
     const auto sign1_bytes = read_all(out_path);
     cbor_load_result lr{};
@@ -164,7 +165,7 @@ TEST_F(CatSigTest, OverwritesExistingOutputSilently) {
     p.inputFile     = ctx_path.string();
     p.signatureFile = sig_path.string();
     p.outFile       = out_path.string();
-    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
     EXPECT_NE(read_all(out_path), (std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));
 }
 
@@ -182,7 +183,7 @@ TEST_F(CatSigTest, TamperedSignature_Rejected_NoOutput) {
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string(); p.outFile = out_path.string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Policy);
     EXPECT_FALSE(std::filesystem::exists(out_path));
 }
 
@@ -198,7 +199,7 @@ TEST_F(CatSigTest, TamperedPayload_Rejected_NoOutput) {
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string(); p.outFile = out_path.string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Policy);
     EXPECT_FALSE(std::filesystem::exists(out_path));
 }
 
@@ -213,7 +214,7 @@ TEST_F(CatSigTest, SigWrongLength_Rejected) {
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
@@ -240,7 +241,7 @@ TEST_F(CatSigTest, HappyPath_DerSignature_Accepted) {
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_cat_sig(p), 0);
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
 
     // Final Sign1 must still embed the normalized 96-byte raw signature.
     auto out_bytes = read_all(out_path);
@@ -277,7 +278,7 @@ TEST_F(CatSigTest, DerSignature_Tampered_Rejected) {
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = out_path.string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Policy);
     EXPECT_FALSE(std::filesystem::exists(out_path));
 }
 
@@ -285,69 +286,115 @@ TEST_F(CatSigTest, MissingX5chain_Rejected) {
     auto leaf = make_ephemeral_cert();
     const auto ctx_path = tmpDir / "ctx.cbor";
     const auto sig_path = tmpDir / "sig.raw";
-    write_all(ctx_path, build_ctx(kProt, kPay, /*x5chain=*/{}));  // no key 2
+    write_all(ctx_path, build_ctx(kProt, kPay, /*x5chain=*/{}));
     write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
+TEST_F(CatSigTest, X5chainDeferred_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(ctx_path, build_ctx_x5chain_deferred(kProt, kPay));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
 TEST_F(CatSigTest, X5chainEmpty_Rejected) {
     auto leaf = make_ephemeral_cert();
     using namespace cbor_helpers;
-    auto m = cbor_map(3);
-    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
-    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
-    map_add(m.get(), cbor_u(2), cbor_arr(0));  // empty array
+    auto m = cbor_map(5);
+    map_add(m.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(constants::kCtxSyntaxVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(constants::kToolVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(kProt));
+    map_add(m.get(), cbor_u(constants::kCtxKeyX5Chain),       cbor_arr(0));  // empty array
     const auto ctx_path = tmpDir / "ctx.cbor";
-    write_all(ctx_path, serialize(std::move(m)));
+    write_all(ctx_path, serialize(cbor_tag(constants::kPoeCtxTag, std::move(m))));
     const auto sig_path = tmpDir / "sig.raw";
     write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, X5chainNotArray_Rejected) {
     auto leaf = make_ephemeral_cert();
     using namespace cbor_helpers;
-    auto m = cbor_map(3);
-    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
-    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
-    map_add(m.get(), cbor_u(2), cbor_bstr(std::vector<uint8_t>{0x01}));  // bstr, not array
+    auto m = cbor_map(5);
+    map_add(m.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(constants::kCtxSyntaxVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(constants::kToolVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(kProt));
+    map_add(m.get(), cbor_u(constants::kCtxKeyX5Chain),
+            cbor_bstr(std::vector<uint8_t>{0x01}));  // bstr, not array, not deferred-tstr
     const auto ctx_path = tmpDir / "ctx.cbor";
-    write_all(ctx_path, serialize(std::move(m)));
+    write_all(ctx_path, serialize(cbor_tag(constants::kPoeCtxTag, std::move(m))));
     const auto sig_path = tmpDir / "sig.raw";
     write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, X5chainLeafNotValidDer_Rejected) {
     using namespace cbor_helpers;
-    auto m = cbor_map(3);
-    map_add(m.get(), cbor_u(0), cbor_bstr(kProt));
-    map_add(m.get(), cbor_u(1), cbor_bstr(kPay));
+    auto m = cbor_map(5);
+    map_add(m.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(constants::kCtxSyntaxVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(constants::kToolVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(kProt));
     auto chain = cbor_arr(1);
     arr_push(chain.get(), cbor_bstr(std::vector<uint8_t>{0xDE, 0xAD, 0xBE, 0xEF}));  // garbage
-    map_add(m.get(), cbor_u(2), std::move(chain));
+    map_add(m.get(), cbor_u(constants::kCtxKeyX5Chain), std::move(chain));
     const auto ctx_path = tmpDir / "ctx.cbor";
-    write_all(ctx_path, serialize(std::move(m)));
+    write_all(ctx_path, serialize(cbor_tag(constants::kPoeCtxTag, std::move(m))));
     const auto sig_path = tmpDir / "sig.raw";
     write_all(sig_path, std::vector<uint8_t>(96, 0));
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = (tmpDir / "x.corim").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
+}
+
+TEST_F(CatSigTest, X5chainLeafHasTrailingBytes_Rejected) {
+    using namespace cbor_helpers;
+    auto leaf = make_ephemeral_cert();
+    std::vector<uint8_t> leaf_der_plus_junk = leaf.der;
+    leaf_der_plus_junk.push_back(0x00);  // valid DER + trailing byte
+
+    auto m = cbor_map(5);
+    map_add(m.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(constants::kCtxSyntaxVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(constants::kToolVersion));
+    map_add(m.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(kPay));
+    map_add(m.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(kProt));
+    auto chain = cbor_arr(1);
+    arr_push(chain.get(), cbor_bstr(leaf_der_plus_junk));
+    map_add(m.get(), cbor_u(constants::kCtxKeyX5Chain), std::move(chain));
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    write_all(ctx_path, serialize(cbor_tag(constants::kPoeCtxTag, std::move(m))));
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, CtxNotValidCbor_Rejected) {
@@ -358,7 +405,7 @@ TEST_F(CatSigTest, CtxNotValidCbor_Rejected) {
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, CtxNotMap_Rejected) {
@@ -372,14 +419,14 @@ TEST_F(CatSigTest, CtxNotMap_Rejected) {
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, CtxFileMissing_Rejected) {
     CatSigParams p;
     p.inputFile     = (tmpDir / "nope.cbor").string();
     p.signatureFile = (tmpDir / "nope.raw").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 TEST_F(CatSigTest, SignatureFileMissing_Rejected) {
@@ -390,27 +437,27 @@ TEST_F(CatSigTest, SignatureFileMissing_Rejected) {
     CatSigParams p;
     p.inputFile     = ctx_path.string();
     p.signatureFile = (tmpDir / "missing.raw").string();
-    EXPECT_NE(run_cat_sig(p), 0);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
 // ─── cat-sig — CLI parsing tests ─────────────────────────────────────────────
 
 TEST(CatSigParseTest, Help_ReturnsZero) {
     auto r = runParse({"poe-gen-tool", "cat-sig", "--help"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(CatSigParseTest, NoInputFile_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "cat-sig", "--sig", "x.raw"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(CatSigParseTest, NoSig_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "cat-sig", "poe.ctx.cbor"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(CatSigParseTest, AllArgs_Parsed) {

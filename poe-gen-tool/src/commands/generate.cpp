@@ -10,6 +10,7 @@
 #include "cert_chain.h"
 #include "constants.h"
 #include "corim_builder.h"
+#include "error_io.h"
 #include "key_loader.h"
 #include "platform_ids.h"
 #include "poe_config.h"
@@ -22,10 +23,12 @@
 
 namespace intel::tools::poe {
 
-int run_generate(const GenerateParams& params) {
+ExitCode run_generate(const GenerateParams& params) {
     using cbor_helpers::CborItem;
     using cbor_helpers::cbor_bstr;
     using cbor_helpers::cbor_map;
+    using cbor_helpers::cbor_tag;
+    using cbor_helpers::cbor_tstr;
     using cbor_helpers::cbor_u;
     using cbor_helpers::map_add;
     using cbor_helpers::serialize;
@@ -40,14 +43,14 @@ int run_generate(const GenerateParams& params) {
         : std::string{constants::kDefaultConfigFileName};
     if (config_explicit && !std::filesystem::exists(config_path)) {
         std::cerr << "[ERROR]: --config file '" << config_path << "' does not exist\n";
-        return 1;
+        return ExitCode::Input;
     }
     PoeConfig cfg;
     try {
         cfg = load_poe_config(config_path);
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: Failed to load config: " << e.what() << '\n';
-        return 1;
+        return ExitCode::Input;
     }
 
     // CLI overrides take precedence over config for all string fields.
@@ -69,7 +72,7 @@ int run_generate(const GenerateParams& params) {
     if (!pubkey_path.empty() && !cert_path.empty()) {
         std::cerr << "[ERROR]: --pubkey and --cert are mutually exclusive; "
                      "use --cert to also derive signer-name from CN\n";
-        return 1;
+        return ExitCode::Input;
     }
 
     // Load optional x5chain first; its leaf may also be used as a kid source.
@@ -88,7 +91,7 @@ int run_generate(const GenerateParams& params) {
             chain_leaf_kid = compute_kid_from_cert_der(chain.der.front(), chain_path);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
-            return 1;
+            return ExitCode::Input;
         }
     }
 
@@ -104,7 +107,7 @@ int run_generate(const GenerateParams& params) {
             derived = derive_signer_info_from_pem(pem_source);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
-            return 1;
+            return ExitCode::Input;
         }
 
         // CN fallback applies only for --cert (a bare pubkey has no subject).
@@ -119,7 +122,7 @@ int run_generate(const GenerateParams& params) {
                       << "' does not match the key derived from --"
                       << (!pubkey_path.empty() ? "pubkey" : "cert") << " ('"
                       << pem_source << "')\n";
-            return 1;
+            return ExitCode::Input;
         }
 
         if (!explicit_kid.empty()) {
@@ -128,13 +131,12 @@ int run_generate(const GenerateParams& params) {
             try {
                 user_kid = decode_kid(explicit_kid);
             } catch (const std::exception& e) {
-                std::cerr << "[ERROR]: " << e.what() << '\n';
-                return 1;
+                return report_error(e.what(), ExitCode::Input);
             }
             if (user_kid != derived.kid) {
                 std::cerr << "[ERROR]: --kid does not match SHA-384(SubjectPublicKeyInfo) of '"
                           << pem_source << "'\n";
-                return 1;
+                return ExitCode::Input;
             }
             kid_bytes = std::move(user_kid);
         } else {
@@ -149,13 +151,12 @@ int run_generate(const GenerateParams& params) {
             try {
                 user_kid = decode_kid(explicit_kid);
             } catch (const std::exception& e) {
-                std::cerr << "[ERROR]: " << e.what() << '\n';
-                return 1;
+                return report_error(e.what(), ExitCode::Input);
             }
             if (user_kid != chain_leaf_kid) {
                 std::cerr << "[ERROR]: --kid does not match SHA-384(SubjectPublicKeyInfo) "
                              "of leaf certificate in '" << chain_path << "'\n";
-                return 1;
+                return ExitCode::Input;
             }
             kid_bytes = std::move(user_kid);
         } else {
@@ -168,13 +169,12 @@ int run_generate(const GenerateParams& params) {
             std::cerr << "[ERROR]: kid is required; set 'kid' in " << config_path
                       << ", pass --kid, or use --pubkey/--cert/--cert-chain "
                          "to auto-derive it\n";
-            return 1;
+            return ExitCode::Input;
         }
         try {
             kid_bytes = decode_kid(explicit_kid);
         } catch (const std::exception& e) {
-            std::cerr << "[ERROR]: " << e.what() << '\n';
-            return 1;
+            return report_error(e.what(), ExitCode::Input);
         }
     }
 
@@ -182,21 +182,20 @@ int run_generate(const GenerateParams& params) {
         std::cerr << "[ERROR]: signer_name is required; set 'signer_name' in "
                   << config_path
                   << ", pass --signer-name, or use --cert with a CN in its subject\n";
-        return 1;
+        return ExitCode::Input;
     }
     if (owner.empty()) {
         std::cerr << "[ERROR]: owner is required; set 'owner' in "
                   << config_path << " or pass --owner\n";
-        return 1;
+        return ExitCode::Input;
     }
 
     // Parse platform_identifiers.json
-    PlatformIdentifiers platform_ids;
+    PlatformIdentifiers platform_ids{};
     try {
         platform_ids = parse_platform_identifiers(params.inputFile);
     } catch (const std::exception& e) {
-        std::cerr << "[ERROR]: " << e.what() << '\n';
-        return 1;
+        return report_error(e.what(), ExitCode::Input);
     }
 
     // Determine issue / expiration timestamps
@@ -210,14 +209,13 @@ int run_generate(const GenerateParams& params) {
             ? issue_ts + static_cast<std::time_t>(cfg.validityDays) * constants::kSecondsPerDay
             : parse_iso_date(params.expirationDate);
     } catch (const std::exception& e) {
-        std::cerr << "[ERROR]: " << e.what() << '\n';
-        return 1;
+        return report_error(e.what(), ExitCode::Input);
     }
     if (exp_ts <= issue_ts) {
         std::cerr << "[ERROR]: expiration timestamp (" << exp_ts
                   << ") must be strictly greater than issue timestamp ("
                   << issue_ts << ")\n";
-        return 1;
+        return ExitCode::Input;
     }
 
     if (params.verbose) {
@@ -247,54 +245,41 @@ int run_generate(const GenerateParams& params) {
                   << "  piid (bytes)  : " << platform_ids.piid.size() << '\n';
     }
 
-    // Build poe.ctx.cbor — an opaque envelope that carries the CBOR blobs
-    // needed to derive the COSE Sig_Structure (TBS) and to assemble the final
-    // signed CoRIM, without committing to any particular wire format internally.
-    //
-    // Format:  { 0: protected_bstr,    // CBOR-encoded protected header map
-    //            1: payload_bstr,      // CBOR-encoded #6.501-tagged CoRIM
-    //            2: [bstr, bstr, ...]  // x5chain DER certs (only if present)
-    //          }
-    //
-    // Key 2 is an internal label private to this tool; the signing assembler
-    // (scripts/assemble_corim.py or the future cat-sig sub-command) translates
-    // it to COSE unprotected header label 33 (RFC 9360 x5chain) on output.
-    //
-    // derive-tbs reads keys 0 and 1 and builds:
-    //   ["Signature1", protected_bstr, b"", payload_bstr]  → poe.tbs.cbor
-    //
-    // cat-sig reads them to assemble:
-    //   [protected_bstr, {33:[certs]}, payload_bstr, raw_sig]  → poe_signed.corim
+    // Build poe.ctx.cbor — #6.kPoeCtxTag(poe-ctx-map) per CDDL.
+    //   poe-ctx-map = {
+    //       1 => uint,            ; ctx-syntax-version
+    //       2 => tstr,             ; tool-version
+    //       3 => bstr,             ; payload (CBOR-encoded #6.501 CoRIM)
+    //       4 => bstr,             ; protected header
+    //     ? 5 => [+ bstr],         ; x5chain (DER cert chain)
+    //   }
     std::vector<uint8_t> ctx_bytes;
     try {
-        // 1. Serialize protected header map → protected_bstr
         auto prot_bytes = serialize(build_protected_header_map(kid_bytes, signer_name, url));
-
-        // 2. Serialize tagged CoRIM → payload_bstr
         auto payload_bytes = serialize(build_tagged_corim(
             issue_ts, exp_ts, platform_ids.piid, owner));
 
-        // 3. Assemble opaque ctx envelope map. Map size is 2 without chain,
-        //    3 with chain; the bytes for the no-chain case are bit-identical
-        //    to the pre-x5chain output (backwards compatible).
-        const size_t map_size = chain.der.empty() ? 2 : 3;
+        const std::size_t map_size = chain.der.empty() ? 4 : 5;
         CborItem ctx_map = cbor_map(map_size);
-        map_add(ctx_map.get(), cbor_u(0), cbor_bstr(prot_bytes));
-        map_add(ctx_map.get(), cbor_u(1), cbor_bstr(payload_bytes));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeySyntaxVersion),
+                cbor_u(constants::kCtxSyntaxVersion));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyToolVersion),
+                cbor_tstr(constants::kToolVersion));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyPayload),   cbor_bstr(payload_bytes));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyProtected), cbor_bstr(prot_bytes));
         if (!chain.der.empty()) {
             CborItem chain_arr = cbor_helpers::cbor_arr(chain.der.size());
             for (const auto& der : chain.der) {
                 cbor_helpers::arr_push(chain_arr.get(), cbor_bstr(der));
             }
-            map_add(ctx_map.get(), cbor_u(2), std::move(chain_arr));
+            map_add(ctx_map.get(), cbor_u(constants::kCtxKeyX5Chain), std::move(chain_arr));
         }
 
-        // 4. Serialize
-        ctx_bytes = serialize(std::move(ctx_map));
+        ctx_bytes = serialize(cbor_tag(constants::kPoeCtxTag, std::move(ctx_map)));
 
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: CBOR build failed: " << e.what() << '\n';
-        return 1;
+        return ExitCode::Internal;
     }
 
     // Atomic write: see atomic_file.h for the full TOCTOU-free contract.
@@ -304,14 +289,13 @@ int run_generate(const GenerateParams& params) {
     try {
         atomic_write_file(out_path, ctx_bytes);
     } catch (const std::exception& e) {
-        std::cerr << "[ERROR]: " << e.what() << '\n';
-        return 1;
+        return report_error(e.what(), ExitCode::Operational);
     }
 
     if (params.verbose) {
         std::cout << "[OK] Written " << ctx_bytes.size() << " bytes to " << out_path << '\n';
     }
-    return 0;
+    return ExitCode::Success;
 }
 
 }  // namespace intel::tools::poe

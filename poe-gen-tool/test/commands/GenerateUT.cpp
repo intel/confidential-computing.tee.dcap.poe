@@ -33,14 +33,14 @@ static constexpr const char* kValidKidHex =
 
 TEST(GenerateParseTest, GenerateHelp_ReturnsZero) {
     auto r = runParse({"poe-gen-tool", "generate", "--help"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 0);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
 }
 
 TEST(GenerateParseTest, GenerateNoInputFile_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "generate"});
-    ASSERT_TRUE(std::holds_alternative<int>(r));
-    EXPECT_EQ(std::get<int>(r), 2);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(GenerateParseTest, GenerateWithInputFile_ReturnsOptions) {
@@ -240,7 +240,7 @@ TEST_F(GenerateTest, ValidInput_ProducesNonEmptyOutputFile) {
     gp.configFile = cfg_path;
     gp.outFile    = out_path;
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_TRUE(std::filesystem::exists(out_path));
     EXPECT_GT(std::filesystem::file_size(out_path), 0U);
 }
@@ -260,7 +260,7 @@ TEST_F(GenerateTest, MissingSigner_ReturnsError) {
     gp.configFile = cfg_path;
     gp.outFile    = out_path;
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, MissingInputFile_ReturnsError) {
@@ -269,7 +269,7 @@ TEST_F(GenerateTest, MissingInputFile_ReturnsError) {
     gp.inputFile  = (tmpDir / "nonexistent.json").string();
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 // Explicit --config that points at a missing file must produce a clear error
@@ -286,7 +286,7 @@ TEST_F(GenerateTest, ExplicitConfigNonexistent_ReturnsError) {
     gp.signerName = "Sig";
     gp.owner      = "Own";
     gp.kid        = kValidKidHex;
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, CLIOverridesConfig) {
@@ -302,7 +302,7 @@ TEST_F(GenerateTest, CLIOverridesConfig) {
     gp.signerName = "CLI Signer";
     gp.owner      = "CLI Owner";
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_TRUE(std::filesystem::exists(out_path));
 }
 
@@ -315,7 +315,7 @@ TEST_F(GenerateTest, OutputToDirectory_ReturnsError) {
     gp.configFile = cfg_path;
     gp.outFile    = tmpDir.string();  // a directory, not a file
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Operational);
 }
 
 // ── New: spec-derived input validation ───────────────────────────────────────
@@ -328,7 +328,7 @@ TEST_F(GenerateTest, PiidWrongLength_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, Piid32Bytes_CoEV_Accepted) {
@@ -340,7 +340,7 @@ TEST_F(GenerateTest, Piid32Bytes_CoEV_Accepted) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_GT(std::filesystem::file_size(gp.outFile), 0U);
 }
 
@@ -351,7 +351,7 @@ TEST_F(GenerateTest, PiidOddLengthHex_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, PiidNonHex_ReturnsError) {
@@ -361,7 +361,7 @@ TEST_F(GenerateTest, PiidNonHex_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, MalformedJson_ReturnsError) {
@@ -371,7 +371,7 @@ TEST_F(GenerateTest, MalformedJson_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, JsonMissingPlatformInstanceId_ReturnsError) {
@@ -381,7 +381,7 @@ TEST_F(GenerateTest, JsonMissingPlatformInstanceId_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, JsonPiidNotString_ReturnsError) {
@@ -392,7 +392,7 @@ TEST_F(GenerateTest, JsonPiidNotString_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, FutureSyntaxVersion_ReturnsError) {
@@ -404,7 +404,7 @@ TEST_F(GenerateTest, FutureSyntaxVersion_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, KidWrongLength_ReturnsError) {
@@ -419,7 +419,7 @@ TEST_F(GenerateTest, KidWrongLength_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, KidNonHex_ReturnsError) {
@@ -434,7 +434,7 @@ TEST_F(GenerateTest, KidNonHex_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, ExpirationBeforeIssue_ReturnsError) {
@@ -446,7 +446,7 @@ TEST_F(GenerateTest, ExpirationBeforeIssue_ReturnsError) {
     gp.outFile        = (tmpDir / "out.cbor").string();
     gp.issueDate      = "2027-01-01";
     gp.expirationDate = "2026-01-01";
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, ExpirationEqualsIssue_ReturnsError) {
@@ -458,7 +458,7 @@ TEST_F(GenerateTest, ExpirationEqualsIssue_ReturnsError) {
     gp.outFile        = (tmpDir / "out.cbor").string();
     gp.issueDate      = "2026-01-01";
     gp.expirationDate = "2026-01-01";
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, InvalidIssueDate_ReturnsError) {
@@ -469,7 +469,7 @@ TEST_F(GenerateTest, InvalidIssueDate_ReturnsError) {
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.issueDate  = "not-a-date";
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 // ── parse_iso_date: reject calendar-invalid dates ────────────────────────────
@@ -534,7 +534,7 @@ TEST_F(GenerateTest, IssueDateFeb31_ReturnsError) {
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.issueDate  = "2026-02-31";
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 // ── Output shape validation (parses produced CBOR and checks spec keys) ──────
@@ -587,7 +587,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     gp.distributionUrl = "https://example.com/d";
     gp.issueDate      = "2026-01-01";
     gp.expirationDate = "2027-01-01";
-    ASSERT_EQ(run_generate(gp), 0);
+    ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
     ASSERT_TRUE(ifs.good());
@@ -597,16 +597,30 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ifs.read(reinterpret_cast<char*>(buf.data()), sz);
 
     cbor_load_result lr{};
-    CborLoaded ctx(cbor_load(buf.data(), sz, &lr));
+    CborLoaded outer(cbor_load(buf.data(), sz, &lr));
     ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
-    ASSERT_TRUE(cbor_isa_map(ctx.get()));
-    ASSERT_EQ(cbor_map_size(ctx.get()), 2u);
+    ASSERT_TRUE(cbor_isa_tag(outer.get()));
+    EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
+    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    ASSERT_TRUE(cbor_isa_map(ctx));
+    ASSERT_EQ(cbor_map_size(ctx), 4u);  // 1,2,3,4 (no x5chain in this test)
 
-    // ── envelope: {0:protected, 1:payload} ───────────────────────────────
-    cbor_item_t* prot_bstr = map_lookup_uint(ctx.get(), 0);
-    cbor_item_t* payload_bstr = map_lookup_uint(ctx.get(), 1);
-    ASSERT_NE(prot_bstr, nullptr);
+    // ── envelope: {1:syntax_ver, 2:tool_ver, 3:payload, 4:protected} ─────
+    cbor_item_t* syntax_ver = map_lookup_uint(ctx, constants::kCtxKeySyntaxVersion);
+    cbor_item_t* tool_ver   = map_lookup_uint(ctx, constants::kCtxKeyToolVersion);
+    cbor_item_t* payload_bstr = map_lookup_uint(ctx, constants::kCtxKeyPayload);
+    cbor_item_t* prot_bstr    = map_lookup_uint(ctx, constants::kCtxKeyProtected);
+    ASSERT_NE(syntax_ver, nullptr);
+    ASSERT_NE(tool_ver,   nullptr);
+    ASSERT_NE(prot_bstr,  nullptr);
     ASSERT_NE(payload_bstr, nullptr);
+    ASSERT_TRUE(cbor_isa_uint(syntax_ver));
+    EXPECT_EQ(cbor_get_int(syntax_ver), constants::kCtxSyntaxVersion);
+    ASSERT_TRUE(cbor_isa_string(tool_ver));
+    const std::string tool_ver_str(
+        reinterpret_cast<const char*>(cbor_string_handle(tool_ver)),
+        cbor_string_length(tool_ver));
+    EXPECT_EQ(tool_ver_str, std::string(constants::kToolVersion));
     ASSERT_TRUE(cbor_isa_bytestring(prot_bstr));
     ASSERT_TRUE(cbor_isa_bytestring(payload_bstr));
 
@@ -749,7 +763,7 @@ TEST_F(GenerateTest, OutputCbor_TagIdIsDeterministic) {
         gp.outFile        = out_path;
         gp.issueDate      = "2026-01-01";
         gp.expirationDate = "2027-01-01";
-        EXPECT_EQ(run_generate(gp), 0);
+        EXPECT_EQ(run_generate(gp), ExitCode::Success);
         std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
         const auto sz = static_cast<size_t>(ifs.tellg());
         ifs.seekg(0);
@@ -782,15 +796,14 @@ TEST_F(GenerateTest, OutputAtomicallyReplacesExistingFile) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = out_path;
-    ASSERT_EQ(run_generate(gp), 0);
+    ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
-    // First two bytes of any successful run are the CBOR map header for
-    // {0:bstr, 1:bstr}: 0xA2 (map of 2 entries) followed by 0x00 (uint 0).
+    // First byte of any successful run is the CBOR major-type-6 (tag) lead
+    // 0xDA, indicating a 4-byte tag value follows — the poe-ctx tag.
     std::ifstream ifs(out_path, std::ios::binary);
-    char header[2] = {};
-    ifs.read(header, 2);
-    EXPECT_EQ(static_cast<uint8_t>(header[0]), 0xA2u);
-    EXPECT_EQ(static_cast<uint8_t>(header[1]), 0x00u);
+    char header[1] = {};
+    ifs.read(header, 1);
+    EXPECT_EQ(static_cast<uint8_t>(header[0]), 0xDAu);
 
     // The temp file must not be left behind.
     EXPECT_FALSE(std::filesystem::exists(out_path + ".tmp"));
@@ -809,7 +822,7 @@ TEST_F(GenerateTest, OutputCleansUpTempOnFailure) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = bogus;
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Operational);
     EXPECT_FALSE(std::filesystem::exists(bogus + ".tmp"));
 }
 
@@ -905,7 +918,7 @@ TEST_F(SignerResolutionTest, PubkeyOnly_AutoDerivesKid_Success) {
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "Explicit Signer";  // pubkey path can't supply CN
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_GT(std::filesystem::file_size(gp.outFile), 0u);
 }
 
@@ -915,7 +928,7 @@ TEST_F(SignerResolutionTest, CertWithCn_AutoDerivesSignerAndKid_Success) {
     gp.certFile = write_cert("leaf.pem", std::string("Cert CN Signer"), key);
     // signerName intentionally left empty: must fall back to CN.
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
 TEST_F(SignerResolutionTest, CertWithExplicitSignerName_OverridesCn_Success) {
@@ -924,7 +937,7 @@ TEST_F(SignerResolutionTest, CertWithExplicitSignerName_OverridesCn_Success) {
     gp.certFile   = write_cert("leaf.pem", std::string("CN From Cert"), key);
     gp.signerName = "Override Signer";  // wins over CN
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
 TEST_F(SignerResolutionTest, CertWithoutCn_NoSignerName_Fails) {
@@ -933,7 +946,7 @@ TEST_F(SignerResolutionTest, CertWithoutCn_NoSignerName_Fails) {
     gp.certFile = write_cert("leaf_nocn.pem", std::nullopt, key);
     // No signerName and cert has no CN -> required check must fire.
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(SignerResolutionTest, PubkeyAndCert_MutuallyExclusive_Fails) {
@@ -943,7 +956,7 @@ TEST_F(SignerResolutionTest, PubkeyAndCert_MutuallyExclusive_Fails) {
     gp.certFile   = write_cert  ("leaf.pem", std::string("X"), ck);
     gp.signerName = "Anything";
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {
@@ -963,7 +976,7 @@ TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {
     }
     gp.kid = hex;
 
-    EXPECT_EQ(run_generate(gp), 0);
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_Fails) {
@@ -974,14 +987,14 @@ TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_Fails) {
     // Valid-format kid (96 hex chars / 48 bytes) but unrelated bytes.
     gp.kid = std::string(96, 'a');
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(SignerResolutionTest, NoPubkeyNoCert_NoKid_Fails) {
     auto gp = base_params();
     gp.signerName = "S";
     // No pubkey, no cert, no kid -> resolution can't synthesise one.
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(SignerResolutionTest, CertChain_LeafOnly_EmbedsInCtx) {
@@ -991,11 +1004,14 @@ TEST_F(SignerResolutionTest, CertChain_LeafOnly_EmbedsInCtx) {
     // Reuse leaf.pem itself as a 1-element chain (self-signed).
     gp.certChainFile = gp.certFile;
 
-    ASSERT_EQ(run_generate(gp), 0);
-    auto ctx = load_ctx(gp.outFile);
-    ASSERT_TRUE(cbor_isa_map(ctx.get()));
-    EXPECT_EQ(cbor_map_size(ctx.get()), 3u);
-    auto* chain = map_lookup_uint(ctx.get(), 2);
+    ASSERT_EQ(run_generate(gp), ExitCode::Success);
+    auto outer = load_ctx(gp.outFile);
+    ASSERT_TRUE(cbor_isa_tag(outer.get()));
+    EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
+    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    ASSERT_TRUE(cbor_isa_map(ctx));
+    EXPECT_EQ(cbor_map_size(ctx), 5u);  // 1,2,3,4,5
+    auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(chain, nullptr);
     ASSERT_TRUE(cbor_isa_array(chain));
     EXPECT_EQ(cbor_array_size(chain), 1u);
@@ -1007,28 +1023,33 @@ TEST_F(SignerResolutionTest, CertChain_ThreeCerts_EmbedsAllInCtx) {
     gp.signerName    = "S";
     gp.certChainFile = write_three_cert_chain("chain.pem");
 
-    ASSERT_EQ(run_generate(gp), 0);
-    auto ctx = load_ctx(gp.outFile);
-    ASSERT_TRUE(cbor_isa_map(ctx.get()));
-    EXPECT_EQ(cbor_map_size(ctx.get()), 3u);
-    auto* chain = map_lookup_uint(ctx.get(), 2);
+    ASSERT_EQ(run_generate(gp), ExitCode::Success);
+    auto outer = load_ctx(gp.outFile);
+    ASSERT_TRUE(cbor_isa_tag(outer.get()));
+    EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
+    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    ASSERT_TRUE(cbor_isa_map(ctx));
+    EXPECT_EQ(cbor_map_size(ctx), 5u);
+    auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(chain, nullptr);
     ASSERT_TRUE(cbor_isa_array(chain));
     EXPECT_EQ(cbor_array_size(chain), 3u);
 }
 
-TEST_F(SignerResolutionTest, NoCertChain_CtxHasNoKey2_BackwardsCompat) {
-    // Without --cert-chain, ctx must remain bit-shape-compatible with the
-    // pre-x5chain format: a 2-entry map {0:protected, 1:payload}.
+TEST_F(SignerResolutionTest, NoCertChain_CtxHasNoX5Chain) {
+    // Without --cert-chain, the inner map has 4 entries (1..4) and no key 5.
     th::PkeyPtr key;
     auto gp = base_params();
     gp.certFile = write_cert("leaf.pem", std::string("Leaf"), key);
 
-    ASSERT_EQ(run_generate(gp), 0);
-    auto ctx = load_ctx(gp.outFile);
-    ASSERT_TRUE(cbor_isa_map(ctx.get()));
-    EXPECT_EQ(cbor_map_size(ctx.get()), 2u);
-    EXPECT_EQ(map_lookup_uint(ctx.get(), 2), nullptr);
+    ASSERT_EQ(run_generate(gp), ExitCode::Success);
+    auto outer = load_ctx(gp.outFile);
+    ASSERT_TRUE(cbor_isa_tag(outer.get()));
+    EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
+    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    ASSERT_TRUE(cbor_isa_map(ctx));
+    EXPECT_EQ(cbor_map_size(ctx), 4u);
+    EXPECT_EQ(map_lookup_uint(ctx, constants::kCtxKeyX5Chain), nullptr);
 }
 
 TEST_F(SignerResolutionTest, CertAndChain_KeyMismatch_Fails) {
@@ -1040,7 +1061,7 @@ TEST_F(SignerResolutionTest, CertAndChain_KeyMismatch_Fails) {
     gp.certFile      = write_cert("signer.pem", std::string("Signer"), signerKey);
     gp.certChainFile = write_three_cert_chain("chain.pem");
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(SignerResolutionTest, ExplicitKidAndChain_Mismatch_Fails) {
@@ -1050,5 +1071,5 @@ TEST_F(SignerResolutionTest, ExplicitKidAndChain_Mismatch_Fails) {
     gp.certChainFile = write_three_cert_chain("chain.pem");
     gp.kid           = std::string(96, 'a');
 
-    EXPECT_EQ(run_generate(gp), 1);
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }

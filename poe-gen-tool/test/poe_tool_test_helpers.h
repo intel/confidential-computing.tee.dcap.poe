@@ -35,7 +35,7 @@ struct StreamRestoreGuard {
 // parse_arg is defined in POETool.cpp, compiled into the test binary via
 // POEToolUT.cpp which includes that TU. This declaration (from cli_types.h)
 // lets all other test TUs call it without re-including POETool.cpp.
-inline std::variant<intel::tools::poe::ParsedOptions, int>
+inline std::variant<intel::tools::poe::ParsedOptions, intel::tools::poe::ExitCode>
 runParse(std::initializer_list<const char*> args)
 {
     std::vector<const char*> argv(args);

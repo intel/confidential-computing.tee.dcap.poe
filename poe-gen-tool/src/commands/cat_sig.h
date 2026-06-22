@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include "inc/exit_codes.h"
+
 namespace intel::tools::poe {
 
 struct CatSigParams {
@@ -19,7 +21,6 @@ struct CatSigParams {
 
 // Assemble the untagged COSE_Sign1 from ctx envelope + external signature.
 // Verifies the signature with the leaf cert (x5chain[0]) BEFORE writing.
-// Returns 0 on success, non-zero on error.
-[[nodiscard]] int run_cat_sig(const CatSigParams& params);
+[[nodiscard]] ExitCode run_cat_sig(const CatSigParams& params);
 
 }  // namespace intel::tools::poe

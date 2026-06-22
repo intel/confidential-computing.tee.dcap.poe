@@ -12,6 +12,7 @@
 #include "pem_test_helpers.h"
 
 #include "cbor_helpers.h"
+#include "constants.h"
 
 #include <openssl/x509.h>
 
@@ -41,20 +42,43 @@ inline void write_all(const fs::path& p, const std::vector<uint8_t>& bytes) {
               static_cast<std::streamsize>(bytes.size()));
 }
 
-// Build a ctx envelope CBOR map: {0: prot, 1: pay [, 2: x5chain]}.
+// Build a ctx envelope: #6.kPoeCtxTag({1:syntax_ver, 2:tool_ver, 3:pay, 4:prot[, 5:x5chain]}).
+// `syntax_ver` and `tool_ver` default to the constants the tool itself emits;
+// negative tests can override them to drive the version-mismatch path.
 inline std::vector<uint8_t> build_ctx(const std::vector<uint8_t>& prot,
                                       const std::vector<uint8_t>& pay,
-                                      const std::vector<std::vector<uint8_t>>& x5chain) {
+                                      const std::vector<std::vector<uint8_t>>& x5chain = {},
+                                      std::uint64_t syntax_ver = constants::kCtxSyntaxVersion,
+                                      std::string_view tool_ver = constants::kToolVersion) {
     using namespace cbor_helpers;
-    auto m = cbor_map(x5chain.empty() ? 2 : 3);
-    map_add(m.get(), cbor_u(0), cbor_bstr(prot));
-    map_add(m.get(), cbor_u(1), cbor_bstr(pay));
+    const std::size_t entry_count = x5chain.empty() ? 4 : 5;
+    auto inner_map = cbor_map(entry_count);
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(syntax_ver));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(tool_ver));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(pay));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(prot));
     if (!x5chain.empty()) {
-        auto arr = cbor_arr(x5chain.size());
-        for (const auto& d : x5chain) arr_push(arr.get(), cbor_bstr(d));
-        map_add(m.get(), cbor_u(2), std::move(arr));
+        auto chain_array = cbor_arr(x5chain.size());
+        for (const auto& der : x5chain) {
+            arr_push(chain_array.get(), cbor_bstr(der));
+        }
+        map_add(inner_map.get(), cbor_u(constants::kCtxKeyX5Chain), std::move(chain_array));
     }
-    return serialize(std::move(m));
+    return serialize(cbor_tag(constants::kPoeCtxTag, std::move(inner_map)));
+}
+
+// Build a ctx envelope whose key 5 carries the "x5chain-deferred" tstr marker.
+inline std::vector<uint8_t> build_ctx_x5chain_deferred(const std::vector<uint8_t>& prot,
+                                                       const std::vector<uint8_t>& pay) {
+    using namespace cbor_helpers;
+    auto inner_map = cbor_map(5);
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeySyntaxVersion), cbor_u(constants::kCtxSyntaxVersion));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(constants::kToolVersion));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(pay));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(prot));
+    map_add(inner_map.get(), cbor_u(constants::kCtxKeyX5Chain),
+            cbor_tstr(constants::kX5ChainDeferredMarker));
+    return serialize(cbor_tag(constants::kPoeCtxTag, std::move(inner_map)));
 }
 
 struct EphemeralCert {
