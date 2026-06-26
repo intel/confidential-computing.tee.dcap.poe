@@ -12,6 +12,7 @@ project(poe-gen-tool LANGUAGES CXX)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
 option(BUILD_TESTS "Build poe-gen-tool unit tests" ON)
+option(ENABLE_COVERAGE "Instrument the build with gcov/lcov coverage" OFF)
 
 include(ExternalProject)
 include(ProcessorCount)
@@ -247,6 +248,17 @@ set_target_properties(PoeGenToolUtility PROPERTIES
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS        OFF
 )
+
+# Coverage instrumentation. PUBLIC so the flags propagate to every consumer
+# (the poe-gen-tool executable and the unit-test binary) for both compilation
+# of this library's translation units and the final link (pulls in -lgcov).
+if(ENABLE_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "ENABLE_COVERAGE requires GCC or Clang")
+    endif()
+    target_compile_options(PoeGenToolUtility PUBLIC --coverage -O0 -g)
+    target_link_options(PoeGenToolUtility PUBLIC --coverage)
+endif()
 
 add_executable(${PROJECT_NAME} src/POETool.cpp)
 

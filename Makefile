@@ -36,6 +36,38 @@ test: test-poe-gen-tool
 test-poe-gen-tool: poe-gen-tool
 	@cd poe-gen-tool/build && ctest --output-on-failure || { echo "Tests failed!"; exit 1; }
 
+# Code coverage (gcov/lcov). Builds an instrumented tree in a dedicated
+# directory so the published Release artifacts in poe-gen-tool/build are never
+# touched, runs the unit tests, and emits an lcov HTML + .info report under
+# $(COVERAGE_OUT_DIR). Requires lcov/genhtml on PATH (CI installs them).
+COVERAGE_BUILD_DIR := poe-gen-tool/build-coverage
+COVERAGE_OUT_DIR   := $(COVERAGE_BUILD_DIR)/coverage
+
+.PHONY: coverage
+coverage:
+	@command -v lcov >/dev/null 2>&1 || { echo "lcov is required for 'make coverage'"; exit 1; }
+	@command -v genhtml >/dev/null 2>&1 || { echo "genhtml is required for 'make coverage'"; exit 1; }
+	@cmake -S poe-gen-tool -B $(COVERAGE_BUILD_DIR) -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+		-DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON \
+		$(CMAKE_POE_VERSION_FLAG) \
+		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
+	@cmake --build $(COVERAGE_BUILD_DIR) || { echo "Coverage build failed!"; exit 1; }
+	@cd $(COVERAGE_BUILD_DIR) && ctest --output-on-failure || { echo "Tests failed!"; exit 1; }
+	@lcov --capture --directory $(COVERAGE_BUILD_DIR) \
+		--rc lcov_branch_coverage=1 \
+		--output-file $(COVERAGE_BUILD_DIR)/coverage.info \
+		--ignore-errors gcov
+	@lcov --remove $(COVERAGE_BUILD_DIR)/coverage.info '/usr/*' '*/_deps/*' '*/test/*' \
+		--rc lcov_branch_coverage=1 \
+		--output-file $(COVERAGE_BUILD_DIR)/coverage.info
+	@mkdir -p $(COVERAGE_OUT_DIR)
+	@genhtml $(COVERAGE_BUILD_DIR)/coverage.info \
+		--rc genhtml_branch_coverage=1 \
+		--output-directory $(COVERAGE_OUT_DIR) --ignore-errors source
+	@cp $(COVERAGE_BUILD_DIR)/coverage.info $(COVERAGE_OUT_DIR)/coverage.info
+	@lcov --list --rc lcov_branch_coverage=1 $(COVERAGE_BUILD_DIR)/coverage.info
+	@echo "Coverage report: $(COVERAGE_OUT_DIR)/index.html"
+
 
 .PHONY: deb
 deb: deb_poe-gen-tool
@@ -78,7 +110,7 @@ clean_poe-gen-tool:
 distclean: clean
 	@echo "🧹 Removing CMake cache and generated files..."
 	@cd poe-gen-tool && \
-	rm -rf build && \
+	rm -rf build build-coverage && \
 	echo " Distclean completed!"|| \
 	{ echo "Distclean failed!"; exit 1; }
 
