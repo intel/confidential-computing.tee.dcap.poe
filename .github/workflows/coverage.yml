@@ -1,0 +1,79 @@
+name: Coverage
+
+on:
+  push:
+    branches: [ "main*", "release*", "platform/*" ]
+  pull_request:
+    branches: [ "main*", "release*", "platform/*" ]
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    runs-on: ${{ vars.RUNNER_CI_BUILD || 'ubuntu-24.04' }}
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends \
+          build-essential \
+          cmake \
+          libssl-dev \
+          fakeroot \
+          debhelper \
+          lcov
+
+    - name: Generate coverage report
+      run: make coverage
+
+    - name: Summarize coverage
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        INFO=build-coverage/coverage.info
+        summary="$(lcov --summary "$INFO" --rc lcov_branch_coverage=1 2>&1)"
+        echo "$summary"
+
+        rate() {
+          echo "$summary" \
+            | grep -E "^[[:space:]]*$1" \
+            | grep -oE '[0-9.]+% \([0-9]+ of [0-9]+ [a-z]+\)' \
+            | head -1 || true
+        }
+        lines="$(rate lines)"
+        functions="$(rate functions)"
+        branches="$(rate branches)"
+
+        {
+          echo "## POE coverage"
+          echo ""
+          echo "| Metric | Coverage |"
+          echo "| --- | --- |"
+          echo "| Lines | ${lines:-n/a} |"
+          echo "| Functions | ${functions:-n/a} |"
+          echo "| Branches | ${branches:-n/a} |"
+          echo ""
+          echo "_Full HTML report is attached as the \`poe-gen-tool_coverage_report\` artifact._"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload coverage report
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+      with:
+        name: poe-coverage_report
+        path: build-coverage/coverage/
+        retention-days: 7
+        if-no-files-found: warn
