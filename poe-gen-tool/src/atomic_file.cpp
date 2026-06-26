@@ -58,7 +58,8 @@ std::optional<mode_t> mode_to_preserve(const std::string& out_path) {
 
 }  // namespace
 
-void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& bytes) {
+void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& bytes,
+                       std::optional<mode_t> force_mode) {
     std::error_code ec;
     const auto st = std::filesystem::symlink_status(out_path, ec);
     if (!ec && std::filesystem::exists(st) &&
@@ -67,11 +68,12 @@ void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& 
         throw std::runtime_error("Output path is not a regular file: '" + out_path + "'");
     }
 
-    const std::optional<mode_t> preserve_mode = mode_to_preserve(out_path);
-    const std::string           tmp_path      = out_path + ".tmp";
+    const std::optional<mode_t> target_mode =
+        force_mode.has_value() ? force_mode : mode_to_preserve(out_path);
+    const std::string           tmp_path   = out_path + ".tmp";
 
     TmpFileGuard g{
-        ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, kDefaultMode),
+        ::open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, kDefaultMode),
         tmp_path};
     if (g.fd < 0) throw_errno("Cannot open output file", tmp_path, errno);
 
@@ -87,11 +89,11 @@ void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& 
         left -= static_cast<size_t>(n);
     }
 
-    // Always preserve when the destination already existed, regardless of
-    // whether the captured mode happens to equal kDefaultMode (which would
-    // otherwise narrow it on hostile umasks).
-    if (preserve_mode.has_value() && ::fchmod(g.fd, *preserve_mode) != 0) {
-        throw_errno("Cannot preserve destination mode on temp file", tmp_path, errno);
+    // force_mode wins (exact mode for secrets, umask-independent); otherwise
+    // mirror an existing destination's mode, even when it equals kDefaultMode
+    // (which a hostile umask could otherwise narrow).
+    if (target_mode.has_value() && ::fchmod(g.fd, *target_mode) != 0) {
+        throw_errno("Cannot set mode on temp file", tmp_path, errno);
     }
     if (::fsync(g.fd) != 0) {
         throw_errno("fsync failed for output file", tmp_path, errno);

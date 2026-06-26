@@ -12,10 +12,13 @@
 
 #pragma once
 
+#include <openssl/evp.h>
 #include <openssl/x509.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace intel::tools::poe {
 
@@ -33,5 +36,17 @@ namespace intel::tools::poe {
  */
 [[nodiscard]] std::optional<std::string>
 extract_x509_name_field(const X509_NAME* name, int nid);
+
+/**
+ * SHA-384 of the DER-encoded SubjectPublicKeyInfo of `pkey`. Always 48 bytes.
+ *
+ * Used as:
+ *   - the COSE `kid` (RFC 9360 §2) for x5chain signing identities, and
+ *   - the SubjectKeyIdentifier / AuthorityKeyIdentifier value across the POE
+ *     crypto suite (RFC 5280 §4.2.1.2 "other method").
+ *
+ * Throws std::runtime_error on serialization or digest failure.
+ */
+[[nodiscard]] std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey);
 
 }  // namespace intel::tools::poe

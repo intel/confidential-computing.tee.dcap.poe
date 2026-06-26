@@ -14,12 +14,14 @@
 #include "x509_utils.h"
 
 #include <openssl/asn1.h>
+#include <openssl/evp.h>
 #include <openssl/obj_mac.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -188,6 +190,33 @@ std::optional<std::string> get_issuer_cn(const X509* cert) {
     if (!cert) return std::nullopt;
     X509_NAME* issuer = X509_get_issuer_name(cert);
     return extract_x509_name_field(issuer, NID_commonName);
+}
+
+std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey) {
+    if (!pkey) {
+        throw std::runtime_error("sha384_of_spki: null EVP_PKEY");
+    }
+    constexpr std::size_t kSha384DigestBytes = 48;
+
+    const int spki_len = i2d_PUBKEY(pkey, nullptr);
+    if (spki_len <= 0) {
+        throw std::runtime_error("failed to serialize SubjectPublicKeyInfo");
+    }
+    std::vector<std::uint8_t> spki(static_cast<std::size_t>(spki_len));
+    std::uint8_t* p = spki.data();
+    if (i2d_PUBKEY(pkey, &p) != spki_len) {
+        throw std::runtime_error("SubjectPublicKeyInfo serialization mismatch");
+    }
+
+    std::vector<std::uint8_t> digest(kSha384DigestBytes);
+    std::size_t out_len = digest.size();
+    if (EVP_Q_digest(nullptr, "SHA384", nullptr,
+                     spki.data(), spki.size(),
+                     digest.data(), &out_len) != 1
+        || out_len != kSha384DigestBytes) {
+        throw std::runtime_error("SHA-384 digest of SubjectPublicKeyInfo failed");
+    }
+    return digest;
 }
 
 // get the piid through the piid's oid

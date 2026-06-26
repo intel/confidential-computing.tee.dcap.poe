@@ -6,8 +6,11 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <sys/types.h>  // mode_t
 
 namespace intel::tools::poe {
 
@@ -23,16 +26,21 @@ namespace intel::tools::poe {
  * On failure the .tmp file is cleaned up best-effort.
  *
  * Permissions:
- *   - If `out_path` already exists, its mode is preserved (mirrored onto
+ *   - If `force_mode` is set, the temp file is fchmod'd to exactly that mode
+ *     (umask does not apply) before the rename, so the destination is never
+ *     visible at a looser mode. Use this for secrets, e.g. 0600 for a private
+ *     key, instead of a post-write chmod().
+ *   - Else if `out_path` already exists, its mode is preserved (mirrored onto
  *     the temp file via fchmod before the rename).
- *   - If `out_path` does not exist, the new file is created with mode 0600
- *     (further restricted by the process umask). The file may contain
- *     pre-sign material so owner-only is the safe default.
+ *   - Else the new file is created with mode 0600 (further restricted by the
+ *     process umask). The file may contain pre-sign material so owner-only is
+ *     the safe default.
  *   Ownership/group of an existing destination is not preserved.
  *
  * Throws std::runtime_error on any I/O error; the message contains the
  * failing operation name, the relevant path, and strerror(errno).
  */
-void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& bytes);
+void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& bytes,
+                       std::optional<mode_t> force_mode = std::nullopt);
 
 }  // namespace intel::tools::poe

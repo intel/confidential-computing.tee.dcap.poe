@@ -36,6 +36,7 @@ add_executable(PoeGenToolTests
     commands/DeriveTbsUT.cpp
     commands/CatSigUT.cpp
     commands/SignUT.cpp
+    commands/GenkeyUT.cpp
 )
 
 target_link_libraries(PoeGenToolTests PRIVATE

@@ -22,6 +22,7 @@ enum class Command {
     kDeriveTbs,
     kCatSig,
     kSign,
+    kGenkey,
     kVersion,
 };
 
@@ -40,6 +41,8 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
         command = Command::kCatSig;
     } else if (token == "sign") {
         command = Command::kSign;
+    } else if (token == "genkey") {
+        command = Command::kGenkey;
     } else if (token == "version") {
         command = Command::kVersion;
     } else {
@@ -81,6 +84,14 @@ struct ParsedOptions {
         std::string certChainFile;
         bool        stripSelfSignedRoot = false;
     } generate;
+
+    struct GenkeyOptions {
+        std::string subject;   // leaf CN body (the "[DEBUG] " prefix is added by run_genkey)
+        int         days = 0;  // raw parsed value; only meaningful when daysSet is true
+        bool        daysSet = false;  // distinguishes "not provided" from an explicit 0
+        std::string outKey;
+        std::string outChain;
+    } genkey;
 };
 
 }  // namespace intel::tools::poe

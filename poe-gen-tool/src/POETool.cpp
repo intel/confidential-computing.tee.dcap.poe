@@ -19,6 +19,7 @@
 #include "commands/sign.h"
 #include "commands/derive_tbs.h"
 #include "commands/generate.h"
+#include "commands/genkey.h"
 #include "inc/exit_codes.h"
 #include "constants.h"
 #include "utility.h"
@@ -41,7 +42,7 @@ cxxopts::Options create_root_options() {
     options.add_options()
         ("v,verbose", "Show what is being done")
         ("h,help", "Show command help")
-        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | version",
+        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | version",
          cxxopts::value<Command>());
 
     options.parse_positional({"command"});
@@ -258,6 +259,7 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  derive-tbs  Derive COSE Sig_Structure bytes from poe.ctx.cbor for external signing\n";
     std::cout << "  cat-sig     Assemble final signed CoRIM from poe.ctx.cbor + external raw signature\n";
     std::cout << "  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)\n";
+    std::cout << "  genkey      Generate a debug ES384 chain (root + leaf) for local testing\n";
     std::cout << "  version     Show tool version\n\n";
     std::cout << "Global options:\n";
     std::cout << "  --verbose can be placed before or after <command>\n\n";
@@ -267,6 +269,47 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type pck_cert  pck_cert.pem\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " extract --type quote     quote.dat\n";
     std::cout << "  " << VER_PRODUCTNAME_STR << " version\n\n";
+}
+
+// Subparser for the "genkey" command.
+cxxopts::Options create_genkey_options() {
+    cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
+                             "Intel(R) Platform Ownership Endorsement Generator");
+
+    options.custom_help(
+        "genkey [--subject <cn>] [--days <n>] [--out-key <file>] [--out-chain <file>]");
+    options.add_options()
+        ("h,help",      "Show this help message")
+        ("subject",     "Leaf CN body; the tool prepends \"[DEBUG] \" (default: POE Test Signer)",
+         cxxopts::value<std::string>())
+        ("days",        "Validity in days for both root and leaf (default: 365, must be > 0)",
+         cxxopts::value<int>())
+        ("out-key",     "Write leaf private key to <file> (default: signer.key)",
+         cxxopts::value<std::string>())
+        ("out-chain",   "Write leaf+root PEM bundle to <file> (default: signer.chain.pem)",
+         cxxopts::value<std::string>());
+
+    options.positional_help("");
+    return options;
+}
+
+void show_genkey_usage(const cxxopts::Options& options) {
+    std::cout << options.help() << "\n";
+    std::cout << "Examples:\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " genkey\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " genkey --subject \"My Lab Signer\" --days 30\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " genkey --out-key lab.key --out-chain lab.chain.pem\n\n";
+    std::cout << "Notes:\n"
+              << "  Generates a 2-element ES384 (ECDSA P-384) chain for LOCAL DEBUG\n"
+              << "  use only. Both subjects carry a \"[DEBUG] \" prefix; the root CN\n"
+              << "  is fixed to \"[DEBUG] POE Test Root\". The root private key is\n"
+              << "  wiped and never persisted; only the leaf private key is written.\n"
+              << "  The output chain is leaf-first followed by the self-signed root,\n"
+              << "  ready for `generate --cert-chain`. Existing output files are\n"
+              << "  overwritten silently; the leaf key file is always set to mode 0600.\n";
 }
 
 // Extract subcommand help with detailed examples
@@ -320,7 +363,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     }
 
     if (!rootResult.count("command")) {
-        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
+        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, version.\n";
         show_root_usage(rootOptions);
         return ExitCode::Input;
     }
@@ -515,6 +558,36 @@ void show_extract_usage(const cxxopts::Options& options) {
             return opts;
         }
 
+        case Command::kGenkey: {
+            auto genkeyOptions = create_genkey_options();
+
+            if (rootResult.count("help")) {
+                show_genkey_usage(genkeyOptions);
+                return ExitCode::Success;
+            }
+
+            try {
+                auto gkResult = genkeyOptions.parse(
+                    static_cast<int>(subArgv.size()), subArgv.data());
+
+                if (gkResult.count("help")) {
+                    show_genkey_usage(genkeyOptions);
+                    return ExitCode::Success;
+                }
+
+                if (gkResult.count("subject"))   opts.genkey.subject  = gkResult["subject"].as<std::string>();
+                if (gkResult.count("days"))    { opts.genkey.days     = gkResult["days"].as<int>();
+                                                 opts.genkey.daysSet  = true; }
+                if (gkResult.count("out-key"))   opts.genkey.outKey   = gkResult["out-key"].as<std::string>();
+                if (gkResult.count("out-chain")) opts.genkey.outChain = gkResult["out-chain"].as<std::string>();
+            } catch (const cxxopts::exceptions::exception& e) {
+                std::cerr << "Error parsing options: " << e.what() << '\n';
+                show_genkey_usage(genkeyOptions);
+                return ExitCode::Input;
+            }
+            return opts;
+        }
+
         case Command::kExtract: {
             auto extractOptions = create_extract_options();
 
@@ -569,7 +642,7 @@ void show_extract_usage(const cxxopts::Options& options) {
         }
 
         default:
-            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
+            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, version.\n";
             show_root_usage(rootOptions);
             return ExitCode::Input;
     }
@@ -646,8 +719,25 @@ int main(int argc, const char* argv[]) {
             return static_cast<int>(run_sign(sp));
         }
 
+        if (opts.command == Command::kGenkey) {
+            if (opts.verbFlag) {
+                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
+            }
+            GenkeyParams gkp;
+            gkp.subject  = opts.genkey.subject.empty()
+                               ? std::string(kGenkeyDefaultSubject)  : opts.genkey.subject;
+            gkp.days     = opts.genkey.daysSet
+                               ? opts.genkey.days                    : kGenkeyDefaultDays;
+            gkp.outKey   = opts.genkey.outKey.empty()
+                               ? std::string(kGenkeyDefaultOutKey)   : opts.genkey.outKey;
+            gkp.outChain = opts.genkey.outChain.empty()
+                               ? std::string(kGenkeyDefaultOutChain) : opts.genkey.outChain;
+            gkp.verbose  = opts.verbFlag;
+            return static_cast<int>(run_genkey(gkp));
+        }
+
         if (opts.command != Command::kExtract) {
-            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, version.\n";
+            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, version.\n";
             return static_cast<int>(ExitCode::Input);
         }
 

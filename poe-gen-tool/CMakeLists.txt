@@ -209,6 +209,7 @@ add_library(PoeGenToolUtility STATIC
     src/commands/derive_tbs.cpp
     src/commands/cat_sig.cpp
     src/commands/sign.cpp
+    src/commands/genkey.cpp
     src/commands/platform_ids.cpp
     src/commands/corim_builder.cpp
     src/config/poe_config.cpp

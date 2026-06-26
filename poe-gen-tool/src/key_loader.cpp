@@ -14,7 +14,6 @@
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
-#include <array>
 #include <memory>
 #include <stdexcept>
 
@@ -35,31 +34,15 @@ using X509Ptr = std::unique_ptr<X509,     OsslDeleter<X509,     X509_free>>;
     throw std::runtime_error("[ERROR]: " + what + " '" + path + "'");
 }
 
-// Hash size for SHA-384: 48 bytes. Hard-coded because EVP_Q_digest below
-// requests "SHA384" by name, so this is a contract of the algorithm, not of
-// OpenSSL internals.
-constexpr size_t kSha384DigestLen = 48;
-
+// Wraps the shared sha384_of_spki helper to add file-path context to any
+// failure message, matching the throw_with_path convention used elsewhere
+// in this file.
 std::vector<uint8_t> compute_spki_sha384(EVP_PKEY* pkey, const std::string& path) {
-    const int spki_len = i2d_PUBKEY(pkey, nullptr);
-    if (spki_len <= 0) {
-        throw_with_path("failed to serialize SubjectPublicKeyInfo from", path);
+    try {
+        return sha384_of_spki(pkey);
+    } catch (const std::runtime_error& e) {
+        throw_with_path(std::string(e.what()) + " for", path);
     }
-    std::vector<uint8_t> spki(static_cast<size_t>(spki_len));
-    uint8_t* p = spki.data();
-    if (i2d_PUBKEY(pkey, &p) != spki_len) {
-        throw_with_path("SubjectPublicKeyInfo serialization mismatch for", path);
-    }
-
-    std::array<uint8_t, kSha384DigestLen> digest{};
-    size_t digest_len = digest.size();
-    if (EVP_Q_digest(nullptr, "SHA384", nullptr,
-                     spki.data(), spki.size(),
-                     digest.data(), &digest_len) != 1
-        || digest_len != kSha384DigestLen) {
-        throw_with_path("SHA-384 digest failed for SPKI of", path);
-    }
-    return std::vector<uint8_t>(digest.begin(), digest.end());
 }
 
 std::optional<std::string> extract_common_name(X509* cert) {
