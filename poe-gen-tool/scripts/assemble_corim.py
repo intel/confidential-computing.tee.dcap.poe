@@ -6,13 +6,19 @@ Usage:
     python3 assemble_corim.py <poe.ctx.cbor> <privkey.pem> <out.corim>
 
     poe.ctx.cbor  : opaque context from 'poe-gen-tool generate'
-                    Format: {0: protected_bstr,
-                             1: payload_bstr,
-                             2: [leaf_der, int_der, root_der]}  (x5chain)
-                    The chain must be embedded in the ctx; regenerate with
-                    'poe-gen-tool generate --cert-chain <bundle.pem>' if
-                    missing.
-    privkey.pem   : EC P-384 private key for the leaf in ctx[2]
+                    Format: #6.1347372387({
+                        1: ctx-syntax-version (uint),
+                        2: tool-version       (tstr),
+                        3: payload            (bstr; CBOR-encoded #6.501 CoRIM),
+                        4: protected          (bstr; CBOR-encoded COSE header),
+                        5: x5chain            ([+bstr] DER chain
+                                               OR "x5chain-deferred" tstr),
+                      ? 6: notes              (tstr),
+                    })
+                    The chain MUST be embedded (key 5 must be the DER array,
+                    not the deferred-marker tstr); regenerate with
+                    'poe-gen-tool generate --x5chain <bundle.pem>' if missing.
+    privkey.pem   : EC P-384 private key for the leaf in ctx[5][0]
     out.corim     : output COSE Sign1 CoRIM file
 
 Internally derives the COSE Sig_Structure (TBS):
@@ -21,8 +27,9 @@ signs it, then assembles the final untagged COSE Sign1:
     [protected_bstr, {33: [leaf_der, ...]}, payload_bstr, raw_sig]
 where raw_sig = r || s  (48 bytes each for P-384 = 96 bytes total).
 
-NOTE: Development/testing convenience. Production deployments should use the
-      future 'poe-gen-tool derive-tbs' and 'poe-gen-tool cat-sig' sub-commands.
+NOTE: Development/testing convenience. Production deployments should use
+      'poe-gen-tool sign' (in-process) or the
+      'poe-gen-tool derive-tbs' + 'poe-gen-tool cat-sig' pair (external signer).
 """
 
 import sys
@@ -32,6 +39,20 @@ import cbor2
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+
+# Matches kPoeCtxTag in src/inc/constants.h ("POEc" as a big-endian uint32).
+POE_CTX_TAG = 1347372387
+
+# Matches kX5ChainDeferredMarker in src/inc/constants.h.
+X5CHAIN_DEFERRED_MARKER = "x5chain-deferred"
+
+# Inner-map keys (kCtxKey* in src/inc/constants.h).
+KEY_SYNTAX_VERSION = 1
+KEY_TOOL_VERSION   = 2
+KEY_PAYLOAD        = 3
+KEY_PROTECTED      = 4
+KEY_X5CHAIN        = 5
 
 
 def load_privkey(path: str) -> ec.EllipticCurvePrivateKey:
@@ -55,28 +76,37 @@ def main():
 
     ctx_path, privkey_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
-    # 1. Load poe.ctx.cbor — opaque envelope
-    #    {0: protected_bstr, 1: payload_bstr, 2: [cert_der, ...]}
-    ctx = cbor2.loads(pathlib.Path(ctx_path).read_bytes())
-    if not isinstance(ctx, dict) or 0 not in ctx or 1 not in ctx:
-        print("ERROR: input is not a valid poe.ctx.cbor "
-              "(expected map with keys 0 and 1)", file=sys.stderr)
-        sys.exit(1)
-    if 2 not in ctx:
-        print("ERROR: ctx contains no x5chain (key 2); regenerate with "
-              "'poe-gen-tool generate --cert-chain <bundle.pem>'",
-              file=sys.stderr)
+    # 1. Load poe.ctx.cbor — outer is CBOR tag wrapping a map.
+    outer = cbor2.loads(pathlib.Path(ctx_path).read_bytes())
+    if not isinstance(outer, cbor2.CBORTag) or outer.tag != POE_CTX_TAG:
+        print(f"ERROR: input is not a poe.ctx.cbor envelope "
+              f"(expected outer tag {POE_CTX_TAG})", file=sys.stderr)
         sys.exit(1)
 
-    protected_bstr = ctx[0]   # CBOR-encoded protected header map (bytes)
-    payload_bstr   = ctx[1]   # CBOR-encoded #6.501-tagged CoRIM (bytes)
-    cert_chain_der = ctx[2]   # list of DER cert bytes, leaf first
+    ctx = outer.value
+    if (not isinstance(ctx, dict)
+            or KEY_PAYLOAD not in ctx
+            or KEY_PROTECTED not in ctx
+            or KEY_X5CHAIN not in ctx):
+        print("ERROR: ctx envelope is missing one of keys "
+              f"{KEY_PAYLOAD}/{KEY_PROTECTED}/{KEY_X5CHAIN}", file=sys.stderr)
+        sys.exit(1)
+
+    payload_bstr   = ctx[KEY_PAYLOAD]
+    protected_bstr = ctx[KEY_PROTECTED]
+    cert_chain_der = ctx[KEY_X5CHAIN]
+
+    if cert_chain_der == X5CHAIN_DEFERRED_MARKER:
+        print("ERROR: ctx x5chain is deferred; regenerate with "
+              "'poe-gen-tool generate --x5chain <bundle.pem>'",
+              file=sys.stderr)
+        sys.exit(1)
 
     if (not isinstance(cert_chain_der, list)
             or not cert_chain_der
             or not all(isinstance(c, (bytes, bytearray)) for c in cert_chain_der)):
-        print("ERROR: ctx[2] must be a non-empty array of DER cert bstrs",
-              file=sys.stderr)
+        print(f"ERROR: ctx[{KEY_X5CHAIN}] must be a non-empty array of DER "
+              "cert bstrs", file=sys.stderr)
         sys.exit(1)
 
     # 2. Derive TBS (COSE Sig_Structure) from the two ctx fields

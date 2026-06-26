@@ -6,6 +6,8 @@
 #pragma once
 
 #include <cstdint>
+#include <ctime>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,6 +20,13 @@ namespace intel::tools::poe {
  */
 struct CertChain {
     std::vector<std::vector<uint8_t>> der;
+};
+
+struct ChainValidityWindow {
+    std::time_t notBefore = 0;
+    std::time_t notAfter  = 0;
+    std::string limitingNotBeforeSubject;
+    std::string limitingNotAfterSubject;
 };
 
 /**
@@ -61,5 +70,11 @@ void assert_x5chain_size_within_cap(const CertChain& chain,
  * at least two certificates (so the chain is never emptied).
  */
 void strip_self_signed_root(CertChain& chain, const std::string& source_path);
+
+ChainValidityWindow compute_chain_validity_window(
+    const CertChain& chain, const std::string& source_path);
+
+std::optional<std::string> extract_leaf_common_name(
+    const CertChain& chain, const std::string& source_path);
 
 }  // namespace intel::tools::poe

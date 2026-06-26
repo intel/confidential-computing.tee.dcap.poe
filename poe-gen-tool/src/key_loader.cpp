@@ -49,6 +49,28 @@ std::optional<std::string> extract_common_name(X509* cert) {
     return extract_x509_name_field(X509_get_subject_name(cert), NID_commonName);
 }
 
+// ES384 is the only POE signature scheme, so the signer public key must be an
+// EC key on curve P-384. Reject anything else here so a bad --pubkey is caught
+// at generate time, mirroring assert_leaf_supports_es384 for the x5chain path.
+void assert_pubkey_is_es384(EVP_PKEY* pkey, const std::string& path) {
+    if (EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC) {
+        throw_with_path(
+            "public key is not an EC key (ES384 requires EC P-384) in", path);
+    }
+    char group[80] = {0};
+    std::size_t gl = 0;
+    if (EVP_PKEY_get_group_name(pkey, group, sizeof(group), &gl) != 1) {
+        throw_with_path(
+            "public key has no named curve (ES384 requires P-384) in", path);
+    }
+    const std::string name(group, gl);
+    if (name != "P-384" && name != "secp384r1") {
+        throw_with_path(
+            "public key uses curve '" + name +
+                "' (ES384 requires P-384) in", path);
+    }
+}
+
 }  // namespace
 
 DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path) {
@@ -84,6 +106,8 @@ DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path) {
         }
         signer_name = extract_common_name(cert.get());
     }
+
+    assert_pubkey_is_es384(pkey.get(), pem_path);
 
     return DerivedSignerInfo{
         compute_spki_sha384(pkey.get(), pem_path),

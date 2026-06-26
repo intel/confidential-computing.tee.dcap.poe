@@ -14,14 +14,75 @@
 #include "key_loader.h"
 #include "platform_ids.h"
 #include "poe_config.h"
+#include "utility.h"
 
+#include <algorithm>
+#include <cctype>
 #include <ctime>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace intel::tools::poe {
+
+namespace {
+
+constexpr std::string_view kDebugCnPrefix = "[DEBUG] ";
+constexpr std::string_view kPiidToken     = "{PIID}";
+
+std::string replace_piid_token(const std::string& in, const std::string& piid_hex) {
+    std::string out;
+    out.reserve(in.size());
+    std::size_t i = 0;
+    while (i < in.size()) {
+        if (in.compare(i, kPiidToken.size(), kPiidToken) == 0) {
+            out.append(piid_hex);
+            i += kPiidToken.size();
+        } else {
+            out.push_back(in[i++]);
+        }
+    }
+    return out;
+}
+
+bool looks_like_absolute_uri(std::string_view uri) {
+    const auto colon = uri.find(':');
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 == uri.size()) {
+        return false;
+    }
+    if (!std::isalpha(static_cast<unsigned char>(uri[0]))) return false;
+    for (std::size_t i = 1; i < colon; ++i) {
+        const unsigned char c = static_cast<unsigned char>(uri[i]);
+        if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') return false;
+    }
+    for (unsigned char c : uri) {
+        if (c <= 0x20 || c == 0x7F) return false;
+    }
+    return true;
+}
+
+std::string default_out_path_from_input(const std::string& input_file) {
+    std::filesystem::path p(input_file);
+    p.replace_extension();
+    p += ".ctx.cbor";
+    return p.string();
+}
+
+void warn_if_debug_leaf_cn(const std::optional<std::string>& leaf_cn) {
+    if (!leaf_cn.has_value()) return;
+    std::string_view cn{*leaf_cn};
+    if (cn.substr(0, kDebugCnPrefix.size()) == kDebugCnPrefix) {
+        std::cerr << "[WARN] Signing with a [DEBUG] identity (leaf CN: "
+                  << *leaf_cn
+                  << "); the resulting POE is not suitable for production "
+                     "use.\n";
+    }
+}
+
+}  // namespace
 
 ExitCode run_generate(const GenerateParams& params) {
     using cbor_helpers::CborItem;
@@ -33,16 +94,17 @@ ExitCode run_generate(const GenerateParams& params) {
     using cbor_helpers::map_add;
     using cbor_helpers::serialize;
 
-    // Load config file (defaults to ./poe-gen-tool.yml when --config is not given).
-    // Distinguish an explicit --config from the implicit default so that a typoed
-    // user-supplied path produces a clear diagnostic instead of silently falling
-    // back to defaults and surfacing as a downstream "missing field" error.
+
+    // Distinguish an explicit --config from the implicit default so that
+    // a typoed user-supplied path produces a clear diagnostic instead of
+    // silently falling back to defaults.
     const bool config_explicit = !params.configFile.empty();
     const std::string config_path = config_explicit
         ? params.configFile
         : std::string{constants::kDefaultConfigFileName};
     if (config_explicit && !std::filesystem::exists(config_path)) {
-        std::cerr << "[ERROR]: --config file '" << config_path << "' does not exist\n";
+        std::cerr << "[ERROR]: --config file '" << config_path
+                  << "' does not exist\n";
         return ExitCode::Input;
     }
     PoeConfig cfg;
@@ -53,122 +115,137 @@ ExitCode run_generate(const GenerateParams& params) {
         return ExitCode::Input;
     }
 
-    // CLI overrides take precedence over config for all string fields.
-    std::string       signer_name = params.signerName.empty() ? cfg.signerName : params.signerName;
-    const std::string owner       = params.owner.empty()      ? cfg.owner      : params.owner;
-    const std::string explicit_kid = params.kid.empty()       ? cfg.kid        : params.kid;
-    const std::string url         = !params.distributionUrl.empty()
-        ? params.distributionUrl
-        : (cfg.distributionUrl.has_value() ? *cfg.distributionUrl : std::string{});
-
-    // Signer-identity sources: CLI overrides config.
-    const std::string pubkey_path = !params.pubkeyFile.empty()
-        ? params.pubkeyFile  : cfg.pubkeyFile.value_or(std::string{});
-    const std::string cert_path = !params.certFile.empty()
-        ? params.certFile    : cfg.certFile.value_or(std::string{});
-    const std::string chain_path = !params.certChainFile.empty()
-        ? params.certChainFile : cfg.certChainFile.value_or(std::string{});
-
-    if (!pubkey_path.empty() && !cert_path.empty()) {
-        std::cerr << "[ERROR]: --pubkey and --cert are mutually exclusive; "
-                     "use --cert to also derive signer-name from CN\n";
+    // (a) signing identity sources: --x5chain XOR --pubkey
+    if (!params.x5chainFile.empty() && !params.pubkeyFile.empty()) {
+        std::cerr << "[ERROR]: --x5chain and --pubkey are mutually exclusive\n";
         return ExitCode::Input;
     }
 
-    // Load optional x5chain first; its leaf may also be used as a kid source.
-    CertChain chain;
-    std::vector<uint8_t> chain_leaf_kid;  // empty when no chain supplied
-    if (!chain_path.empty()) {
-        try {
-            chain = load_cert_chain_pem(chain_path);
-            assert_leaf_supports_es384(chain, chain_path);
-            // Optionally drop the self-signed root before applying the size
-            // cap, so users near the 10 kB limit can shrink the bundle.
-            if (params.stripSelfSignedRoot) {
-                strip_self_signed_root(chain, chain_path);
-            }
-            assert_x5chain_size_within_cap(chain, chain_path);
-            chain_leaf_kid = compute_kid_from_cert_der(chain.der.front(), chain_path);
-        } catch (const std::exception& e) {
-            std::cerr << e.what() << '\n';
-            return ExitCode::Input;
-        }
+    // (b) endorsement end: --not-after XOR --lifetime-days
+    if (!params.notAfter.empty() && params.lifetimeDaysSet) {
+        std::cerr << "[ERROR]: --not-after and --lifetime-days are mutually "
+                     "exclusive at the same precedence tier\n";
+        return ExitCode::Input;
     }
 
-    // Resolve kid (and optionally signer-name) from PEM if a source was given.
-    std::vector<uint8_t> kid_bytes;
-    enum class KidSource { kExplicit, kDerivedFromPubkey, kDerivedFromCert, kDerivedFromChain };
-    KidSource kid_source = KidSource::kExplicit;
+    // (c) config-side XOR for identity sources mirrors (a).
+    if (cfg.pubkeyFile.has_value() && cfg.certChainFile.has_value() &&
+        params.x5chainFile.empty() && params.pubkeyFile.empty()) {
+        std::cerr << "[ERROR]: config sets both signer x5chain (cert_chain_file)"
+                     " and pubkey (pubkey_file); these are mutually exclusive\n";
+        return ExitCode::Input;
+    }
 
-    if (!pubkey_path.empty() || !cert_path.empty()) {
-        const std::string& pem_source = !pubkey_path.empty() ? pubkey_path : cert_path;
-        DerivedSignerInfo derived;
+    std::string signer_name = params.signerName.empty()
+        ? cfg.signerName : params.signerName;
+    std::string owner_name  = params.ownerName.empty()
+        ? cfg.owner      : params.ownerName;
+    const std::string explicit_kid = params.kid.empty()
+        ? cfg.kid        : params.kid;
+    std::string refresh_uri = params.refreshUri.empty()
+        ? cfg.distributionUrl.value_or(std::string{})
+        : params.refreshUri;
+
+    // Signer identity sources: CLI > config.
+    const std::string x5chain_path = !params.x5chainFile.empty()
+        ? params.x5chainFile
+        : cfg.certChainFile.value_or(cfg.certFile.value_or(std::string{}));
+    const std::string pubkey_path = !params.pubkeyFile.empty()
+        ? params.pubkeyFile
+        : cfg.pubkeyFile.value_or(std::string{});
+
+    if (!x5chain_path.empty() && !pubkey_path.empty()) {
+        std::cerr << "[ERROR]: a signing chain and a bare public key are both "
+                     "resolved (one from CLI / config); these are mutually "
+                     "exclusive — pick exactly one\n";
+        return ExitCode::Input;
+    }
+
+    CertChain chain;
+    std::vector<uint8_t> chain_leaf_kid;
+    std::optional<std::string> leaf_cn;
+    std::optional<ChainValidityWindow> chain_window;
+    if (!x5chain_path.empty()) {
         try {
-            derived = derive_signer_info_from_pem(pem_source);
+            chain = load_cert_chain_pem(x5chain_path);
+            assert_leaf_supports_es384(chain, x5chain_path);
+            if (params.stripSelfSignedRoot) {
+                strip_self_signed_root(chain, x5chain_path);
+            }
+            assert_x5chain_size_within_cap(chain, x5chain_path);
+            chain_leaf_kid = compute_kid_from_cert_der(chain.der.front(),
+                                                       x5chain_path);
+            leaf_cn      = extract_leaf_common_name(chain, x5chain_path);
+            chain_window = compute_chain_validity_window(chain, x5chain_path);
         } catch (const std::exception& e) {
             std::cerr << e.what() << '\n';
             return ExitCode::Input;
         }
-
-        // CN fallback applies only for --cert (a bare pubkey has no subject).
-        if (!cert_path.empty() && signer_name.empty() && derived.signerName.has_value()) {
-            signer_name = *derived.signerName;
+        warn_if_debug_leaf_cn(leaf_cn);
+        if (signer_name.empty() && leaf_cn.has_value()) {
+            signer_name = *leaf_cn;
         }
+    }
+    if (owner_name.empty() && !signer_name.empty()) {
+        owner_name = signer_name;
+    }
 
-        // If --cert-chain was also supplied, the leaf must match the
-        // pubkey/cert we are about to commit to.
-        if (!chain_leaf_kid.empty() && chain_leaf_kid != derived.kid) {
-            std::cerr << "[ERROR]: leaf certificate in '" << chain_path
-                      << "' does not match the key derived from --"
-                      << (!pubkey_path.empty() ? "pubkey" : "cert") << " ('"
-                      << pem_source << "')\n";
+    std::vector<uint8_t> kid_bytes;
+    enum class KidSource { kExplicit, kDerivedFromPubkey, kDerivedFromChain };
+    KidSource kid_source = KidSource::kExplicit;
+
+    auto accept_or_validate_kid =
+        [&](const std::vector<uint8_t>& derived_kid,
+            const std::string& source_path,
+            const char* spki_subject,
+            KidSource derived_source) -> std::optional<ExitCode> {
+        if (explicit_kid.empty()) {
+            kid_bytes  = derived_kid;
+            kid_source = derived_source;
+            return std::nullopt;
+        }
+        std::vector<uint8_t> user_kid;
+        try {
+            user_kid = decode_kid(explicit_kid);
+        } catch (const std::exception& e) {
+            return report_error(e.what(), ExitCode::Input);
+        }
+        if (user_kid != derived_kid) {
+            std::cerr << "[ERROR]: --kid does not match "
+                         "SHA-384(SubjectPublicKeyInfo) of";
+            if (*spki_subject) std::cerr << ' ' << spki_subject;
+            std::cerr << " '" << source_path << "'\n";
             return ExitCode::Input;
         }
+        kid_bytes = std::move(user_kid);
+        return std::nullopt;
+    };
 
-        if (!explicit_kid.empty()) {
-            // User pinned kid: verify it matches what the PEM yields.
-            std::vector<uint8_t> user_kid;
-            try {
-                user_kid = decode_kid(explicit_kid);
-            } catch (const std::exception& e) {
-                return report_error(e.what(), ExitCode::Input);
-            }
-            if (user_kid != derived.kid) {
-                std::cerr << "[ERROR]: --kid does not match SHA-384(SubjectPublicKeyInfo) of '"
-                          << pem_source << "'\n";
-                return ExitCode::Input;
-            }
-            kid_bytes = std::move(user_kid);
-        } else {
-            kid_bytes  = derived.kid;
-            kid_source = !pubkey_path.empty() ? KidSource::kDerivedFromPubkey
-                                              : KidSource::kDerivedFromCert;
+    if (!pubkey_path.empty()) {
+        DerivedSignerInfo derived;
+        try {
+            derived = derive_signer_info_from_pem(pubkey_path);
+        } catch (const std::exception& e) {
+            std::cerr << e.what() << '\n';
+            return ExitCode::Input;
+        }
+        if (auto rc = accept_or_validate_kid(
+                derived.kid, pubkey_path, "",
+                KidSource::kDerivedFromPubkey)) {
+            return *rc;
         }
     } else if (!chain_leaf_kid.empty()) {
-        // Chain-only source for kid.
-        if (!explicit_kid.empty()) {
-            std::vector<uint8_t> user_kid;
-            try {
-                user_kid = decode_kid(explicit_kid);
-            } catch (const std::exception& e) {
-                return report_error(e.what(), ExitCode::Input);
-            }
-            if (user_kid != chain_leaf_kid) {
-                std::cerr << "[ERROR]: --kid does not match SHA-384(SubjectPublicKeyInfo) "
-                             "of leaf certificate in '" << chain_path << "'\n";
-                return ExitCode::Input;
-            }
-            kid_bytes = std::move(user_kid);
-        } else {
-            kid_bytes  = chain_leaf_kid;
-            kid_source = KidSource::kDerivedFromChain;
+        if (auto rc = accept_or_validate_kid(
+                chain_leaf_kid, x5chain_path, "leaf certificate in",
+                KidSource::kDerivedFromChain)) {
+            return *rc;
         }
     } else {
-        // No PEM source and no chain: kid must be supplied explicitly.
-        if (explicit_kid.empty()) {
-            std::cerr << "[ERROR]: kid is required; set 'kid' in " << config_path
-                      << ", pass --kid, or use --pubkey/--cert/--cert-chain "
-                         "to auto-derive it\n";
+        if (explicit_kid.empty() || signer_name.empty() || owner_name.empty()) {
+            std::cerr << "[ERROR]: neither --x5chain nor --pubkey supplied; "
+                         "the identity-only path requires --kid, "
+                         "--signer-name AND --owner-name to all be set "
+                         "(directly or via config)\n";
             return ExitCode::Input;
         }
         try {
@@ -179,112 +256,166 @@ ExitCode run_generate(const GenerateParams& params) {
     }
 
     if (signer_name.empty()) {
-        std::cerr << "[ERROR]: signer_name is required; set 'signer_name' in "
-                  << config_path
-                  << ", pass --signer-name, or use --cert with a CN in its subject\n";
+        std::cerr << "[ERROR]: signer-name is required; set 'signer_name' in "
+                  << config_path << ", pass --signer-name, or supply "
+                                    "--x5chain with a CN in the leaf subject\n";
         return ExitCode::Input;
     }
-    if (owner.empty()) {
-        std::cerr << "[ERROR]: owner is required; set 'owner' in "
-                  << config_path << " or pass --owner\n";
+    if (owner_name.empty()) {
+        std::cerr << "[ERROR]: owner-name is required; set 'owner' in "
+                  << config_path << " or pass --owner-name\n";
         return ExitCode::Input;
     }
 
-    // Parse platform_identifiers.json
     PlatformIdentifiers platform_ids{};
     try {
         platform_ids = parse_platform_identifiers(params.inputFile);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
+    const std::string piid_hex_upper = bytes_to_hex(platform_ids.piid, /*upper=*/true);
 
-    // Determine issue / expiration timestamps
     std::time_t issue_ts = 0;
     std::time_t exp_ts   = 0;
     try {
-        issue_ts = params.issueDate.empty()
+        issue_ts = params.notBefore.empty()
             ? std::time(nullptr)
-            : parse_iso_date(params.issueDate);
-        exp_ts = params.expirationDate.empty()
-            ? issue_ts + static_cast<std::time_t>(cfg.validityDays) * constants::kSecondsPerDay
-            : parse_iso_date(params.expirationDate);
+            : parse_iso_date(params.notBefore);
+
+        if (!params.notAfter.empty()) {
+            exp_ts = parse_iso_date(params.notAfter);
+        } else if (params.lifetimeDaysSet) {
+            if (params.lifetimeDays <= 0 ||
+                params.lifetimeDays > constants::kMaxValidityDays) {
+                return report_error(
+                    "--lifetime-days must be in range 1.." +
+                        std::to_string(constants::kMaxValidityDays),
+                    ExitCode::Input);
+            }
+            exp_ts = issue_ts +
+                     static_cast<std::time_t>(params.lifetimeDays) *
+                         constants::kSecondsPerDay;
+        } else {
+            exp_ts = issue_ts +
+                     static_cast<std::time_t>(cfg.validityDays) *
+                         constants::kSecondsPerDay;
+        }
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
     if (exp_ts <= issue_ts) {
-        std::cerr << "[ERROR]: expiration timestamp (" << exp_ts
-                  << ") must be strictly greater than issue timestamp ("
+        std::cerr << "[ERROR]: endorsement notAfter (" << exp_ts
+                  << ") must be strictly greater than notBefore ("
                   << issue_ts << ")\n";
         return ExitCode::Input;
     }
 
-    if (params.verbose) {
-        const char* kid_src_label =
-            kid_source == KidSource::kExplicit          ? "explicit" :
-            kid_source == KidSource::kDerivedFromPubkey ? "derived (--pubkey)" :
-            kid_source == KidSource::kDerivedFromCert   ? "derived (--cert)" :
-                                                          "derived (--cert-chain leaf)";
-        // Render kid as lower-case hex so operators can copy/paste it into
-        // logs and other tooling. Length is also shown for quick sanity.
-        std::string kid_hex;
-        kid_hex.reserve(kid_bytes.size() * 2);
-        static constexpr char hex_digits[] = "0123456789abcdef";
-        for (auto b : kid_bytes) {
-            kid_hex.push_back(hex_digits[(b >> 4) & 0xF]);
-            kid_hex.push_back(hex_digits[b & 0xF]);
+    if (chain_window.has_value()) {
+        const bool disjoint =
+            (issue_ts > chain_window->notAfter) ||
+            (exp_ts   < chain_window->notBefore);
+        if (disjoint) {
+            std::cerr << "[ERROR]: rim-validity (["
+                      << iso_utc(issue_ts) << ", " << iso_utc(exp_ts)
+                      << "]) is entirely disjoint from chain-validity (["
+                      << iso_utc(chain_window->notBefore) << ", "
+                      << iso_utc(chain_window->notAfter)
+                      << "]); the resulting POE would never verify\n";
+            return ExitCode::Input;
         }
-        std::cout << "[INFO] Generating CoRIM Platform Ownership Endorsement\n"
-                  << "  signer_name   : " << signer_name              << '\n'
-                  << "  owner         : " << owner                    << '\n'
-                  << "  kid           : " << kid_hex
-                                          << " (" << kid_bytes.size() << " bytes, "
-                                          << kid_src_label << ")\n"
-                  << "  x5chain       : " << chain.der.size()         << " cert(s)\n"
-                  << "  issue_ts      : " << issue_ts                 << '\n'
-                  << "  exp_ts        : " << exp_ts                   << '\n'
-                  << "  piid (bytes)  : " << platform_ids.piid.size() << '\n';
+        const bool exceeds_past_end =
+            exp_ts > chain_window->notAfter;
+        const bool starts_before_chain =
+            issue_ts < chain_window->notBefore;
+        if (exceeds_past_end || starts_before_chain) {
+            if (!params.allowValidityExceedsChain) {
+                std::cerr << "[ERROR]: rim-validity extends past chain-validity"
+                             " and --allow-validity-exceeds-chain=no is set\n";
+                if (exceeds_past_end) {
+                    std::cerr << "        notAfter " << iso_utc(exp_ts)
+                              << " > chain notAfter "
+                              << iso_utc(chain_window->notAfter)
+                              << " (limiting cert: "
+                              << chain_window->limitingNotAfterSubject << ")\n";
+                }
+                if (starts_before_chain) {
+                    std::cerr << "        notBefore " << iso_utc(issue_ts)
+                              << " < chain notBefore "
+                              << iso_utc(chain_window->notBefore)
+                              << " (limiting cert: "
+                              << chain_window->limitingNotBeforeSubject << ")\n";
+                }
+                return ExitCode::Input;
+            }
+            if (exceeds_past_end) {
+                const auto days = (exp_ts - chain_window->notAfter) /
+                                  constants::kSecondsPerDay;
+                std::cerr << "[WARN] rim-validity extends " << days
+                          << " day(s) past chain notAfter (limiting cert: "
+                          << chain_window->limitingNotAfterSubject
+                          << "); verifiers will reject the POE once that "
+                             "cert expires.\n";
+            }
+            if (starts_before_chain) {
+                const auto days = (chain_window->notBefore - issue_ts) /
+                                  constants::kSecondsPerDay;
+                std::cerr << "[WARN] rim-validity starts " << days
+                          << " day(s) before chain notBefore (limiting cert: "
+                          << chain_window->limitingNotBeforeSubject
+                          << "); verifiers will reject the POE until that "
+                             "cert becomes valid.\n";
+            }
+        }
     }
 
-    // Build poe.ctx.cbor — #6.kPoeCtxTag(poe-ctx-map) per CDDL.
-    //   poe-ctx-map = {
-    //       1 => uint,            ; ctx-syntax-version
-    //       2 => tstr,             ; tool-version
-    //       3 => bstr,             ; payload (CBOR-encoded #6.501 CoRIM)
-    //       4 => bstr,             ; protected header
-    //     ? 5 => [+ bstr],         ; x5chain (DER cert chain)
-    //   }
+    if (!refresh_uri.empty()) {
+        refresh_uri = replace_piid_token(refresh_uri, piid_hex_upper);
+        if (!looks_like_absolute_uri(refresh_uri)) {
+            std::cerr << "[ERROR]: --refresh-uri is not a syntactically valid "
+                         "absolute URI (post {PIID} substitution): '"
+                      << refresh_uri << "'\n";
+            return ExitCode::Input;
+        }
+    }
+
     std::vector<uint8_t> ctx_bytes;
     try {
-        auto prot_bytes = serialize(build_protected_header_map(kid_bytes, signer_name, url));
-        auto payload_bytes = serialize(build_tagged_corim(
-            issue_ts, exp_ts, platform_ids.piid, owner));
+        auto prot_bytes = serialize(
+            build_protected_header_map(kid_bytes, signer_name, refresh_uri));
+        auto payload_bytes = serialize(
+            build_tagged_corim(issue_ts, exp_ts, platform_ids.piid, owner_name));
 
-        const std::size_t map_size = chain.der.empty() ? 4 : 5;
+        const std::size_t map_size = 5;
         CborItem ctx_map = cbor_map(map_size);
         map_add(ctx_map.get(), cbor_u(constants::kCtxKeySyntaxVersion),
                 cbor_u(constants::kCtxSyntaxVersion));
         map_add(ctx_map.get(), cbor_u(constants::kCtxKeyToolVersion),
                 cbor_tstr(constants::kToolVersion));
-        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyPayload),   cbor_bstr(payload_bytes));
-        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyProtected), cbor_bstr(prot_bytes));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyPayload),
+                cbor_bstr(payload_bytes));
+        map_add(ctx_map.get(), cbor_u(constants::kCtxKeyProtected),
+                cbor_bstr(prot_bytes));
         if (!chain.der.empty()) {
             CborItem chain_arr = cbor_helpers::cbor_arr(chain.der.size());
             for (const auto& der : chain.der) {
                 cbor_helpers::arr_push(chain_arr.get(), cbor_bstr(der));
             }
-            map_add(ctx_map.get(), cbor_u(constants::kCtxKeyX5Chain), std::move(chain_arr));
+            map_add(ctx_map.get(), cbor_u(constants::kCtxKeyX5Chain),
+                    std::move(chain_arr));
+        } else {
+            map_add(ctx_map.get(), cbor_u(constants::kCtxKeyX5Chain),
+                    cbor_tstr(constants::kX5ChainDeferredMarker));
         }
 
-        ctx_bytes = serialize(cbor_tag(constants::kPoeCtxTag, std::move(ctx_map)));
-
+        ctx_bytes = serialize(cbor_tag(constants::kPoeCtxTag,
+                                       std::move(ctx_map)));
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: CBOR build failed: " << e.what() << '\n';
         return ExitCode::Internal;
     }
 
-    // Atomic write: see atomic_file.h for the full TOCTOU-free contract.
     const std::string out_path = params.outFile.empty()
-        ? std::string{constants::kDefaultOutputFileName}
+        ? default_out_path_from_input(params.inputFile)
         : params.outFile;
     try {
         atomic_write_file(out_path, ctx_bytes);
@@ -292,9 +423,29 @@ ExitCode run_generate(const GenerateParams& params) {
         return report_error(e.what(), ExitCode::Operational);
     }
 
-    if (params.verbose) {
-        std::cout << "[OK] Written " << ctx_bytes.size() << " bytes to " << out_path << '\n';
-    }
+    const char* kid_src_label =
+        kid_source == KidSource::kExplicit          ? "explicit" :
+        kid_source == KidSource::kDerivedFromPubkey ? "derived (--pubkey)" :
+                                                      "derived (--x5chain leaf)";
+    std::cerr
+        << "[OK] generate: wrote " << ctx_bytes.size() << " bytes to "
+        << out_path << '\n'
+        << "     signer-name : " << signer_name << '\n'
+        << "     owner-name  : " << owner_name  << '\n'
+        << "     kid         : " << bytes_to_hex(kid_bytes, /*upper=*/false)
+        << " (" << kid_bytes.size() << " B, " << kid_src_label << ")\n"
+        << "     piid        : " << piid_hex_upper
+        << " (" << platform_ids.piid.size() << " B)\n"
+        << "     not-before  : " << iso_utc(issue_ts) << '\n'
+        << "     not-after   : " << iso_utc(exp_ts)   << '\n'
+        << "     refresh-uri : "
+        << (refresh_uri.empty() ? "<none>" : refresh_uri) << '\n'
+        << "     x5chain     : "
+        << (chain.der.empty()
+                ? std::string{constants::kX5ChainDeferredMarker}
+                : std::to_string(chain.der.size()) + " cert(s)")
+        << '\n';
+
     return ExitCode::Success;
 }
 

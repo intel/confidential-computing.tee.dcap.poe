@@ -57,36 +57,42 @@ cxxopts::Options create_generate_options() {
                              "Intel(R) Platform Ownership Endorsement Generator");
 
     options.custom_help(
-        "generate [--config <file>] [--signer-name <n>] [--owner <o>] [--kid <id>]\n"
-        "         [--pubkey <pem> | --cert <pem>] [--cert-chain <pem-bundle>]\n"
-        "         [--strip-root]\n"
-        "         [--issue-date <date>] [--expiration-date <date>] [--url <url>]\n"
-        "         [--out <file>] <platform_identifiers.json>");
+        "generate [--config <file>] [-S|--signer-name <n>] [-O|--owner-name <o>]\n"
+        "         [--kid <hex>] [-x|--x5chain <pem-bundle> | -K|--pubkey <pem>]\n"
+        "         [--strip-root] [--not-before <ts>]\n"
+        "         [--not-after <ts> | --lifetime-days <n>]\n"
+        "         [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
+        "         [-o|--out <file>] <platform_identifiers.json>");
     options.add_options()
         ("h,help",           "Show this help message")
         ("c,config",         "Config YAML file (default: ./poe-gen-tool.yml)",
          cxxopts::value<std::string>())
-        ("signer-name",      "CoRIM signer name (overrides config; CN of --cert as fallback)",
+        ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
-        ("owner",            "Platform owner string (overrides config)",
+        ("O,owner-name",     "Platform owner name (overrides config; falls back to signer-name)",
          cxxopts::value<std::string>())
-        ("kid",              "Key identifier for signing (overrides config and auto-derivation)",
+        ("kid",              "SHA-384(SPKI) hex (96 chars); overrides config / auto-derivation",
          cxxopts::value<std::string>())
-        ("pubkey",           "PEM signer public key; auto-derives --kid (xor --cert)",
+        ("x,x5chain",        "PEM bundle (leaf first, root last); embedded as COSE x5chain (header 33)",
          cxxopts::value<std::string>())
-        ("cert",             "PEM signer certificate; auto-derives --kid and signer-name (xor --pubkey)",
-         cxxopts::value<std::string>())
-        ("cert-chain",       "PEM bundle (leaf->root) embedded as COSE x5chain (header 33)",
+        ("K,pubkey",         "PEM signer public key; auto-derives --kid (XOR --x5chain)",
          cxxopts::value<std::string>())
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
-        ("issue-date",       "Issue date YYYY-MM-DD[THH:MM:SSZ] (default: now)",
+        ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
          cxxopts::value<std::string>())
-        ("expiration-date",  "Expiration date (default: issue-date + validity_days)",
+        ("not-after",        "Endorsement end (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; XOR --lifetime-days)",
          cxxopts::value<std::string>())
-        ("url",              "CoRIM distribution URL (overrides config)",
+        ("lifetime-days",    "Endorsement lifetime in days from not-before (XOR --not-after)",
+         cxxopts::value<int>())
+        ("refresh-uri",      "Absolute URI for the protected header; may embed {PIID} token",
          cxxopts::value<std::string>())
-        ("o,out",            "Write tagged ctx envelope #6.1347372387(...) to <file> (default: poe.ctx.cbor)",
+        ("allow-validity-exceeds-chain",
+         "When false, refuse to issue if rim-validity extends past the chain"
+         " (default: true → emit one-shot WARN instead)",
+         cxxopts::value<bool>()->default_value("true"))
+        ("o,out",            "Write tagged ctx envelope #6.1347372387(...) to <file>"
+                             " (default: <input_basename>.ctx.cbor)",
          cxxopts::value<std::string>())
         ("input_file",       "platform_identifiers.json from extract",
          cxxopts::value<std::string>());
@@ -102,10 +108,14 @@ void show_generate_usage(const cxxopts::Options& options) {
     std::cout << "  " << VER_PRODUCTNAME_STR
               << " generate platform_identifiers.json\n";
     std::cout << "  " << VER_PRODUCTNAME_STR
-              << " generate --signer-name \"Intel Corp\" --owner \"My Org\" --kid key1"
+              << " generate -S \"Intel Corp\" -O \"My Org\" --kid <96-hex>"
                  " platform_identifiers.json\n";
     std::cout << "  " << VER_PRODUCTNAME_STR
-              << " generate --out my.ctx.cbor platform_identifiers.json\n\n";
+              << " generate -x signer-chain.pem --lifetime-days 365"
+                 " platform_identifiers.json\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " generate -x chain.pem --refresh-uri 'https://corim.example.com/{PIID}'"
+                 " platform_identifiers.json\n\n";
     std::cout << "Config file:\n"
               << "  Create poe-gen-tool.yml in the working directory (or pass\n"
               << "  --config FILE) with at least the following keys:\n"
@@ -208,7 +218,7 @@ void show_cat_sig_usage(const cxxopts::Options& options) {
               << "  Assembles the final untagged COSE_Sign1 (RFC 9052):\n"
               << "    [protected_bstr, {33: x5chain}, payload_bstr, raw_sig]\n"
               << "  The ctx envelope MUST embed an x5chain (key 5) from\n"
-              << "  'generate --cert-chain'. The signature is verified against\n"
+              << "  'generate --x5chain'. The signature is verified against\n"
               << "  the leaf cert (x5chain[0]) BEFORE the output is written;\n"
               << "  a verification failure aborts with exit " << ExitCode::Policy << ".\n"
               << "  Existing output files are overwritten silently.\n";
@@ -419,19 +429,23 @@ void show_extract_usage(const cxxopts::Options& options) {
                 }
 
                 opts.fileName = genResult["input_file"].as<std::string>();
-                if (genResult.count("out"))             opts.outFile          = genResult["out"].as<std::string>();
-                if (genResult.count("config"))          opts.generate.configFile      = genResult["config"].as<std::string>();
-                if (genResult.count("signer-name"))     opts.generate.signerName      = genResult["signer-name"].as<std::string>();
-                if (genResult.count("owner"))           opts.generate.owner           = genResult["owner"].as<std::string>();
-                if (genResult.count("kid"))             opts.generate.kid             = genResult["kid"].as<std::string>();
-                if (genResult.count("pubkey"))          opts.generate.pubkeyFile      = genResult["pubkey"].as<std::string>();
-                if (genResult.count("cert"))            opts.generate.certFile        = genResult["cert"].as<std::string>();
-                if (genResult.count("cert-chain"))      opts.generate.certChainFile   = genResult["cert-chain"].as<std::string>();
-                if (genResult.count("issue-date"))      opts.generate.issueDate       = genResult["issue-date"].as<std::string>();
-                if (genResult.count("expiration-date")) opts.generate.expirationDate  = genResult["expiration-date"].as<std::string>();
-                if (genResult.count("url"))             opts.generate.distributionUrl = genResult["url"].as<std::string>();
-                // Boolean flag with a default; cxxopts' count() is always true
-                opts.generate.stripSelfSignedRoot = genResult["strip-root"].as<bool>();
+                if (genResult.count("out"))           opts.outFile                       = genResult["out"].as<std::string>();
+                if (genResult.count("config"))        opts.generate.configFile           = genResult["config"].as<std::string>();
+                if (genResult.count("signer-name"))   opts.generate.signerName           = genResult["signer-name"].as<std::string>();
+                if (genResult.count("owner-name"))    opts.generate.ownerName            = genResult["owner-name"].as<std::string>();
+                if (genResult.count("kid"))           opts.generate.kid                  = genResult["kid"].as<std::string>();
+                if (genResult.count("pubkey"))        opts.generate.pubkeyFile           = genResult["pubkey"].as<std::string>();
+                if (genResult.count("x5chain"))       opts.generate.x5chainFile          = genResult["x5chain"].as<std::string>();
+                if (genResult.count("not-before"))    opts.generate.notBefore            = genResult["not-before"].as<std::string>();
+                if (genResult.count("not-after"))     opts.generate.notAfter             = genResult["not-after"].as<std::string>();
+                if (genResult.count("lifetime-days")) {
+                    opts.generate.lifetimeDays    = genResult["lifetime-days"].as<int>();
+                    opts.generate.lifetimeDaysSet = true;
+                }
+                if (genResult.count("refresh-uri"))   opts.generate.refreshUri           = genResult["refresh-uri"].as<std::string>();
+                // Bool options with defaults; cxxopts' count() is always true.
+                opts.generate.stripSelfSignedRoot       = genResult["strip-root"].as<bool>();
+                opts.generate.allowValidityExceedsChain = genResult["allow-validity-exceeds-chain"].as<bool>();
 
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
@@ -667,20 +681,22 @@ int main(int argc, const char* argv[]) {
                 std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
             }
             GenerateParams gp;
-            gp.inputFile            = opts.fileName;
-            gp.outFile              = opts.outFile;
-            gp.configFile           = opts.generate.configFile;
-            gp.signerName           = opts.generate.signerName;
-            gp.owner                = opts.generate.owner;
-            gp.kid                  = opts.generate.kid;
-            gp.issueDate            = opts.generate.issueDate;
-            gp.expirationDate       = opts.generate.expirationDate;
-            gp.distributionUrl      = opts.generate.distributionUrl;
-            gp.pubkeyFile           = opts.generate.pubkeyFile;
-            gp.certFile             = opts.generate.certFile;
-            gp.certChainFile        = opts.generate.certChainFile;
-            gp.stripSelfSignedRoot  = opts.generate.stripSelfSignedRoot;
-            gp.verbose              = opts.verbFlag;
+            gp.inputFile                  = opts.fileName;
+            gp.outFile                    = opts.outFile;
+            gp.configFile                 = opts.generate.configFile;
+            gp.signerName                 = opts.generate.signerName;
+            gp.ownerName                  = opts.generate.ownerName;
+            gp.kid                        = opts.generate.kid;
+            gp.notBefore                  = opts.generate.notBefore;
+            gp.notAfter                   = opts.generate.notAfter;
+            gp.lifetimeDays               = opts.generate.lifetimeDays;
+            gp.lifetimeDaysSet            = opts.generate.lifetimeDaysSet;
+            gp.refreshUri                 = opts.generate.refreshUri;
+            gp.x5chainFile                = opts.generate.x5chainFile;
+            gp.pubkeyFile                 = opts.generate.pubkeyFile;
+            gp.stripSelfSignedRoot        = opts.generate.stripSelfSignedRoot;
+            gp.allowValidityExceedsChain  = opts.generate.allowValidityExceedsChain;
+            gp.verbose                    = opts.verbFlag;
             return static_cast<int>(run_generate(gp));
         }
 

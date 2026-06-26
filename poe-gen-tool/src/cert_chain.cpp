@@ -6,7 +6,9 @@
 #include "cert_chain.h"
 
 #include "inc/constants.h"
+#include "inc/x509_utils.h"
 
+#include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/ec.h>
 #include <openssl/err.h>
@@ -16,6 +18,9 @@
 #include <openssl/x509.h>
 
 #include <algorithm>
+#include <ctime>
+#include <time.h>     // timegm (POSIX, not in <ctime>)
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -193,6 +198,78 @@ void strip_self_signed_root(CertChain& chain, const std::string& source_path) {
     if (tail_is_self_signed) {
         chain.der.pop_back();
     }
+}
+
+namespace {
+
+bool asn1_time_to_time_t(const ASN1_TIME* t, std::time_t& out) {
+    if (t == nullptr) return false;
+    struct tm tm_utc{};
+    if (ASN1_TIME_to_tm(t, &tm_utc) != 1) return false;
+    out = timegm(&tm_utc);
+    return out != static_cast<std::time_t>(-1);
+}
+
+X509Ptr parse_der(const std::vector<uint8_t>& der, const std::string& source_path) {
+    const uint8_t* p = der.data();
+    X509Ptr cert{d2i_X509(nullptr, &p, static_cast<long>(der.size()))};
+    if (!cert) {
+        throw_with_path("failed to re-parse certificate from", source_path);
+    }
+    return cert;
+}
+
+std::string subject_cn_or_unknown(X509* cert) {
+    auto cn = extract_x509_name_field(X509_get_subject_name(cert),
+                                      NID_commonName);
+    return cn.value_or("<no CN>");
+}
+
+}  // namespace
+
+ChainValidityWindow compute_chain_validity_window(
+    const CertChain& chain, const std::string& source_path) {
+
+    if (chain.der.empty()) {
+        throw_with_path("cannot compute chain validity: empty chain from",
+                        source_path);
+    }
+
+    ChainValidityWindow win;
+    win.notBefore = std::numeric_limits<std::time_t>::min();
+    win.notAfter  = std::numeric_limits<std::time_t>::max();
+
+    for (const auto& der : chain.der) {
+        X509Ptr cert = parse_der(der, source_path);
+        std::time_t nb = 0;
+        std::time_t na = 0;
+        if (!asn1_time_to_time_t(X509_get0_notBefore(cert.get()), nb)) {
+            throw_with_path("failed to parse notBefore of cert in", source_path);
+        }
+        if (!asn1_time_to_time_t(X509_get0_notAfter(cert.get()), na)) {
+            throw_with_path("failed to parse notAfter of cert in", source_path);
+        }
+        if (nb > win.notBefore) {
+            win.notBefore = nb;
+            win.limitingNotBeforeSubject = subject_cn_or_unknown(cert.get());
+        }
+        if (na < win.notAfter) {
+            win.notAfter = na;
+            win.limitingNotAfterSubject = subject_cn_or_unknown(cert.get());
+        }
+    }
+    return win;
+}
+
+std::optional<std::string> extract_leaf_common_name(
+    const CertChain& chain, const std::string& source_path) {
+
+    if (chain.der.empty()) {
+        return std::nullopt;
+    }
+    X509Ptr leaf = parse_der(chain.der.front(), source_path);
+    return extract_x509_name_field(X509_get_subject_name(leaf.get()),
+                                   NID_commonName);
 }
 
 }  // namespace intel::tools::poe

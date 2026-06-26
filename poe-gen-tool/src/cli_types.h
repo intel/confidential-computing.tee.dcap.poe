@@ -67,22 +67,17 @@ struct ParsedOptions {
     struct GenerateOptions {
         std::string configFile;
         std::string signerName;
-        std::string owner;
+        std::string ownerName;
         std::string kid;
-        std::string issueDate;
-        std::string expirationDate;
-        std::string distributionUrl;
-        // Signer identity sources (mutually exclusive at validation time):
-        //   pubkeyFile     -- PEM SubjectPublicKeyInfo; auto-derives kid
-        //   certFile       -- PEM X.509 cert; auto-derives kid, CN -> signerName fallback
-        // x5chain bundle to embed in the COSE unprotected header (RFC 9360):
-        //   certChainFile        -- PEM bundle, leaf first, root last
-        //   stripSelfSignedRoot  -- when true, drop the trailing self-signed
-        //                           root cert before embedding (--strip-root)
+        std::string notBefore;
+        std::string notAfter;
+        int         lifetimeDays = 0;
+        bool        lifetimeDaysSet = false;
+        std::string refreshUri;
+        std::string x5chainFile;
         std::string pubkeyFile;
-        std::string certFile;
-        std::string certChainFile;
-        bool        stripSelfSignedRoot = false;
+        bool        stripSelfSignedRoot       = false;
+        bool        allowValidityExceedsChain = true;
     } generate;
 
     struct GenkeyOptions {

@@ -11,6 +11,7 @@
 
 #pragma once
 #include <cstdint>
+#include <ctime>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,5 +30,9 @@ namespace intel::tools::poe {
 // project-wide 20 MB size cap. Throws std::runtime_error on any failure
 // (missing file, wrong type, empty, too large, I/O error).
 [[nodiscard]] std::vector<uint8_t> read_file_bytes(const std::string& path);
+
+[[nodiscard]] std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper);
+
+[[nodiscard]] std::string iso_utc(std::time_t t);
 
 }  // namespace intel::tools::poe

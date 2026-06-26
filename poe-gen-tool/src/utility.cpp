@@ -22,6 +22,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <time.h>     // gmtime_r (POSIX, not in <ctime>)
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -612,6 +615,29 @@ std::vector<uint8_t> read_file_bytes(const std::string& path) {
                   static_cast<std::streamsize>(buf.size()))) {
         throw std::runtime_error("failed to read file: " + path);
     }
+    return buf;
+}
+
+std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper) {
+    static constexpr char hex_upper[] = "0123456789ABCDEF";
+    static constexpr char hex_lower[] = "0123456789abcdef";
+    const char* hex = upper ? hex_upper : hex_lower;
+    std::string out;
+    out.reserve(bytes.size() * 2);
+    for (uint8_t b : bytes) {
+        out.push_back(hex[(b >> 4) & 0xF]);
+        out.push_back(hex[b & 0xF]);
+    }
+    return out;
+}
+
+std::string iso_utc(std::time_t t) {
+    struct tm tm_utc{};
+    if (gmtime_r(&t, &tm_utc) == nullptr) return std::to_string(t);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ",
+                  tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
+                  tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);
     return buf;
 }
 

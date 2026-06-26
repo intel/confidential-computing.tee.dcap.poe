@@ -1,18 +1,19 @@
 ; CDDL schema for `poe.ctx.cbor` — the unsigned PoE context envelope
-; produced by `poe-gen-tool generate` and consumed by the future
-; `derive-tbs` / `cat-sig` sub-commands (or, during development, by
+; produced by `poe-gen-tool generate` and consumed by the `derive-tbs`,
+; `cat-sig`, and `sign` sub-commands (or, during development, by
 ; `scripts/assemble_corim.py`).
 ;
 ; The envelope carries the pieces a downstream signer needs in order
 ; to construct the COSE `Sig_structure` and assemble the final
 ; `COSE_Sign1` CoRIM:
 ;
-;   * the CBOR-encoded COSE protected header map (key 0)
-;   * the CBOR-encoded #6.501-tagged CoRIM payload   (key 1)
-;   * an optional ordered x5chain (key 2), embedded only when the
-;     generator was invoked with `--cert-chain <bundle.pem>`. The
-;     downstream assembler maps this to COSE unprotected header label
-;     33 (RFC 9360 x5chain).
+;   * the CBOR-encoded #6.501-tagged CoRIM payload    (key 3)
+;   * the CBOR-encoded COSE protected header map      (key 4)
+;   * an ordered x5chain or a deferred-chain marker   (key 5)
+;
+; The whole map is wrapped in CBOR tag `kPoeCtxTag` (1347372387,
+; ASCII "POEc") so a recipient can sniff the envelope without
+; first decoding the inner map.
 ;
 ; Note: this is NOT a COSE `Sig_structure` itself. The header and
 ; payload fields are stored as opaque byte strings so that the signer
@@ -23,8 +24,20 @@
 ; have no relation to the COSE header label registry. New labels MUST
 ; be added to this schema before being emitted by the generator.
 
+poe-ctx-envelope = #6.1347372387(poe-ctx)
+
 poe-ctx = {
-  0   : bstr,        ; protected-bstr — CBOR-encoded COSE protected header map
-  1   : bstr,        ; payload-bstr   — CBOR-encoded #6.501-tagged CoRIM
-  ? 2 : [+ bstr],    ; optional x5chain — DER X.509 certs, leaf first, root last
+    1 => uint,             ; ctx-syntax-version (currently 1)
+    2 => tstr,              ; tool-version
+    3 => bstr,              ; payload-bstr — CBOR-encoded #6.501-tagged CoRIM
+    4 => bstr,              ; protected-bstr — CBOR-encoded COSE protected header map
+    5 => x5chain-slot,      ; x5chain (always present, see below)
+  ? 6 => tstr,              ; notes (optional, human-readable diagnostics)
 }
+
+; Slot 5 is ALWAYS present, carrying either the DER chain itself or a
+; sentinel `tstr` indicating the chain will be supplied later (e.g. by
+; `cat-sig --x5chain` or a downstream signer). The downstream
+; assembler maps the DER form to COSE unprotected header label 33
+; (RFC 9360 x5chain).
+x5chain-slot = [+ bstr] / "x5chain-deferred"
