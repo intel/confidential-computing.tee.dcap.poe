@@ -134,14 +134,39 @@ TEST(ExtractParseTest, ExtractShortDeviceIds_SetsFlag)
     EXPECT_TRUE(std::get<ParsedOptions>(r).includeDeviceIds);
 }
 
-TEST(ExtractParseTest, ExtractDeviceIds_NonPmType_FlagStillParsed)
+TEST(ExtractParseTest, ExtractDeviceIds_PckCertType_Rejected)
 {
-    // --deviceids is accepted by the parser for any type; it is silently
-    // a no-op for pck_cert/quote at runtime in run_extract().
     auto r = runParse({"poe-gen-tool", "extract", "--type", "pck_cert",
                        "--deviceids", "cert.pem"});
-    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
-    EXPECT_TRUE(std::get<ParsedOptions>(r).includeDeviceIds);
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(ExtractParseTest, ExtractDeviceIds_QuoteType_Rejected)
+{
+    auto r = runParse({"poe-gen-tool", "extract", "--type", "quote",
+                       "--deviceids", "quote.dat"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(ExtractParseTest, ExtractDeviceIds_AutodetectedPckCert_Rejected)
+{
+    std::random_device rd;
+    const auto file = std::filesystem::temp_directory_path() /
+                      ("poe_autodetect_deviceids_" + std::to_string(rd()) + ".pem");
+    {
+        std::ofstream f(file, std::ios::binary);
+        ASSERT_TRUE(f.is_open());
+        f << "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+    }
+
+    const std::string file_arg = file.string();
+    auto r = runParse({"poe-gen-tool", "extract", "--deviceids", file_arg.c_str()});
+    std::filesystem::remove(file);
+
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 // ── run_extract integration tests ─────────────────────────────────────────────

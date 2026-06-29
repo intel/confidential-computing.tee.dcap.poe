@@ -341,7 +341,8 @@ void show_extract_usage(const cxxopts::Options& options) {
                  "three types: pm, pck_cert, quote.\n"
               << "  --type is optional; when omitted, the source kind is autodetected from "
                  "the input file's leading bytes.\n"
-              << "  --deviceids applies to pm type only; on other types it is silently ignored.\n";
+              << "  --deviceids applies to pm type only; combining it with pck_cert or quote "
+                 "is rejected.\n";
 }
 
 }  // namespace
@@ -668,6 +669,12 @@ void show_extract_usage(const cxxopts::Options& options) {
                     opts.outFile = extractResult["out"].as<std::string>();
                 }
                 opts.includeDeviceIds = extractResult.count("deviceids") > 0;
+
+                if (opts.includeDeviceIds && opts.inputType != InputType::kPM) {
+                    std::cerr << "Error: --deviceids is only valid for pm inputs; "
+                                 "PRIDs are not available from pck_cert or quote sources.\n";
+                    return ExitCode::Input;
+                }
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
                 show_extract_usage(extractOptions);

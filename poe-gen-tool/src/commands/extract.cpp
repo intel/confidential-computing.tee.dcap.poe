@@ -146,17 +146,17 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
 
     switch (type) {
         case InputType::kPM: {
-            if (!includeDeviceIds && !warnings_suppressed()) {
-                std::cerr
-                    << "[WARN] PRIDs omitted; pass --deviceids to include them. "
-                       "See SECURITY.md. Set "
-                    << kSuppressWarningsEnv
-                    << "=1 env variable to suppress this warning (will be "
-                       "removed in future versions)\n";
-            }
             std::optional<std::string> result =
                 retrievePIIDAndPRIDsFromPM(fileName, includeDeviceIds);
             if (result) {
+                if (!includeDeviceIds && !warnings_suppressed()) {
+                    std::cerr
+                        << "[WARN] PRIDs omitted; pass --deviceids to include them. "
+                           "See SECURITY.md. Set "
+                        << kSuppressWarningsEnv
+                        << "=1 env variable to suppress this warning (will be "
+                           "removed in future versions)\n";
+                }
                 if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
                     std::cout << "[OK] Retrieved PIID and PRIDs from platform manifest successfully.\n";
