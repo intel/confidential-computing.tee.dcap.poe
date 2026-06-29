@@ -12,10 +12,37 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace intel::tools::poe {
+
+namespace {
+
+constexpr const char* kDebugCnPrefix = "[DEBUG] ";
+
+// Replace control characters (newlines, tabs, etc.) so an attacker-influenced
+// leaf CN cannot inject extra log lines or corrupt the diagnostic output.
+std::string sanitize_for_log(const std::string& s) {
+    std::string out = s;
+    for (char& ch : out) {
+        if (static_cast<unsigned char>(ch) < 0x20 || ch == 0x7f) ch = '?';
+    }
+    return out;
+}
+
+void warn_if_debug_certificate(const std::vector<uint8_t>& leaf_der) {
+    const std::optional<std::string> cn = subject_common_name(leaf_der);
+    if (cn && cn->rfind(kDebugCnPrefix, 0) == 0) {
+        std::cerr << "[WARN] Signing with a [DEBUG] identity (leaf CN: "
+                  << sanitize_for_log(*cn)
+                  << "); the resulting POE is not suitable for production "
+                     "use.\n";
+    }
+}
+
+}  // namespace
 
 ExitCode run_sign(const SignParams& params) {
     // load + validate inputs
@@ -30,6 +57,7 @@ ExitCode run_sign(const SignParams& params) {
                                 "rebuild with 'generate --cert-chain'",
                                 ExitCode::Input);
         }
+        warn_if_debug_certificate(x5.chain.front());
         pkey = load_ec_p384_private_key(params.keyFile);
         assert_key_matches_cert(pkey.get(), x5.chain.front());
     } catch (const std::exception& e) {

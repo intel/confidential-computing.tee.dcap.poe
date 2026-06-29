@@ -8,21 +8,29 @@
 #include "cbor_helpers.h"
 #include "constants.h"
 #include "utility.h"
+#include "x509_utils.h"
 
 #include <cbor.h>
 #include <openssl/bio.h>
 #include <openssl/bn.h>
+#include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -327,22 +335,106 @@ namespace {
 struct BioDeleter { void operator()(BIO* b) const noexcept { if (b) BIO_free_all(b); } };
 using BioPtr = std::unique_ptr<BIO, BioDeleter>;
 
+// Heap buffer pinned with mlock so private-key bytes are kept out of swap, and
+// cleansed on release so they do not linger in freed memory. mlock is
+// best-effort: a failure (e.g. RLIMIT_MEMLOCK) does not abort the load.
+class LockedBuffer {
+public:
+    explicit LockedBuffer(std::size_t size) : bytes_(size) {
+        if (!bytes_.empty()) ::mlock(bytes_.data(), bytes_.size());
+    }
+    ~LockedBuffer() {
+        if (!bytes_.empty()) {
+            OPENSSL_cleanse(bytes_.data(), bytes_.size());
+            ::munlock(bytes_.data(), bytes_.size());
+        }
+    }
+    LockedBuffer(const LockedBuffer&) = delete;
+    LockedBuffer& operator=(const LockedBuffer&) = delete;
+    LockedBuffer(LockedBuffer&&) noexcept = default;
+    LockedBuffer& operator=(LockedBuffer&&) noexcept = default;
+
+    std::uint8_t* data() noexcept { return bytes_.data(); }
+    std::size_t size() const noexcept { return bytes_.size(); }
+
+private:
+    std::vector<std::uint8_t> bytes_;
+};
+
+struct FdGuard {
+    int fd;
+    ~FdGuard() { if (fd >= 0) ::close(fd); }
+};
+
+LockedBuffer read_file_into_locked_buffer(const std::string& path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        throw std::runtime_error("cannot open private key file '" + path + "'");
+    }
+    const FdGuard fd_guard{fd};
+
+    struct stat key_stat{};
+    if (::fstat(fd, &key_stat) != 0) {
+        throw std::runtime_error("cannot size private key file '" + path + "'");
+    }
+    if (!S_ISREG(key_stat.st_mode)) {
+        throw std::runtime_error(
+            "private key '" + path + "' is not a regular file");
+    }
+    if (key_stat.st_mode & (S_IRGRP | S_IROTH)) {
+        throw std::runtime_error(
+            "private key '" + path + "' is readable by group or other; restrict it "
+            "with 'chmod 600' before signing");
+    }
+    constexpr off_t kMaxPrivateKeyBytes = 1024 * 1024;
+    if (key_stat.st_size < 0 || key_stat.st_size > kMaxPrivateKeyBytes) {
+        throw std::runtime_error(
+            "private key '" + path + "' is unexpectedly large; refusing to read "
+            "more than 1 MiB");
+    }
+
+    LockedBuffer buffer(static_cast<std::size_t>(key_stat.st_size));
+    std::size_t filled = 0;
+    while (filled < buffer.size()) {
+        const ssize_t n =
+            ::read(fd, buffer.data() + filled, buffer.size() - filled);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            throw std::runtime_error("failed to read private key file '" + path + "'");
+        }
+        if (n == 0) break;
+        filled += static_cast<std::size_t>(n);
+    }
+    if (filled != buffer.size()) {
+        throw std::runtime_error("failed to read private key file '" + path + "'");
+    }
+    return buffer;
+}
+
 // Refuse any prompt for a passphrase — we want a hard, deterministic error on
 // encrypted keys so the user takes the explicit decrypt step instead of being
 // surprised by an interactive prompt mid-pipeline.
 int refuse_pem_password(char*, int, int, void*) { return 0; }
 
-// Peek the first line of `path` and return true if it looks like an OpenSSL
-// encrypted PEM. Used only to upgrade the error message after a load failure.
-bool looks_like_encrypted_pem(const std::string& path) {
-    std::ifstream f(path);
-    if (!f) return false;
-    std::string line;
-    std::getline(f, line);
-    if (line.find("BEGIN ENCRYPTED PRIVATE KEY") != std::string::npos) return true;
-    // Legacy PKCS#1 / SEC1 form: header + "Proc-Type: 4,ENCRYPTED" below.
-    for (int i = 0; i < 6 && std::getline(f, line); ++i) {
-        if (line.find("ENCRYPTED") != std::string::npos) return true;
+// Peek the header region of the already-buffered PEM bytes and return true if
+// it looks like an OpenSSL encrypted PEM. Used only to upgrade the error
+// message after a load failure. Inspecting the locked buffer (rather than
+// re-opening the file) avoids a second, unhardened read of the key material.
+bool looks_like_encrypted_pem(const std::uint8_t* data, std::size_t size) {
+    const std::string_view text(reinterpret_cast<const char*>(data), size);
+    // Both the PKCS#8 marker ("BEGIN ENCRYPTED PRIVATE KEY") and the legacy
+    // PKCS#1/SEC1 form ("Proc-Type: 4,ENCRYPTED") carry the "ENCRYPTED" token
+    // in the first few header lines.
+    constexpr int kMaxPemHeaderLinesToScan = 7;
+    std::size_t line_start = 0;
+    for (int i = 0; i < kMaxPemHeaderLinesToScan && line_start < text.size(); ++i) {
+        const std::size_t nl = text.find('\n', line_start);
+        const std::string_view line = (nl == std::string_view::npos)
+            ? text.substr(line_start)
+            : text.substr(line_start, nl - line_start);
+        if (line.find("ENCRYPTED") != std::string_view::npos) return true;
+        if (nl == std::string_view::npos) break;
+        line_start = nl + 1;
     }
     return false;
 }
@@ -350,14 +442,15 @@ bool looks_like_encrypted_pem(const std::string& path) {
 }  // namespace
 
 EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
-    BioPtr bio{BIO_new_file(path.c_str(), "r")};
+    LockedBuffer pem = read_file_into_locked_buffer(path);
+    BioPtr bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()))};
     if (!bio) {
-        throw std::runtime_error("cannot open private key file '" + path + "'");
+        throw std::runtime_error("cannot buffer private key file '" + path + "'");
     }
     EvpPkeyPtr pkey{PEM_read_bio_PrivateKey(bio.get(), nullptr,
                                             &refuse_pem_password, nullptr)};
     if (!pkey) {
-        if (looks_like_encrypted_pem(path)) {
+        if (looks_like_encrypted_pem(pem.data(), pem.size())) {
             throw std::runtime_error(
                 "private key '" + path + "' is encrypted; decrypt it first (e.g. "
                 "`openssl pkey -in " + path + " -out " + path + ".dec`) or use the "
@@ -383,6 +476,13 @@ EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
             std::string(name) + "'); ES384 requires P-384");
     }
     return pkey;
+}
+
+std::optional<std::string> subject_common_name(const std::vector<uint8_t>& cert_der) {
+    const uint8_t* p = cert_der.data();
+    X509Ptr cert{d2i_X509(nullptr, &p, static_cast<long>(cert_der.size()))};
+    if (!cert) return std::nullopt;
+    return extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
 }
 
 void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der) {

@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -102,8 +103,14 @@ struct CtxX5Chain {
 // ---- ES384 in-process signing helpers (used by `sign` command) ------------
 
 // Load an unencrypted PEM EC P-384 private key. Throws with a clear message if
-// the key is encrypted, wrong curve, or not an EC key.
+// the key is encrypted, wrong curve, not an EC key, or readable by group or
+// other (which is refused; restrict it with chmod 600). The PEM bytes are read
+// into a locked buffer that is cleansed before release.
 [[nodiscard]] EvpPkeyPtr load_ec_p384_private_key(const std::string& path);
+
+// Subject common name of a DER X.509 certificate, or nullopt if absent or malformed.
+[[nodiscard]] std::optional<std::string> subject_common_name(
+    const std::vector<uint8_t>& cert_der);
 
 // Verify that `pkey` is the private counterpart of the public key in `cert_der`.
 // Throws on mismatch or malformed certificate.

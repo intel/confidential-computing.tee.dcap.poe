@@ -111,6 +111,9 @@ inline void write_privkey_pem(EVP_PKEY* pkey, const fs::path& path) {
     if (PEM_write_bio_PrivateKey(bio.get(), pkey, nullptr, nullptr, 0, nullptr, nullptr) != 1) {
         throw std::runtime_error("PEM_write_bio_PrivateKey failed: " + path.string());
     }
+    bio.reset();
+    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write,
+                    fs::perm_options::replace);
 }
 
 // Truncating write — single cert PEM file.

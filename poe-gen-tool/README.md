@@ -49,7 +49,7 @@ Examples:
                           --kid 000102...2e2f --out poe.ctx.cbor platform_identifiers.json
   poe-gen-tool derive-tbs --out poe.tbs.bin poe.ctx.cbor
   poe-gen-tool cat-sig    --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
-  poe-gen-tool sign       --key signer.key --out poe.signed.corim poe.ctx.cbor
+  poe-gen-tool sign       --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor
   poe-gen-tool version
 ```
 
@@ -326,13 +326,15 @@ Existing destination files are overwritten silently.
 
 ```
 Usage:
-  poe-gen-tool sign --key <pem> [--out <file>] <poe.ctx.cbor>
+  poe-gen-tool sign --signature-provider key:<pem> [--out <file>] <poe.ctx.cbor>
 
 Options:
-  -h, --help        Show this help message
-  -k, --key FILE    PEM-encoded EC P-384 private key (unencrypted)
-  -o, --out FILE    Output path for the signed CoRIM
-                    (default: <input_file>.signed.corim)
+  -h, --help                     Show this help message
+  -s, --signature-provider SPEC  Signing key as 'key:<pem>' (unencrypted EC
+                                 P-384). The key file MUST NOT be readable by
+                                 group or other (chmod 600).
+  -o, --out FILE                 Output path for the signed CoRIM
+                                 (default: <input_file>.signed.corim)
 
 Input:
   <poe.ctx.cbor>    Context envelope produced by `generate`. MUST embed an
@@ -340,8 +342,8 @@ Input:
                     refuse to run on a chain-less envelope.
 
 Examples:
-  poe-gen-tool sign --key signer.key poe.ctx.cbor
-  poe-gen-tool sign --key signer.key --out poe.signed.corim poe.ctx.cbor
+  poe-gen-tool sign --signature-provider key:signer.key poe.ctx.cbor
+  poe-gen-tool sign --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor
 ```
 
 `sign` is the in-process counterpart of the `derive-tbs` + `cat-sig` pair:

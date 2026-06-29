@@ -263,6 +263,24 @@ TEST_F(SignTest, KeyFileMalformed_Rejected) {
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
+TEST_F(SignTest, KeyFileGroupOrWorldReadable_Rejected) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+    std::filesystem::permissions(key_path,
+                                 std::filesystem::perms::group_read,
+                                 std::filesystem::perm_options::add);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "x.corim").string();
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(p.outFile));
+}
+
 // NOTE: ctx envelope / x5chain validation negatives (NotCbor, FileMissing,
 // MissingX5chain, X5chainEmpty, X5chainLeafNotValidDer) are covered by the
 // shared helpers' contract in CatSigUT. Sign command shares the same
@@ -294,20 +312,20 @@ TEST(SignParseTest, Help_ReturnsZero) {
 }
 
 TEST(SignParseTest, NoInputFile_ReturnsError) {
-    auto r = runParse({"poe-gen-tool", "sign", "--key", "x.pem"});
+    auto r = runParse({"poe-gen-tool", "sign", "--signature-provider", "key:x.pem"});
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
-TEST(SignParseTest, NoKey_ReturnsError) {
+TEST(SignParseTest, NoSignatureProvider_ReturnsError) {
     auto r = runParse({"poe-gen-tool", "sign", "poe.ctx.cbor"});
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 TEST(SignParseTest, AllArgs_Parsed) {
-    auto r = runParse({"poe-gen-tool", "sign",
-                       "--key", "signer.key", "--out", "out.corim", "poe.ctx.cbor"});
+    auto r = runParse({"poe-gen-tool", "sign", "--signature-provider", "key:signer.key",
+                       "--out", "out.corim", "poe.ctx.cbor"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.command,  Command::kSign);
@@ -316,12 +334,63 @@ TEST(SignParseTest, AllArgs_Parsed) {
     EXPECT_EQ(opts.outFile,  "out.corim");
 }
 
-TEST(SignParseTest, ShortFlags_Parsed) {
-    auto r = runParse({"poe-gen-tool", "sign",
-                       "-k", "signer.key", "-o", "out.corim", "poe.ctx.cbor"});
+TEST(SignParseTest, OutShortFlag_Parsed) {
+    auto r = runParse({"poe-gen-tool", "sign", "--signature-provider", "key:signer.key",
+                       "-o", "out.corim", "poe.ctx.cbor"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.command, Command::kSign);
     EXPECT_EQ(opts.keyFile, "signer.key");
     EXPECT_EQ(opts.outFile, "out.corim");
+}
+
+TEST(SignParseTest, ProviderShortFlag_Parsed) {
+    auto r = runParse({"poe-gen-tool", "sign", "-s", "key:signer.key", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    EXPECT_EQ(opts.command, Command::kSign);
+    EXPECT_EQ(opts.keyFile, "signer.key");
+}
+
+TEST(SignParseTest, ScriptProvider_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--signature-provider", "script:sign.sh", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(SignParseTest, UnknownProvider_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--signature-provider", "hsm:slot0", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(SignParseTest, EmptyKeyPath_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--signature-provider", "key:", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+// ─── subject_common_name ─────────────────────────────────────────────────────
+
+TEST(SubjectCommonNameTest, DebugPrefix_Detected) {
+    auto cert = make_ephemeral_cert("[DEBUG] PoE-Test-Cert");
+    const auto cn = subject_common_name(cert.der);
+    ASSERT_TRUE(cn.has_value());
+    EXPECT_EQ(*cn, "[DEBUG] PoE-Test-Cert");
+    EXPECT_EQ(cn->rfind("[DEBUG] ", 0), 0u);
+}
+
+TEST(SubjectCommonNameTest, ProductionName_NoDebugPrefix) {
+    auto cert = make_ephemeral_cert("PoE-Prod-Cert");
+    const auto cn = subject_common_name(cert.der);
+    ASSERT_TRUE(cn.has_value());
+    EXPECT_NE(cn->rfind("[DEBUG] ", 0), 0u);
+}
+
+TEST(SubjectCommonNameTest, NotACertificate_ReturnsNullopt) {
+    const std::vector<uint8_t> garbage{0x00, 0x01, 0x02, 0x03};
+    EXPECT_FALSE(subject_common_name(garbage).has_value());
 }

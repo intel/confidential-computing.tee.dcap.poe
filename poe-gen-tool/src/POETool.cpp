@@ -229,10 +229,10 @@ cxxopts::Options create_sign_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
 
-    options.custom_help("sign --key <pem> [--out <file>] <poe.ctx.cbor>");
+    options.custom_help("sign --signature-provider key:<pem> [--out <file>] <poe.ctx.cbor>");
     options.add_options()
         ("h,help",     "Show this help message")
-        ("k,key",      "PEM EC P-384 private key (unencrypted)",
+        ("s,signature-provider", "Signing key, given as 'key:<pem>' (unencrypted EC P-384)",
          cxxopts::value<std::string>())
         ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim)",
          cxxopts::value<std::string>())
@@ -248,15 +248,17 @@ void show_sign_usage(const cxxopts::Options& options) {
     std::cout << options.help() << "\n";
     std::cout << "Examples:\n";
     std::cout << "  " << VER_PRODUCTNAME_STR
-              << " sign --key signer.key poe.ctx.cbor\n";
+              << " sign --signature-provider key:signer.key poe.ctx.cbor\n";
     std::cout << "  " << VER_PRODUCTNAME_STR
-              << " sign --key signer.key --out poe.signed.corim poe.ctx.cbor\n\n";
+              << " sign --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor\n\n";
     std::cout << "Notes:\n"
               << "  Signs the ctx envelope in-process with ES384 and writes the\n"
-              << "  final untagged COSE_Sign1 CoRIM. The key MUST match the public\n"
-              << "  key in x5chain[0]; a mismatch aborts before any output is\n"
-              << "  written. Encrypted PEM keys are refused; decrypt first or use\n"
-              << "  the external-signer flow (derive-tbs + cat-sig).\n"
+              << "  final untagged COSE_Sign1 CoRIM. The 'key:' provider takes a\n"
+              << "  PEM EC P-384 private key; the 'script:' provider is not yet\n"
+              << "  supported. The key MUST match the public key in x5chain[0]; a\n"
+              << "  mismatch aborts before any output is written. Encrypted PEM\n"
+              << "  keys are refused; decrypt first or use the external-signer\n"
+              << "  flow (derive-tbs + cat-sig).\n"
               << "  Existing output files are overwritten silently.\n";
 }
 
@@ -553,14 +555,33 @@ void show_extract_usage(const cxxopts::Options& options) {
                     show_sign_usage(signOptions);
                     return ExitCode::Input;
                 }
-                if (!snResult.count("key")) {
-                    std::cerr << "Error: Missing --key <pem> (EC P-384 private key)\n";
+                if (!snResult.count("signature-provider")) {
+                    std::cerr << "Error: Missing --signature-provider key:<pem>\n";
+                    show_sign_usage(signOptions);
+                    return ExitCode::Input;
+                }
+
+                const std::string provider =
+                    snResult["signature-provider"].as<std::string>();
+                if (provider.rfind("key:", 0) == 0) {
+                    opts.keyFile = provider.substr(4);
+                    if (opts.keyFile.empty()) {
+                        std::cerr << "Error: --signature-provider 'key:' requires a PEM path\n";
+                        show_sign_usage(signOptions);
+                        return ExitCode::Input;
+                    }
+                } else if (provider.rfind("script:", 0) == 0) {
+                    std::cerr << "Error: 'script:' signature provider is not yet supported\n";
+                    show_sign_usage(signOptions);
+                    return ExitCode::Input;
+                } else {
+                    std::cerr << "Error: unrecognized --signature-provider '" << provider
+                              << "'; supported schemes: key:<pem>\n";
                     show_sign_usage(signOptions);
                     return ExitCode::Input;
                 }
 
                 opts.fileName = snResult["input_file"].as<std::string>();
-                opts.keyFile  = snResult["key"].as<std::string>();
                 if (snResult.count("out")) {
                     opts.outFile = snResult["out"].as<std::string>();
                 }
