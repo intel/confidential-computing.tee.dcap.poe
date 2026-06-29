@@ -14,7 +14,7 @@ namespace intel::tools::poe {
 struct CatSigParams {
     std::string inputFile;       // poe.ctx.cbor from 'generate'
     std::string signatureFile;   // ECDSA P-384 signature: raw 96-byte r||s
-                                 // or ASN.1 DER `Ecdsa-Sig-Value` (auto-detected)
+                                 // (DER-encoded signatures are rejected)
     std::string outFile;         // empty => "<inputFile>.signed.corim"
     bool        verbose = false;
 };

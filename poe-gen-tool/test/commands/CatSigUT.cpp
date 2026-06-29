@@ -12,6 +12,7 @@
 #include "cli_types.h"
 #include "constants.h"
 #include "cose_utils.h"
+#include "key_loader.h"
 
 #include <cbor.h>
 #include <openssl/bn.h>
@@ -218,68 +219,142 @@ TEST_F(CatSigTest, SigWrongLength_Rejected) {
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
-TEST_F(CatSigTest, HappyPath_DerSignature_Accepted) {
+TEST_F(CatSigTest, DerSignature_Rejected_NoOutput) {
     auto leaf = make_ephemeral_cert();
     const auto ctx_path = tmpDir / "ctx.cbor";
     const auto sig_path = tmpDir / "sig.der";
     const auto out_path = tmpDir / "out.corim";
     write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
 
-    // Produce a DER signature directly via EVP_DigestSign (no raw conversion).
+    // A cryptographically valid DER ECDSA-Sig-Value, produced directly via
+    // EVP_DigestSign (no raw conversion). Phase 2 accepts raw r||s only, so
+    // cat-sig MUST reject this as an input error before any verification.
     const auto tbs = compute_tbs(kProt, kPay);
     std::unique_ptr<EVP_MD_CTX, OsslDel<EVP_MD_CTX, EVP_MD_CTX_free>> ctx{EVP_MD_CTX_new()};
-    EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha384(), nullptr, leaf.key.get());
-    EVP_DigestSignUpdate(ctx.get(), tbs.data(), tbs.size());
+    ASSERT_TRUE(ctx);
+    ASSERT_EQ(EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha384(), nullptr, leaf.key.get()), 1);
+    ASSERT_EQ(EVP_DigestSignUpdate(ctx.get(), tbs.data(), tbs.size()), 1);
     std::size_t der_len = 0;
-    EVP_DigestSignFinal(ctx.get(), nullptr, &der_len);
+    ASSERT_EQ(EVP_DigestSignFinal(ctx.get(), nullptr, &der_len), 1);
     std::vector<uint8_t> der_sig(der_len);
-    EVP_DigestSignFinal(ctx.get(), der_sig.data(), &der_len);
+    ASSERT_EQ(EVP_DigestSignFinal(ctx.get(), der_sig.data(), &der_len), 1);
     der_sig.resize(der_len);
-    ASSERT_NE(der_sig.size(), 96u) << "DER signature must differ in size from raw r||s";
+    // Confirm the fixture really is a DER ECDSA-Sig-Value by parsing it, rather
+    // than assuming a length that differs from raw r||s.
+    const uint8_t* dp = der_sig.data();
+    std::unique_ptr<ECDSA_SIG, OsslDel<ECDSA_SIG, ECDSA_SIG_free>> parsed{
+        d2i_ECDSA_SIG(nullptr, &dp, static_cast<long>(der_sig.size()))};
+    ASSERT_TRUE(parsed) << "test fixture must be a parseable DER ECDSA signature";
     write_all(sig_path, der_sig);
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = out_path.string();
-    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
-
-    // Final Sign1 must still embed the normalized 96-byte raw signature.
-    auto out_bytes = read_all(out_path);
-    cbor_load_result lr{};
-    CborLoaded loaded(cbor_load(out_bytes.data(), out_bytes.size(), &lr));
-    ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
-    ASSERT_TRUE(cbor_isa_array(loaded.get()));
-    auto* arr = cbor_array_handle(loaded.get());
-    ASSERT_TRUE(cbor_isa_bytestring(arr[3]));
-    EXPECT_EQ(cbor_bytestring_length(arr[3]), 96u);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
 }
 
-TEST_F(CatSigTest, DerSignature_Tampered_Rejected) {
+TEST_F(CatSigTest, DerSignatureExactly96Bytes_Rejected_NoOutput) {
     auto leaf = make_ephemeral_cert();
     const auto ctx_path = tmpDir / "ctx.cbor";
-    const auto sig_path = tmpDir / "sig.der";
+    const auto sig_path = tmpDir / "sig.der96";
     const auto out_path = tmpDir / "out.corim";
     write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
 
-    // Build a valid DER signature, then flip a byte in its integer payload.
-    const auto raw = sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay));
-    // Re-encode as DER via OpenSSL helpers used in production code.
-    std::unique_ptr<BIGNUM, OsslDel<BIGNUM, BN_free>> r{BN_bin2bn(raw.data(),      48, nullptr)};
-    std::unique_ptr<BIGNUM, OsslDel<BIGNUM, BN_free>> s{BN_bin2bn(raw.data() + 48, 48, nullptr)};
+    // Hand-build a valid DER ECDSA-Sig-Value that is exactly 96 bytes (the same
+    // size as raw r||s) to exercise the length-collision path: two 45-byte
+    // positive integers (top bit clear, so no sign padding) encode as
+    // 0x02 0x2d <45> each (47 bytes), plus a 2-byte SEQUENCE header = 96 bytes.
+    std::vector<uint8_t> r_bytes(45, 0xAB), s_bytes(45, 0xCD);
+    r_bytes[0] = 0x7F; s_bytes[0] = 0x7F;
     std::unique_ptr<ECDSA_SIG, OsslDel<ECDSA_SIG, ECDSA_SIG_free>> sig{ECDSA_SIG_new()};
-    ECDSA_SIG_set0(sig.get(), r.release(), s.release());
-    const int dl = i2d_ECDSA_SIG(sig.get(), nullptr);
-    std::vector<uint8_t> der(static_cast<std::size_t>(dl));
-    auto* dp = der.data();
-    i2d_ECDSA_SIG(sig.get(), &dp);
-    der.back() ^= 0x01;  // tamper last byte of `s`
-    write_all(sig_path, der);
+    ASSERT_TRUE(sig);
+    ASSERT_EQ(ECDSA_SIG_set0(sig.get(),
+                             BN_bin2bn(r_bytes.data(), 45, nullptr),
+                             BN_bin2bn(s_bytes.data(), 45, nullptr)), 1);
+    const int der_len = i2d_ECDSA_SIG(sig.get(), nullptr);
+    ASSERT_EQ(der_len, 96);
+    std::vector<uint8_t> der96(static_cast<std::size_t>(der_len));
+    uint8_t* dp = der96.data();
+    ASSERT_EQ(i2d_ECDSA_SIG(sig.get(), &dp), der_len);
+    write_all(sig_path, der96);
 
     CatSigParams p;
     p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
     p.outFile   = out_path.string();
-    EXPECT_EQ(run_cat_sig(p), ExitCode::Policy);
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+// The format gate must decide DER-vs-raw structurally, not by the leading byte:
+// a 96-byte raw r||s whose first byte happens to be 0x30 (the SEQUENCE tag) is
+// still raw and MUST be accepted, because it does not parse as a complete
+// ECDSA-Sig-Value.
+TEST_F(CatSigTest, RawSignatureStartingWith0x30_Accepted) {
+    std::vector<uint8_t> raw(96, 0x30);  // 0x30 lead byte, not valid DER content
+    const uint8_t* p = raw.data();
+    std::unique_ptr<ECDSA_SIG, OsslDel<ECDSA_SIG, ECDSA_SIG_free>> parsed{
+        d2i_ECDSA_SIG(nullptr, &p, static_cast<long>(raw.size()))};
+    ASSERT_FALSE(parsed && p == raw.data() + raw.size())
+        << "fixture must NOT be a complete DER ECDSA signature";
+
+    std::vector<uint8_t> result;
+    ASSERT_NO_THROW(result = require_raw_es384_signature(raw));
+    EXPECT_EQ(result, raw);
+}
+
+TEST_F(CatSigTest, KidMismatch_WarnsButSucceeds) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+
+    std::vector<uint8_t> prot = {0xA2, 0x01, 0x38, 0x22, 0x04, 0x58, 0x30};
+    prot.insert(prot.end(), 48, 0x00);
+    write_all(ctx_path, build_ctx(prot, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(prot, kPay)));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        CatSigParams p;
+        p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+        p.outFile   = out_path.string();
+        rc = run_cat_sig(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(out_path));
+}
+
+TEST_F(CatSigTest, KidMatchesLeaf_NoWarn) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+
+    // Freeze the kid the tool itself would auto-derive from the leaf, so the
+    // re-derivation in cat-sig matches and emits no warning.
+    const auto kid = compute_kid_from_cert_der(leaf.der, "leaf");
+    ASSERT_EQ(kid.size(), 48u);
+    std::vector<uint8_t> prot = {0xA2, 0x01, 0x38, 0x22, 0x04, 0x58, 0x30};
+    prot.insert(prot.end(), kid.begin(), kid.end());
+    write_all(ctx_path, build_ctx(prot, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(prot, kPay)));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        CatSigParams p;
+        p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+        p.outFile   = out_path.string();
+        rc = run_cat_sig(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_EQ(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(out_path));
 }
 
 TEST_F(CatSigTest, MissingX5chain_Rejected) {

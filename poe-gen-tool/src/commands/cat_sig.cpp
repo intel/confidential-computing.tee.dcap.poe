@@ -8,12 +8,14 @@
 #include "atomic_file.h"
 #include "cose_utils.h"
 #include "error_io.h"
+#include "key_loader.h"
 #include "utility.h"
 
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,7 +36,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
                                 ExitCode::Input);
         }
         sig_bytes = read_file_bytes(params.signatureFile);
-        raw_sig   = normalize_es384_signature(sig_bytes);
+        raw_sig   = require_raw_es384_signature(sig_bytes);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
@@ -53,6 +55,22 @@ ExitCode run_cat_sig(const CatSigParams& params) {
                             "certificate (x5chain[0]). Check that the "
                             ".sig was produced by signing the TBS for THIS .ctx.",
                             ExitCode::Policy);
+    }
+
+    // Advisory: warn when the ctx-frozen kid no longer identifies the shipping leaf.
+    try {
+        const std::optional<std::vector<uint8_t>> frozen_kid =
+            extract_protected_header_kid(env.protected_bstr);
+        if (frozen_kid &&
+            *frozen_kid != compute_kid_from_cert_der(x5.chain.front(), params.inputFile)) {
+            std::cerr << "[WARN] ctx kid does not match the shipping x5chain leaf "
+                         "public key (SHA-384 of its SubjectPublicKeyInfo); the "
+                         "frozen kid may have been pinned as a literal\n";
+        }
+    } catch (const std::exception& e) {
+        if (params.verbose) {
+            std::cerr << "[INFO] kid cross-check skipped: " << e.what() << '\n';
+        }
     }
 
     // assemble + write
@@ -79,9 +97,8 @@ ExitCode run_cat_sig(const CatSigParams& params) {
         std::cout << "[INFO] Assembled signed CoRIM\n"
                   << "  ctx          : " << params.inputFile          << '\n'
                   << "  signature    : " << params.signatureFile      << '\n'
-                  << "  sig format   : "
-                  << (sig_bytes.size() == raw_sig.size() ? "raw r||s" : "DER")
-                  << " (" << sig_bytes.size() << " bytes on disk)\n"
+                  << "  sig format   : raw r||s (" << sig_bytes.size()
+                  << " bytes on disk)\n"
                   << "  output       : " << out_path                  << '\n'
                   << "  protected    : " << env.protected_bstr.size() << " bytes\n"
                   << "  payload      : " << env.payload_bstr.size()   << " bytes\n"

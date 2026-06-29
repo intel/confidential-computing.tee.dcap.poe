@@ -77,8 +77,16 @@ struct CtxX5Chain {
 // a CtxX5Chain with present=false.
 [[nodiscard]] CtxX5Chain extract_x5chain(cbor_item_t* ctx_map);
 
+// Read the COSE `kid` (protected-header label 4) from a serialized protected
+// header. Returns std::nullopt when the header carries no kid (or it is not a
+// definite byte-string). Throws only when `protected_bstr` is not a valid CBOR
+// map. Used to cross-check the ctx-frozen kid against the shipping x5chain leaf.
+[[nodiscard]] std::optional<std::vector<uint8_t>> extract_protected_header_kid(
+    const std::vector<uint8_t>& protected_bstr);
+
 // Verify ES384 (raw r||s, 96B) over `tbs` against the key in `cert_der`.
-// Input must already be raw — use normalize_es384_signature() for user input.
+// Input must already be raw — use require_raw_es384_signature() to validate
+// externally supplied input.
 // Returns true on a cryptographic match, false on a pure verify-mismatch
 // (a normal control-flow outcome — not an exception). Throws on provider /
 // library failures: bad cert, non-ES384 key, OpenSSL alloc/init errors, or
@@ -87,9 +95,10 @@ struct CtxX5Chain {
                                           const std::vector<uint8_t>& tbs,
                                           const std::vector<uint8_t>& raw_sig);
 
-// Accept raw 96B r||s or DER Ecdsa-Sig-Value (RFC 3279); return canonical raw.
-// Auto-detects by size (96 → raw, otherwise DER). Throws if neither.
-[[nodiscard]] std::vector<uint8_t> normalize_es384_signature(
+// Validate an externally supplied ES384 signature. Phase 2 accepts raw 96-byte
+// r||s only: DER-encoded or wrong-length input is rejected. Returns the bytes
+// unchanged on success; throws std::runtime_error otherwise.
+[[nodiscard]] std::vector<uint8_t> require_raw_es384_signature(
     const std::vector<uint8_t>& bytes);
 
 // Untagged COSE_Sign1 (RFC 9052 §4): [protected, {33: x5chain}, payload, sig].

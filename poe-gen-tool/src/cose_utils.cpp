@@ -125,13 +125,34 @@ std::vector<uint8_t> ecdsa_der_to_raw(const std::vector<uint8_t>& der) {
     return raw;
 }
 
+bool is_complete_der_ecdsa_sig(const std::vector<uint8_t>& bytes) {
+    if (bytes.empty()) return false;
+    const uint8_t* p = bytes.data();
+    EcdsaSigPtr sig{d2i_ECDSA_SIG(nullptr, &p, static_cast<long>(bytes.size()))};
+    return sig && p == bytes.data() + bytes.size();
+}
+
 }  // namespace
 
-std::vector<uint8_t> normalize_es384_signature(const std::vector<uint8_t>& bytes) {
-    if (bytes.size() == kEs384RawSigSize) {
-        return bytes;
+std::vector<uint8_t> require_raw_es384_signature(const std::vector<uint8_t>& bytes) {
+    if (bytes.size() != kEs384RawSigSize) {
+        std::string detail =
+            "external ES384 signature is " + std::to_string(bytes.size()) +
+            " bytes; expected exactly " + std::to_string(kEs384RawSigSize) +
+            " bytes of raw r||s";
+        if (is_complete_der_ecdsa_sig(bytes)) {
+            detail += " (input is ASN.1 DER-encoded; DER signatures are "
+                      "rejected -- supply the raw r||s form)";
+        }
+        throw std::runtime_error(detail);
     }
-    return ecdsa_der_to_raw(bytes);
+    if (is_complete_der_ecdsa_sig(bytes)) {
+        throw std::runtime_error(
+            "external ES384 signature is " + std::to_string(kEs384RawSigSize) +
+            " bytes but parses as ASN.1 DER; DER signatures are rejected -- "
+            "supply the raw r||s form");
+    }
+    return bytes;
 }
 
 CtxEnvelope load_ctx_envelope(const std::string& path) {
@@ -204,6 +225,28 @@ std::vector<uint8_t> extract_bstr_at(cbor_item_t* map, uint64_t key, std::string
         throw std::runtime_error(
             "ctx envelope: " + std::string(what) +
             " (key " + std::to_string(key) + ") is not a definite byte-string");
+    }
+    const auto* data = cbor_bytestring_handle(value);
+    const auto length = cbor_bytestring_length(value);
+    return std::vector<uint8_t>(data, data + length);
+}
+
+std::optional<std::vector<uint8_t>> extract_protected_header_kid(
+    const std::vector<uint8_t>& protected_bstr) {
+    constexpr std::uint64_t kCoseHeaderLabelKid = 4;  // RFC 9052 section 3.1
+    cbor_load_result load_result{};
+    CborLoaded header(cbor_load(protected_bstr.data(), protected_bstr.size(), &load_result));
+    if (load_result.error.code != CBOR_ERR_NONE || !header) {
+        throw std::runtime_error(
+            "ctx envelope: protected header is not valid CBOR (libcbor error code " +
+            std::to_string(load_result.error.code) + ")");
+    }
+    if (!cbor_isa_map(header.get())) {
+        throw std::runtime_error("ctx envelope: protected header is not a CBOR map");
+    }
+    cbor_item_t* value = find_value_for_key(header.get(), kCoseHeaderLabelKid);
+    if (!value || !cbor_isa_bytestring(value) || cbor_bytestring_is_indefinite(value)) {
+        return std::nullopt;
     }
     const auto* data = cbor_bytestring_handle(value);
     const auto length = cbor_bytestring_length(value);
