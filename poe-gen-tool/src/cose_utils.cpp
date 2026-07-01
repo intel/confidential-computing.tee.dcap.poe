@@ -174,7 +174,13 @@ CtxEnvelope load_ctx_envelope(const std::string& path) {
             "'" + path + "' has wrong CBOR tag: got " + std::to_string(outer_tag) +
             ", expected " + std::to_string(constants::kPoeCtxTag));
     }
+    // cbor_tag_item() returns an *incremented* reference, not a borrow. `ctx`
+    // already keeps the tagged map alive, so release the extra reference here
+    // to avoid leaking the inner subtree; `inner` stays valid as a view into
+    // the ctx-owned tree.
     cbor_item_t* inner = cbor_tag_item(ctx.get());
+    cbor_item_t* inner_extra_ref = inner;
+    cbor_decref(&inner_extra_ref);
     if (!cbor_isa_map(inner)) {
         throw std::runtime_error("'" + path + "' tag content is not a CBOR map");
     }

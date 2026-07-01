@@ -637,6 +637,16 @@ cbor_item_t* map_lookup_tstr(cbor_item_t* map, const std::string& key) {
     return nullptr;
 }
 
+// cbor_tag_item() returns an *incremented* reference, not a borrow. The enclosing
+// loaded item keeps the tagged subtree alive, so release the extra reference and
+// hand back a plain view that callers can read without owning.
+cbor_item_t* tag_item_view(cbor_item_t* tag) {
+    cbor_item_t* item = cbor_tag_item(tag);
+    cbor_item_t* extra_ref = item;
+    cbor_decref(&extra_ref);
+    return item;
+}
+
 std::string read_tstr(cbor_item_t* item) {
     return std::string(
         reinterpret_cast<const char*>(cbor_string_handle(item)),
@@ -673,7 +683,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
     EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     ASSERT_EQ(cbor_map_size(ctx), 5u);
 
@@ -727,7 +737,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_NE(refresh, nullptr);
     ASSERT_TRUE(cbor_isa_tag(refresh));
     EXPECT_EQ(cbor_tag_value(refresh), 32u);
-    cbor_item_t* refresh_uri = cbor_tag_item(refresh);
+    cbor_item_t* refresh_uri = tag_item_view(refresh);
     ASSERT_TRUE(cbor_isa_string(refresh_uri));
     EXPECT_EQ(map_lookup_uint(prot.get(), 9), nullptr);
 
@@ -737,7 +747,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_EQ(lr3.error.code, CBOR_ERR_NONE);
     ASSERT_TRUE(cbor_isa_tag(payload.get()));
     EXPECT_EQ(cbor_tag_value(payload.get()), 501u);
-    cbor_item_t* corim = cbor_tag_item(payload.get());
+    cbor_item_t* corim = tag_item_view(payload.get());
     ASSERT_TRUE(cbor_isa_map(corim));
     EXPECT_EQ(cbor_map_size(corim), 4u);
 
@@ -765,8 +775,8 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_TRUE(cbor_isa_tag(na));
     EXPECT_EQ(cbor_tag_value(nb), 1u);
     EXPECT_EQ(cbor_tag_value(na), 1u);
-    cbor_item_t* nb_val = cbor_tag_item(nb);
-    cbor_item_t* na_val = cbor_tag_item(na);
+    cbor_item_t* nb_val = tag_item_view(nb);
+    cbor_item_t* na_val = tag_item_view(na);
     ASSERT_TRUE(cbor_isa_uint(nb_val));
     ASSERT_TRUE(cbor_isa_uint(na_val));
     EXPECT_GT(cbor_get_int(na_val), cbor_get_int(nb_val));
@@ -779,8 +789,8 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_EQ(cbor_array_size(tags), 1u);
     cbor_item_t* comid_tag = cbor_array_handle(tags)[0];
     ASSERT_TRUE(cbor_isa_tag(comid_tag));
-    EXPECT_EQ(cbor_tag_value(comid_tag), 506u);
-    cbor_item_t* comid_bstr = cbor_tag_item(comid_tag);
+    EXPECT_EQ(cbor_tag_value(comid_tag), 506u);  // tagged-concise-mid-tag
+    cbor_item_t* comid_bstr = tag_item_view(comid_tag);
     ASSERT_TRUE(cbor_isa_bytestring(comid_bstr));
 
     cbor_load_result lr_comid{};
@@ -1033,7 +1043,7 @@ TEST_F(SignerResolutionTest, IdentityOnly_AllThreeSet_Success) {
 
     auto outer = load_ctx(gp.outFile);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     cbor_item_t* x5chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(x5chain, nullptr);
@@ -1065,7 +1075,7 @@ TEST_F(SignerResolutionTest, PubkeyOnly_CtxHasDeferredMarker) {
 
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     cbor_item_t* x5chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(x5chain, nullptr);
     ASSERT_TRUE(cbor_isa_string(x5chain));
@@ -1082,7 +1092,7 @@ TEST_F(SignerResolutionTest, X5chain_LeafOnly_EmbedsInCtx) {
     auto outer = load_ctx(gp.outFile);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
     EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     EXPECT_EQ(cbor_map_size(ctx), 5u);
     auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
@@ -1098,7 +1108,7 @@ TEST_F(SignerResolutionTest, X5chain_ThreeCerts_EmbedsAllInCtx) {
 
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     EXPECT_EQ(cbor_map_size(ctx), 5u);
     auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(chain, nullptr);
@@ -1198,7 +1208,7 @@ TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     cbor_item_t* prot_bstr = map_lookup_uint(ctx, constants::kCtxKeyProtected);
     ASSERT_NE(prot_bstr, nullptr);
     cbor_load_result lr{};
@@ -1208,7 +1218,7 @@ TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
     cbor_item_t* refresh = map_lookup_tstr(prot.get(), "tee.refresh-uri");
     ASSERT_NE(refresh, nullptr);
     ASSERT_TRUE(cbor_isa_tag(refresh));
-    cbor_item_t* uri_str = cbor_tag_item(refresh);
+    cbor_item_t* uri_str = tag_item_view(refresh);
     ASSERT_TRUE(cbor_isa_string(uri_str));
     const std::string emitted = read_tstr(uri_str);
     EXPECT_EQ(emitted,
@@ -1227,13 +1237,13 @@ TEST_F(SignerResolutionTest, RefreshUri_NoTokenLeftAsIs) {
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = cbor_tag_item(outer.get());
+    cbor_item_t* ctx = tag_item_view(outer.get());
     cbor_item_t* prot_bstr = map_lookup_uint(ctx, constants::kCtxKeyProtected);
     cbor_load_result lr{};
     CborLoaded prot(cbor_load(cbor_bytestring_handle(prot_bstr),
                               cbor_bytestring_length(prot_bstr), &lr));
     cbor_item_t* refresh = map_lookup_tstr(prot.get(), "tee.refresh-uri");
-    cbor_item_t* uri_str = cbor_tag_item(refresh);
+    cbor_item_t* uri_str = tag_item_view(refresh);
     EXPECT_EQ(read_tstr(uri_str), "https://example.com/plain");
 }
 
