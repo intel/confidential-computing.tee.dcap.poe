@@ -10,6 +10,7 @@ permissions:
   actions: read
   checks: read
   contents: read
+  statuses: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -21,7 +22,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+      uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0  # v7.0.0
       with:
         submodules: recursive
 
@@ -58,6 +59,13 @@ jobs:
         functions="$(rate functions)"
         branches="$(rate branches)"
 
+        short() { echo "$1" | grep -oE '^[0-9.]+%' | head -1 || true; }
+        {
+          echo "COV_LINES=$(short "$lines")"
+          echo "COV_FUNCTIONS=$(short "$functions")"
+          echo "COV_BRANCHES=$(short "$branches")"
+        } >> "$GITHUB_ENV"
+
         {
           echo "## POE coverage"
           echo ""
@@ -67,8 +75,28 @@ jobs:
           echo "| Functions | ${functions:-n/a} |"
           echo "| Branches | ${branches:-n/a} |"
           echo ""
-          echo "_Full HTML report is attached as the \`poe-gen-tool_coverage_report\` artifact._"
+          echo "_Full HTML report is attached as the \`poe-coverage_report\` artifact._"
         } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Publish coverage status on the commit
+      if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        API_URL: ${{ github.api_url }}/repos/${{ github.repository }}/statuses/${{ github.event.pull_request.head.sha || github.sha }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        desc="Branches ${COV_BRANCHES:-n/a}"
+        echo "Publishing coverage status for $SHA: $desc"
+        curl -sS -X POST \
+          -H "Authorization: token $GH_TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "$API_URL" \
+          -d "$(jq -n --arg s success --arg d "$desc" --arg u "$RUN_URL" \
+                '{state:$s, context:"coverage", description:$d, target_url:$u}')" \
+          -o /dev/null -w 'status API HTTP %{http_code}\n'
 
     - name: Upload coverage report
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
