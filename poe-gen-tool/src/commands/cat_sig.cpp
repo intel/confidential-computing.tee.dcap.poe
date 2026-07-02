@@ -6,6 +6,7 @@
 #include "cat_sig.h"
 
 #include "atomic_file.h"
+#include "cert_chain.h"
 #include "cose_utils.h"
 #include "error_io.h"
 #include "key_loader.h"
@@ -24,17 +25,14 @@ namespace intel::tools::poe {
 ExitCode run_cat_sig(const CatSigParams& params) {
     // load + validate inputs
     CtxEnvelope env{};
-    CtxX5Chain x5{};
+    CertChain   shipping{};
     std::vector<uint8_t> sig_bytes{};
     std::vector<uint8_t> raw_sig{};
     try {
         env       = load_ctx_envelope(params.inputFile);
-        x5        = extract_x5chain(env.inner_map);
-        if (!x5.present || x5.deferred) {
-            return report_error("'cat-sig' requires an embedded x5chain in the ctx envelope; "
-                                "rebuild with 'generate --cert-chain'",
-                                ExitCode::Input);
-        }
+        const CtxX5Chain x5 = extract_x5chain(env.inner_map);
+        shipping  = resolve_shipping_chain(x5.chain, x5.deferred,
+                                           params.x5chainFile, "cat-sig");
         sig_bytes = read_file_bytes(params.signatureFile);
         raw_sig   = require_raw_es384_signature(sig_bytes);
     } catch (const std::exception& e) {
@@ -46,7 +44,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
     bool verified = false;
     try {
         tbs      = compute_tbs(env.protected_bstr, env.payload_bstr);
-        verified = verify_ecdsa_es384_raw(x5.chain.front(), tbs, raw_sig);
+        verified = verify_ecdsa_es384_raw(shipping.der.front(), tbs, raw_sig);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Internal);
     }
@@ -62,7 +60,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
         const std::optional<std::vector<uint8_t>> frozen_kid =
             extract_protected_header_kid(env.protected_bstr);
         if (frozen_kid &&
-            *frozen_kid != compute_kid_from_cert_der(x5.chain.front(), params.inputFile)) {
+            *frozen_kid != compute_kid_from_cert_der(shipping.der.front(), params.inputFile)) {
             std::cerr << "[WARN] ctx kid does not match the shipping x5chain leaf "
                          "public key (SHA-384 of its SubjectPublicKeyInfo); the "
                          "frozen kid may have been pinned as a literal\n";
@@ -76,7 +74,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
     // assemble + write
     std::vector<uint8_t> sign1_bytes{};
     try {
-        sign1_bytes = build_cose_sign1(env.protected_bstr, x5.chain,
+        sign1_bytes = build_cose_sign1(env.protected_bstr, shipping.der,
                                        env.payload_bstr, raw_sig);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Internal);
@@ -102,7 +100,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
                   << "  output       : " << out_path                  << '\n'
                   << "  protected    : " << env.protected_bstr.size() << " bytes\n"
                   << "  payload      : " << env.payload_bstr.size()   << " bytes\n"
-                  << "  x5chain      : " << x5.chain.size()            << " cert(s)\n"
+                  << "  x5chain      : " << shipping.der.size()        << " cert(s)\n"
                   << "  sign1        : " << sign1_bytes.size()        << " bytes\n"
                   << "  verify       : OK (ES384 vs x5chain[0])\n";
     }

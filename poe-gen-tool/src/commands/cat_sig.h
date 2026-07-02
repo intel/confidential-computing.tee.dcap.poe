@@ -15,6 +15,9 @@ struct CatSigParams {
     std::string inputFile;       // poe.ctx.cbor from 'generate'
     std::string signatureFile;   // ECDSA P-384 signature: raw 96-byte r||s
                                  // (DER-encoded signatures are rejected)
+    std::string x5chainFile;     // optional signer cert chain PEM (leaf first);
+                                 // required when the ctx x5chain is deferred,
+                                 // otherwise overrides the embedded chain
     std::string outFile;         // empty => "<inputFile>.signed.corim"
     bool        verbose = false;
 };

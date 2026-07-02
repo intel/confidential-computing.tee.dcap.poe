@@ -14,6 +14,9 @@ namespace intel::tools::poe {
 struct SignParams {
     std::string inputFile;   // poe.ctx.cbor from 'generate'
     std::string keyFile;     // PEM EC P-384 private key (unencrypted)
+    std::string x5chainFile; // optional signer cert chain PEM (leaf first);
+                             // required when the ctx x5chain is deferred,
+                             // otherwise overrides the embedded chain
     std::string outFile;     // empty => "<inputFile>.signed.corim"
     bool        verbose = false;
 };

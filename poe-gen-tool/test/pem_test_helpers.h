@@ -157,4 +157,23 @@ inline fs::path make_tmp_dir(const std::string& prefix) {
     return dir;
 }
 
+// A properly-linked leaf<-root chain written to disk as a PEM bundle
+// (leaf first, root second) so it round-trips through load_cert_chain_pem.
+struct ChainBundle {
+    PkeyPtr              leaf_key;
+    std::vector<uint8_t> leaf_der;
+    std::vector<uint8_t> root_der;
+};
+
+inline ChainBundle write_chain_pem(const fs::path&    path,
+                                   const std::string& leaf_cn = "PoE Leaf") {
+    auto root_key = make_ec_key("P-384");
+    auto root     = make_cert("PoE Root", root_key.get());
+    auto leaf_key = make_ec_key("P-384");
+    auto leaf     = make_cert(leaf_cn, leaf_key.get(), "PoE Root", root_key.get());
+    write_cert_pem(leaf.get(), path);
+    append_cert_pem(path, root.get());
+    return ChainBundle{std::move(leaf_key), cert_to_der(leaf.get()), cert_to_der(root.get())};
+}
+
 }  // namespace intel::tools::poe::test_helpers

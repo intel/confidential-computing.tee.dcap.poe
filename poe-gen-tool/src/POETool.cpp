@@ -192,10 +192,13 @@ cxxopts::Options create_cat_sig_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
 
-    options.custom_help("cat-sig --sig <file> [--out <file>] <poe.ctx.cbor>");
+    options.custom_help("cat-sig --sig <file> [-x|--x5chain <pem>] [--out <file>] <poe.ctx.cbor>");
     options.add_options()
         ("h,help",     "Show this help message")
         ("s,sig",      "Raw 96-byte ECDSA P-384 signature (r||s) from the external signer",
+         cxxopts::value<std::string>())
+        ("x,x5chain",  "Signer cert chain PEM (leaf first); required for a deferred ctx, "
+                       "else overrides the embedded chain (leaf key must match)",
          cxxopts::value<std::string>())
         ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim)",
          cxxopts::value<std::string>())
@@ -217,10 +220,14 @@ void show_cat_sig_usage(const cxxopts::Options& options) {
     std::cout << "Notes:\n"
               << "  Assembles the final untagged COSE_Sign1 (RFC 9052):\n"
               << "    [protected_bstr, {33: x5chain}, payload_bstr, raw_sig]\n"
-              << "  The ctx envelope MUST embed an x5chain (key 5) from\n"
-              << "  'generate --x5chain'. The signature is verified against\n"
-              << "  the leaf cert (x5chain[0]) BEFORE the output is written;\n"
-              << "  a verification failure aborts with exit " << ExitCode::Policy << ".\n"
+              << "  The signer cert chain comes from the ctx envelope when\n"
+              << "  'generate --x5chain' embedded one. If the ctx was built with\n"
+              << "  'generate --pubkey' (x5chain deferred), pass the chain now\n"
+              << "  with --x5chain; supplying --x5chain over an embedded chain\n"
+              << "  overrides it (the leaf public key must match). The signature\n"
+              << "  is verified against the leaf cert (x5chain[0]) BEFORE the\n"
+              << "  output is written; a verification failure aborts with exit "
+              << ExitCode::Policy << ".\n"
               << "  Existing output files are overwritten silently.\n";
 }
 
@@ -229,10 +236,13 @@ cxxopts::Options create_sign_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
 
-    options.custom_help("sign --signature-provider key:<pem> [--out <file>] <poe.ctx.cbor>");
+    options.custom_help("sign --signature-provider key:<pem> [-x|--x5chain <pem>] [--out <file>] <poe.ctx.cbor>");
     options.add_options()
         ("h,help",     "Show this help message")
         ("s,signature-provider", "Signing key, given as 'key:<pem>' (unencrypted EC P-384)",
+         cxxopts::value<std::string>())
+        ("x,x5chain",  "Signer cert chain PEM (leaf first); required for a deferred ctx, "
+                       "else overrides the embedded chain (leaf key must match)",
          cxxopts::value<std::string>())
         ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim)",
          cxxopts::value<std::string>())
@@ -255,10 +265,13 @@ void show_sign_usage(const cxxopts::Options& options) {
               << "  Signs the ctx envelope in-process with ES384 and writes the\n"
               << "  final untagged COSE_Sign1 CoRIM. The 'key:' provider takes a\n"
               << "  PEM EC P-384 private key; the 'script:' provider is not yet\n"
-              << "  supported. The key MUST match the public key in x5chain[0]; a\n"
-              << "  mismatch aborts before any output is written. Encrypted PEM\n"
-              << "  keys are refused; decrypt first or use the external-signer\n"
-              << "  flow (derive-tbs + cat-sig).\n"
+              << "  supported. The signer cert chain comes from the ctx envelope,\n"
+              << "  or from --x5chain when the ctx is deferred ('generate\n"
+              << "  --pubkey'); --x5chain over an embedded chain overrides it. The\n"
+              << "  key MUST match the public key in x5chain[0]; a mismatch aborts\n"
+              << "  before any output is written. Encrypted PEM keys are refused;\n"
+              << "  decrypt first or use the external-signer flow (derive-tbs +\n"
+              << "  cat-sig).\n"
               << "  Existing output files are overwritten silently.\n";
 }
 
@@ -320,7 +333,7 @@ void show_genkey_usage(const cxxopts::Options& options) {
               << "  is fixed to \"[DEBUG] POE Test Root\". The root private key is\n"
               << "  wiped and never persisted; only the leaf private key is written.\n"
               << "  The output chain is leaf-first followed by the self-signed root,\n"
-              << "  ready for `generate --cert-chain`. Existing output files are\n"
+              << "  ready for `generate --x5chain`. Existing output files are\n"
               << "  overwritten silently; the leaf key file is always set to mode 0600.\n";
 }
 
@@ -523,6 +536,9 @@ void show_extract_usage(const cxxopts::Options& options) {
 
                 opts.fileName      = csResult["input_file"].as<std::string>();
                 opts.signatureFile = csResult["sig"].as<std::string>();
+                if (csResult.count("x5chain")) {
+                    opts.x5chainFile = csResult["x5chain"].as<std::string>();
+                }
                 if (csResult.count("out")) {
                     opts.outFile = csResult["out"].as<std::string>();
                 }
@@ -583,6 +599,9 @@ void show_extract_usage(const cxxopts::Options& options) {
                 }
 
                 opts.fileName = snResult["input_file"].as<std::string>();
+                if (snResult.count("x5chain")) {
+                    opts.x5chainFile = snResult["x5chain"].as<std::string>();
+                }
                 if (snResult.count("out")) {
                     opts.outFile = snResult["out"].as<std::string>();
                 }
@@ -746,6 +765,7 @@ int main(int argc, const char* argv[]) {
             CatSigParams cp;
             cp.inputFile     = opts.fileName;
             cp.signatureFile = opts.signatureFile;
+            cp.x5chainFile   = opts.x5chainFile;
             cp.outFile       = opts.outFile;
             cp.verbose       = opts.verbFlag;
             return static_cast<int>(run_cat_sig(cp));
@@ -758,6 +778,7 @@ int main(int argc, const char* argv[]) {
             SignParams sp;
             sp.inputFile = opts.fileName;
             sp.keyFile   = opts.keyFile;
+            sp.x5chainFile = opts.x5chainFile;
             sp.outFile   = opts.outFile;
             sp.verbose   = opts.verbFlag;
             return static_cast<int>(run_sign(sp));

@@ -303,6 +303,73 @@ TEST_F(SignTest, X5chainDeferred_Rejected) {
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
+// ─── --x5chain: deferred / override behaviour ────────────────────────────────
+
+TEST_F(SignTest, X5chainDeferred_SuppliedChain_Succeeds) {
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto key_path   = tmpDir / "signer.key";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    auto cb = write_chain_pem(chain_path);
+    write_all(ctx_path, build_ctx_x5chain_deferred(kProt, kPay));
+    write_privkey_pem(cb.leaf_key.get(), key_path);
+
+    SignParams p;
+    p.inputFile   = ctx_path.string();
+    p.keyFile     = key_path.string();
+    p.x5chainFile = chain_path.string();
+    p.outFile     = out_path.string();
+    ASSERT_EQ(run_sign(p), ExitCode::Success);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+    EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
+}
+
+TEST_F(SignTest, X5chainOverride_SameLeafDifferentChain_WarnsAndSucceeds) {
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto key_path   = tmpDir / "signer.key";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    auto cb = write_chain_pem(chain_path);
+    // Embed only the leaf; supply leaf+root with the same leaf key.
+    write_all(ctx_path, build_ctx(kProt, kPay, {cb.leaf_der}));
+    write_privkey_pem(cb.leaf_key.get(), key_path);
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        SignParams p;
+        p.inputFile   = ctx_path.string();
+        p.keyFile     = key_path.string();
+        p.x5chainFile = chain_path.string();
+        p.outFile     = out_path.string();
+        rc = run_sign(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+    EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
+}
+
+TEST_F(SignTest, X5chainOverride_DifferentLeafKey_Rejected) {
+    auto embedded = make_ephemeral_cert();
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto key_path   = tmpDir / "signer.key";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    write_chain_pem(chain_path);  // chain leaf has a different key than `embedded`
+    write_all(ctx_path, build_ctx(kProt, kPay, {embedded.der}));
+    write_privkey_pem(embedded.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile   = ctx_path.string();
+    p.keyFile     = key_path.string();
+    p.x5chainFile = chain_path.string();
+    p.outFile     = out_path.string();
+    EXPECT_EQ(run_sign(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
 // ─── sign — CLI parsing tests ────────────────────────────────────────────────
 
 TEST(SignParseTest, Help_ReturnsZero) {
@@ -332,6 +399,13 @@ TEST(SignParseTest, AllArgs_Parsed) {
     EXPECT_EQ(opts.fileName, "poe.ctx.cbor");
     EXPECT_EQ(opts.keyFile,  "signer.key");
     EXPECT_EQ(opts.outFile,  "out.corim");
+}
+
+TEST(SignParseTest, X5chainFlag_Parsed) {
+    auto r = runParse({"poe-gen-tool", "sign", "--signature-provider", "key:signer.key",
+                       "--x5chain", "chain.pem", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    EXPECT_EQ(std::get<ParsedOptions>(r).x5chainFile, "chain.pem");
 }
 
 TEST(SignParseTest, OutShortFlag_Parsed) {

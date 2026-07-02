@@ -101,4 +101,18 @@ inline EphemeralCert make_ephemeral_cert(const std::string& cn  = "PoE-Test-Cert
 inline const std::vector<uint8_t> kProt = {0xA1, 0x01, 0x38, 0x22};
 inline const std::vector<uint8_t> kPay  = {0xA0};
 
+// Number of x5chain certs embedded in a serialised COSE_Sign1 blob.
+inline std::size_t x5chain_count(const std::vector<uint8_t>& sign1_bytes) {
+    cbor_load_result lr{};
+    CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    cbor_item_t* unprot = cbor_array_handle(s1.get())[1];
+    cbor_pair* pairs = cbor_map_handle(unprot);
+    for (std::size_t i = 0, n = cbor_map_size(unprot); i < n; ++i) {
+        if (cbor_isa_uint(pairs[i].key) && cbor_get_int(pairs[i].key) == 33) {
+            return cbor_array_size(pairs[i].value);
+        }
+    }
+    return 0;
+}
+
 }  // namespace intel::tools::poe::test_helpers

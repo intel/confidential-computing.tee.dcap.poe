@@ -46,7 +46,7 @@ DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path);
 /**
  * Compute kid = SHA-384(SubjectPublicKeyInfo) for a DER-encoded X.509
  * certificate. Used to cross-check the kid against the leaf of a chain
- * supplied via --cert-chain.
+ * supplied via --x5chain.
  *
  * `source_path` is used only for error messages.
  *

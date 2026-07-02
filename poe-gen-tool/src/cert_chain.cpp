@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <ctime>
 #include <time.h>     // timegm (POSIX, not in <ctime>)
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -225,6 +226,22 @@ std::string subject_cn_or_unknown(X509* cert) {
     return cn.value_or("<no CN>");
 }
 
+// True when both DER certificates carry the same public key.
+bool leaf_public_keys_equal(const std::vector<uint8_t>& a_der,
+                            const std::vector<uint8_t>& b_der) {
+    X509Ptr a = parse_der(a_der, "ctx x5chain leaf");
+    X509Ptr b = parse_der(b_der, "supplied x5chain leaf");
+    PkeyPtr ka{X509_get_pubkey(a.get())};
+    if (!ka) {
+        throw_with_path("failed to extract leaf public key from", "ctx x5chain leaf");
+    }
+    PkeyPtr kb{X509_get_pubkey(b.get())};
+    if (!kb) {
+        throw_with_path("failed to extract leaf public key from", "supplied x5chain leaf");
+    }
+    return EVP_PKEY_eq(ka.get(), kb.get()) == 1;
+}
+
 }  // namespace
 
 ChainValidityWindow compute_chain_validity_window(
@@ -270,6 +287,58 @@ std::optional<std::string> extract_leaf_common_name(
     X509Ptr leaf = parse_der(chain.der.front(), source_path);
     return extract_x509_name_field(X509_get_subject_name(leaf.get()),
                                    NID_commonName);
+}
+
+CertChain resolve_shipping_chain(
+    const std::vector<std::vector<uint8_t>>& embedded_chain,
+    bool ctx_deferred,
+    const std::string& x5chain_path,
+    const std::string& command_name) {
+
+    // No --x5chain: ship the embedded chain, or fail closed if there is none.
+    if (x5chain_path.empty()) {
+        if (embedded_chain.empty()) {
+            const std::string why = ctx_deferred
+                ? "this ctx envelope was built with 'generate --pubkey' (x5chain "
+                  "deferred)"
+                : "this ctx envelope carries no embedded x5chain";
+            throw std::runtime_error(
+                "'" + command_name + "' needs a signer certificate chain: " +
+                why + "; supply it now with '--x5chain <pem-bundle>'");
+        }
+        CertChain embedded;
+        embedded.der = embedded_chain;
+        return embedded;
+    }
+
+    // Refuse to attach a chain to a ctx that omitted key 5 entirely; only a ctx
+    // that embeds an x5chain or carries the deferred marker may be signed.
+    if (embedded_chain.empty() && !ctx_deferred) {
+        throw std::runtime_error(
+            "'" + command_name + "' cannot apply --x5chain because the ctx "
+            "envelope has no x5chain (key 5) and is not marked deferred; "
+            "regenerate the ctx envelope");
+    }
+
+    CertChain supplied = load_cert_chain_pem(x5chain_path);
+    assert_leaf_supports_es384(supplied, x5chain_path);
+    assert_x5chain_size_within_cap(supplied, x5chain_path);
+
+    // The supplied chain replaces the embedded one, but the signature is bound
+    // to the embedded leaf key, so the leaves must match (warn on any other diff).
+    if (!embedded_chain.empty()) {
+        if (!leaf_public_keys_equal(embedded_chain.front(), supplied.der.front())) {
+            throw std::runtime_error(
+                "--x5chain leaf public key does not match the leaf frozen in "
+                "the ctx envelope; the signature is bound to the embedded leaf — "
+                "supply the matching chain or re-run 'generate'");
+        }
+        if (supplied.der != embedded_chain) {
+            std::cerr << "[WARN] --x5chain differs from the chain embedded in the ctx "
+                         "envelope (same leaf key); embedding the supplied chain\n";
+        }
+    }
+    return supplied;
 }
 
 }  // namespace intel::tools::poe

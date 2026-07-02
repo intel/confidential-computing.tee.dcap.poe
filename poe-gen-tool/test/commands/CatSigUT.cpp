@@ -385,6 +385,70 @@ TEST_F(CatSigTest, X5chainDeferred_Rejected) {
     EXPECT_FALSE(std::filesystem::exists(p.outFile));
 }
 
+// ─── --x5chain: deferred / override behaviour ────────────────────────────────
+
+TEST_F(CatSigTest, X5chainDeferred_SuppliedChain_Succeeds) {
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto sig_path   = tmpDir / "sig.raw";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    auto cb = write_chain_pem(chain_path);
+    write_all(ctx_path, build_ctx_x5chain_deferred(kProt, kPay));
+    write_all(sig_path, sign_raw_es384(cb.leaf_key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.x5chainFile = chain_path.string();
+    p.outFile     = out_path.string();
+    ASSERT_EQ(run_cat_sig(p), ExitCode::Success);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+    EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
+}
+
+TEST_F(CatSigTest, X5chainOverride_SameLeafDifferentChain_WarnsAndSucceeds) {
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto sig_path   = tmpDir / "sig.raw";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    auto cb = write_chain_pem(chain_path);
+    // Embed only the leaf; supply leaf+root with the same leaf key.
+    write_all(ctx_path, build_ctx(kProt, kPay, {cb.leaf_der}));
+    write_all(sig_path, sign_raw_es384(cb.leaf_key.get(), compute_tbs(kProt, kPay)));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        CatSigParams p;
+        p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+        p.x5chainFile = chain_path.string();
+        p.outFile     = out_path.string();
+        rc = run_cat_sig(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    ASSERT_TRUE(std::filesystem::exists(out_path));
+    EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
+}
+
+TEST_F(CatSigTest, X5chainOverride_DifferentLeafKey_Rejected) {
+    auto embedded = make_ephemeral_cert();
+    const auto ctx_path   = tmpDir / "ctx.cbor";
+    const auto sig_path   = tmpDir / "sig.raw";
+    const auto chain_path = tmpDir / "chain.pem";
+    const auto out_path   = tmpDir / "out.corim";
+    write_chain_pem(chain_path);  // chain leaf has a different key than `embedded`
+    write_all(ctx_path, build_ctx(kProt, kPay, {embedded.der}));
+    write_all(sig_path, sign_raw_es384(embedded.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.x5chainFile = chain_path.string();
+    p.outFile     = out_path.string();
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
 TEST_F(CatSigTest, X5chainEmpty_Rejected) {
     auto leaf = make_ephemeral_cert();
     using namespace cbor_helpers;
@@ -554,4 +618,11 @@ TEST(CatSigParseTest, ShortFlags_Parsed) {
     EXPECT_EQ(opts.command,       Command::kCatSig);
     EXPECT_EQ(opts.signatureFile, "sig.raw");
     EXPECT_EQ(opts.outFile,       "out.corim");
+}
+
+TEST(CatSigParseTest, X5chainFlag_Parsed) {
+    auto r = runParse({"poe-gen-tool", "cat-sig", "--sig", "sig.raw",
+                       "--x5chain", "chain.pem", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    EXPECT_EQ(std::get<ParsedOptions>(r).x5chainFile, "chain.pem");
 }

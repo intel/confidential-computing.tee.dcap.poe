@@ -59,6 +59,7 @@ struct ParsedOptions {
     std::string outFile;
     std::string signatureFile;  // cat-sig only: raw 96-byte ECDSA P-384 r||s
     std::string keyFile;        // sign only: PEM EC P-384 private key
+    std::string x5chainFile;    // cat-sig / sign: optional signer cert chain PEM
     bool        verbFlag         = false;
     bool        includeDeviceIds = false;  // pm + --deviceids opt-in
 
