@@ -10,6 +10,7 @@
 #include "constants.h"
 #include "cose_utils.h"
 #include "derive_tbs.h"
+#include "utility.h"
 
 #include <cbor.h>
 
@@ -17,15 +18,37 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+
 using namespace intel::tools::poe;
 using intel::tools::poe::test_helpers::build_ctx;
+using intel::tools::poe::test_helpers::build_ctx_x5chain_deferred;
+using intel::tools::poe::test_helpers::cert_to_der;
+using intel::tools::poe::test_helpers::kPay;
+using intel::tools::poe::test_helpers::kProt;
+using intel::tools::poe::test_helpers::make_cert;
+using intel::tools::poe::test_helpers::make_ec_key;
+using intel::tools::poe::test_helpers::make_ephemeral_cert;
 using intel::tools::poe::test_helpers::read_all;
 using intel::tools::poe::test_helpers::write_all;
 
 namespace {
+
+// Protected header {1: -35, 4: <kid>} (alg = ES384). Encodes the kid as
+// 0x58 <len> = bstr(kid.size()), a single-byte length (kid.size() <= 255).
+std::vector<uint8_t> prot_with_kid(const std::vector<uint8_t>& kid) {
+    EXPECT_LE(kid.size(), 255u) << "prot_with_kid only supports kid lengths up to 255 bytes";
+    std::vector<uint8_t> prot = {0xA2, 0x01, 0x38, 0x22, 0x04, 0x58,
+                                 static_cast<uint8_t>(kid.size())};
+    prot.reserve(prot.size() + kid.size());
+    prot.insert(prot.end(), kid.begin(), kid.end());
+    return prot;
+}
 
 class DeriveTbsTest : public ::testing::Test {
 protected:
@@ -288,6 +311,107 @@ TEST_F(DeriveTbsTest, InputFileMissing_Fails) {
     DeriveTbsParams p;
     p.inputFile = (tmpDir / "nonexistent.cbor").string();
     EXPECT_EQ(run_derive_tbs(p), ExitCode::Input);
+}
+
+// ─── derive-tbs — signing-key locator (stderr on success) ────────────────────
+
+TEST_F(DeriveTbsTest, Locator_EmbeddedChain_EmitsKidAndCn) {
+    auto leaf = make_ephemeral_cert("PoE-Locator-Leaf");
+    const std::vector<uint8_t> kid(48, 0xAB);
+    const auto prot = prot_with_kid(kid);
+    const auto ctx_path = tmpDir / "embedded.cbor";
+    write_all(ctx_path, build_ctx(prot, kPay, {leaf.der}));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        DeriveTbsParams p;
+        p.inputFile = ctx_path.string();
+        p.outFile   = (tmpDir / "out.tbs").string();
+        rc = run_derive_tbs(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    const std::string out = err.str();
+    EXPECT_NE(out.find("signing-key locator:"), std::string::npos);
+    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid, /*upper=*/false)), std::string::npos);
+    EXPECT_NE(out.find("leaf-cn=\"PoE-Locator-Leaf\""), std::string::npos);
+    // make_ephemeral_cert carries no SubjectKeyIdentifier extension.
+    EXPECT_EQ(out.find("leaf-ski="), std::string::npos);
+    EXPECT_EQ(out.find("x5chain-deferred"), std::string::npos);
+}
+
+TEST_F(DeriveTbsTest, Locator_EmbeddedChainWithSki_EmitsSki) {
+    auto key  = make_ec_key();
+    auto cert = make_cert("PoE-Ski-Leaf", key.get(), std::nullopt, nullptr, /*with_ski=*/true);
+    const auto der = cert_to_der(cert.get());
+
+    const ASN1_OCTET_STRING* ski = X509_get0_subject_key_id(cert.get());
+    ASSERT_NE(ski, nullptr);
+    const uint8_t* ski_data = ASN1_STRING_get0_data(ski);
+    const auto ski_len = static_cast<std::size_t>(ASN1_STRING_length(ski));
+    const std::string expected_ski =
+        bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len), /*upper=*/false);
+
+    const std::vector<uint8_t> kid(48, 0xCD);
+    const auto prot = prot_with_kid(kid);
+    const auto ctx_path = tmpDir / "embedded_ski.cbor";
+    write_all(ctx_path, build_ctx(prot, kPay, {der}));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        DeriveTbsParams p;
+        p.inputFile = ctx_path.string();
+        p.outFile   = (tmpDir / "out.tbs").string();
+        rc = run_derive_tbs(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    const std::string out = err.str();
+    EXPECT_NE(out.find("leaf-cn=\"PoE-Ski-Leaf\""), std::string::npos);
+    EXPECT_NE(out.find("leaf-ski=" + expected_ski), std::string::npos);
+}
+
+TEST_F(DeriveTbsTest, Locator_Deferred_EmitsSupplyChainReminder) {
+    const std::vector<uint8_t> kid(48, 0xEF);
+    const auto prot = prot_with_kid(kid);
+    const auto ctx_path = tmpDir / "deferred.cbor";
+    write_all(ctx_path, build_ctx_x5chain_deferred(prot, kPay));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        DeriveTbsParams p;
+        p.inputFile = ctx_path.string();
+        p.outFile   = (tmpDir / "out.tbs").string();
+        rc = run_derive_tbs(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    const std::string out = err.str();
+    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid, /*upper=*/false)), std::string::npos);
+    EXPECT_NE(out.find("x5chain-deferred"), std::string::npos);
+    EXPECT_NE(out.find("cat-sig --x5chain"), std::string::npos);
+    EXPECT_EQ(out.find("leaf-cn="), std::string::npos);
+}
+
+TEST_F(DeriveTbsTest, Locator_NoKidInProtectedHeader_EmitsNone) {
+    // kProt encodes {1: -35} only — no kid (label 4) is frozen.
+    const auto ctx_path = tmpDir / "no_kid.cbor";
+    write_all(ctx_path, build_ctx_x5chain_deferred(kProt, kPay));
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        DeriveTbsParams p;
+        p.inputFile = ctx_path.string();
+        p.outFile   = (tmpDir / "out.tbs").string();
+        rc = run_derive_tbs(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("kid=(none)"), std::string::npos);
 }
 
 // ─── derive-tbs — CLI parsing tests ──────────────────────────────────────────

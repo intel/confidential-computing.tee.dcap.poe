@@ -45,6 +45,29 @@ ExitCode run_derive_tbs(const DeriveTbsParams& params) {
         return report_error(e.what(), ExitCode::Operational);
     }
 
+    // Surface the signing-key locator so the operator can route the TBS to the
+    // correct external-signer slot without re-parsing the ctx envelope. A
+    // rendering failure here does not invalidate the already-written TBS.
+    try {
+        const SigningKeyLocator locator = extract_signing_key_locator(env);
+        std::cerr << "[INFO] signing-key locator: kid="
+                  << (locator.kidHex.empty() ? "(none)" : locator.kidHex);
+        if (locator.x5chainDeferred) {
+            std::cerr << " x5chain-deferred -- no embedded leaf; supply the "
+                         "signer cert chain to 'cat-sig --x5chain' (or "
+                         "'sign --x5chain') after signing. The kid alone does "
+                         "not tell cat-sig which leaf to embed";
+        } else {
+            std::cerr << " leaf-cn=\"" << locator.leafSubjectCn.value_or("(none)") << '"';
+            if (locator.leafSubjectKeyIdHex) {
+                std::cerr << " leaf-ski=" << *locator.leafSubjectKeyIdHex;
+            }
+        }
+        std::cerr << '\n';
+    } catch (const std::exception& e) {
+        std::cerr << "[WARN] could not derive signing-key locator: " << e.what() << '\n';
+    }
+
     if (params.verbose) {
         std::cout << "[INFO] Derived TBS\n"
                   << "  input        : " << params.inputFile          << '\n'

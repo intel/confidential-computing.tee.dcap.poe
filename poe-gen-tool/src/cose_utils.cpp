@@ -17,8 +17,10 @@
 #include <openssl/ec.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -43,7 +45,6 @@ namespace intel::tools::poe {
 namespace {
 
 // Find the value for integer `key` in a CBOR map. Returns nullptr if absent.
-// Caller validates the value's type against the schema.
 cbor_item_t* find_value_for_key(cbor_item_t* map, std::uint64_t key) {
     const std::span<cbor_pair> pairs(cbor_map_handle(map), cbor_map_size(map));
     const auto match = std::find_if(pairs.begin(), pairs.end(),
@@ -53,8 +54,7 @@ cbor_item_t* find_value_for_key(cbor_item_t* map, std::uint64_t key) {
     return match != pairs.end() ? match->value : nullptr;
 }
 
-// ─── OpenSSL RAII (file-scope; not exposed to callers) ───────────────────────
-// EvpPkeyPtr / X509Ptr live in cose_utils.h since they cross the API boundary.
+// OpenSSL RAII helpers.
 template <typename T, void (*Free)(T*)>
 struct OsslDeleter { void operator()(T* p) const noexcept { if (p) Free(p); } };
 
@@ -62,12 +62,11 @@ using EvpMdCtxPtr = std::unique_ptr<EVP_MD_CTX, OsslDeleter<EVP_MD_CTX, EVP_MD_C
 using EcdsaSigPtr = std::unique_ptr<ECDSA_SIG,  OsslDeleter<ECDSA_SIG,  ECDSA_SIG_free>>;
 using BnPtr       = std::unique_ptr<BIGNUM,     OsslDeleter<BIGNUM,     BN_free>>;
 
-// ECDSA P-384 signature dimensions. r and s are each 48 bytes (P-384 field
-// size); raw concatenation r||s is 96 bytes.
+// ECDSA P-384 signature dimensions.
 constexpr std::size_t kEs384HalfSize    = 48;
 constexpr std::size_t kEs384RawSigSize  = 2 * kEs384HalfSize;
 
-// Raw r||s (96B) → ASN.1 DER as accepted by EVP_DigestVerifyFinal for ES384.
+// Convert a raw ES384 signature to ASN.1 DER.
 std::vector<uint8_t> ecdsa_raw_to_der(const std::vector<uint8_t>& raw) {
     if (raw.size() != kEs384RawSigSize) {
         throw std::runtime_error(
@@ -97,7 +96,7 @@ std::vector<uint8_t> ecdsa_raw_to_der(const std::vector<uint8_t>& raw) {
     return der;
 }
 
-// DER `Ecdsa-Sig-Value` → raw r||s (96B for ES384). Pads each integer to 48B.
+// Convert a DER ECDSA signature to raw ES384 form.
 std::vector<uint8_t> ecdsa_der_to_raw(const std::vector<uint8_t>& der) {
     const uint8_t* p = der.data();
     EcdsaSigPtr sig{d2i_ECDSA_SIG(nullptr, &p, static_cast<long>(der.size()))};
@@ -239,7 +238,7 @@ std::vector<uint8_t> extract_bstr_at(cbor_item_t* map, uint64_t key, std::string
 
 std::optional<std::vector<uint8_t>> extract_protected_header_kid(
     const std::vector<uint8_t>& protected_bstr) {
-    constexpr std::uint64_t kCoseHeaderLabelKid = 4;  // RFC 9052 section 3.1
+    constexpr std::uint64_t kCoseHeaderLabelKid = 4;
     cbor_load_result load_result{};
     CborLoaded header(cbor_load(protected_bstr.data(), protected_bstr.size(), &load_result));
     if (load_result.error.code != CBOR_ERR_NONE || !header) {
@@ -265,7 +264,7 @@ std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
     auto arr = cbor_arr(4);
     arr_push(arr.get(), cbor_tstr("Signature1"));
     arr_push(arr.get(), cbor_bstr(protected_bstr));
-    arr_push(arr.get(), cbor_bstr_copy(nullptr, 0));   // external_aad = empty bstr
+    arr_push(arr.get(), cbor_bstr_copy(nullptr, 0));   // external_aad
     arr_push(arr.get(), cbor_bstr(payload_bstr));
     return serialize(std::move(arr));
 }
@@ -321,6 +320,38 @@ CtxX5Chain extract_x5chain(cbor_item_t* ctx_map) {
         return CtxX5Chain{{}, /*deferred=*/true, /*present=*/true};
     }
     return CtxX5Chain{parse_x5chain_array(value), /*deferred=*/false, /*present=*/true};
+}
+
+SigningKeyLocator extract_signing_key_locator(const CtxEnvelope& env) {
+    SigningKeyLocator locator{};
+
+    if (const std::optional<std::vector<uint8_t>> kid =
+            extract_protected_header_kid(env.protected_bstr)) {
+        locator.kidHex = bytes_to_hex(*kid, /*upper=*/false);
+    }
+
+    const CtxX5Chain x5 = extract_x5chain(env.inner_map);
+    if (!x5.present || x5.deferred || x5.chain.empty()) {
+        locator.x5chainDeferred = true;
+        return locator;
+    }
+
+    const std::vector<uint8_t>& leaf = x5.chain.front();
+    const uint8_t* leaf_ptr = leaf.data();
+    X509Ptr cert{d2i_X509(nullptr, &leaf_ptr, static_cast<long>(leaf.size()))};
+    if (!cert) {
+        throw std::runtime_error("ctx envelope x5chain leaf is not valid DER X.509");
+    }
+    locator.leafSubjectCn =
+        extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
+    if (const ASN1_OCTET_STRING* ski = X509_get0_subject_key_id(cert.get())) {
+        const uint8_t* ski_data = ASN1_STRING_get0_data(ski);
+        const auto ski_len = static_cast<std::size_t>(ASN1_STRING_length(ski));
+        locator.leafSubjectKeyIdHex =
+            bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len),
+                         /*upper=*/false);
+    }
+    return locator;
 }
 
 bool verify_ecdsa_es384_raw(const std::vector<uint8_t>& cert_der,
@@ -384,9 +415,8 @@ namespace {
 struct BioDeleter { void operator()(BIO* b) const noexcept { if (b) BIO_free_all(b); } };
 using BioPtr = std::unique_ptr<BIO, BioDeleter>;
 
-// Heap buffer pinned with mlock so private-key bytes are kept out of swap, and
-// cleansed on release so they do not linger in freed memory. mlock is
-// best-effort: a failure (e.g. RLIMIT_MEMLOCK) does not abort the load.
+// Heap buffer that keeps private-key bytes out of swap and cleanses them on
+// release. mlock is best-effort: a failure does not abort the load.
 class LockedBuffer {
 public:
     explicit LockedBuffer(std::size_t size) : bytes_(size) {
@@ -460,20 +490,15 @@ LockedBuffer read_file_into_locked_buffer(const std::string& path) {
     return buffer;
 }
 
-// Refuse any prompt for a passphrase — we want a hard, deterministic error on
-// encrypted keys so the user takes the explicit decrypt step instead of being
-// surprised by an interactive prompt mid-pipeline.
+// Refuse any prompt for a passphrase so encrypted keys fail deterministically
+// instead of triggering an interactive prompt mid-pipeline.
 int refuse_pem_password(char*, int, int, void*) { return 0; }
 
-// Peek the header region of the already-buffered PEM bytes and return true if
-// it looks like an OpenSSL encrypted PEM. Used only to upgrade the error
-// message after a load failure. Inspecting the locked buffer (rather than
-// re-opening the file) avoids a second, unhardened read of the key material.
+// Peek the already-buffered PEM bytes to detect an encrypted key. Used only to
+// upgrade the error message after a load failure, without re-reading the file.
 bool looks_like_encrypted_pem(const std::uint8_t* data, std::size_t size) {
     const std::string_view text(reinterpret_cast<const char*>(data), size);
-    // Both the PKCS#8 marker ("BEGIN ENCRYPTED PRIVATE KEY") and the legacy
-    // PKCS#1/SEC1 form ("Proc-Type: 4,ENCRYPTED") carry the "ENCRYPTED" token
-    // in the first few header lines.
+    // Encrypted PEMs carry an "ENCRYPTED" token in the first few header lines.
     constexpr int kMaxPemHeaderLinesToScan = 7;
     std::size_t line_start = 0;
     for (int i = 0; i < kMaxPemHeaderLinesToScan && line_start < text.size(); ++i) {

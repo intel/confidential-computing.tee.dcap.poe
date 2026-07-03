@@ -84,6 +84,31 @@ struct CtxX5Chain {
 [[nodiscard]] std::optional<std::vector<uint8_t>> extract_protected_header_kid(
     const std::vector<uint8_t>& protected_bstr);
 
+// Signing-key locator surfaced by `derive-tbs` so the operator can route the
+// TBS to the correct external-signer slot without re-parsing the ctx envelope.
+//   kidHex              : hex of the frozen protected-header kid (label 4);
+//                         empty when the header carries no kid.
+//   x5chainDeferred     : true when the ctx has no embedded leaf (deferred
+//                         marker, or no x5chain at all) -- the signer cert
+//                         chain is supplied to `cat-sig --x5chain` (or
+//                         `sign --x5chain`) after signing; the kid alone does
+//                         not tell cat-sig which leaf to embed.
+//   leafSubjectCn       : embedded leaf certificate subject CN, when present.
+//   leafSubjectKeyIdHex : embedded leaf SubjectKeyIdentifier as full hex, when
+//                         the certificate carries that extension.
+struct SigningKeyLocator {
+    std::string                kidHex;
+    bool                       x5chainDeferred = false;
+    std::optional<std::string> leafSubjectCn;
+    std::optional<std::string> leafSubjectKeyIdHex;
+};
+
+// Build the signing-key locator from a parsed ctx envelope. Reads the frozen
+// kid and the x5chain entry; when a leaf cert is embedded, parses it for its
+// CN and SubjectKeyIdentifier. May throw std::runtime_error on malformed CBOR
+// shapes (protected header or x5chain) or invalid DER X.509 in the embedded leaf.
+[[nodiscard]] SigningKeyLocator extract_signing_key_locator(const CtxEnvelope& env);
+
 // Verify ES384 (raw r||s, 96B) over `tbs` against the key in `cert_der`.
 // Input must already be raw — use require_raw_es384_signature() to validate
 // externally supplied input.

@@ -9,12 +9,14 @@
 #pragma once
 
 #include "cose_utils.h"
+#include "x509_utils.h"  // sha384_of_spki
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
+#include <openssl/x509v3.h>
 
 #include <atomic>
 #include <cstdint>
@@ -53,11 +55,14 @@ inline PkeyPtr make_ec_key(const char* curve = "P-384") {
 //   issuer_cn   : when issuer_key != nullptr, sets issuer CN. Ignored for
 //                 self-signed (issuer name == subject name).
 //   issuer_key  : signs the cert. nullptr => self-signed with subject_key.
+//   with_ski    : when true, adds a SubjectKeyIdentifier ("hash") extension
+//                 and promotes the cert to v3 so the extension is encoded.
 // All string entries use MBSTRING_UTF8 to preserve non-ASCII CNs.
 inline X509Ptr make_cert(const std::optional<std::string>& subject_cn,
                          EVP_PKEY*                         subject_key,
                          const std::optional<std::string>& issuer_cn = std::nullopt,
-                         EVP_PKEY*                         issuer_key = nullptr) {
+                         EVP_PKEY*                         issuer_key = nullptr,
+                         bool                              with_ski   = false) {
     X509Ptr cert{X509_new()};
     if (!cert) throw std::runtime_error("X509_new failed");
     ASN1_INTEGER_set(X509_get_serialNumber(cert.get()), 1);
@@ -91,6 +96,27 @@ inline X509Ptr make_cert(const std::optional<std::string>& subject_cn,
         issuer_name = tmp;
     }
     X509_set_issuer_name(cert.get(), issuer_name);
+    if (with_ski) {
+        // v3 required to carry extensions.
+        if (X509_set_version(cert.get(), 2) != 1) {
+            throw std::runtime_error("X509_set_version(v3) failed");
+        }
+        // Match the project's SHA-384 SubjectKeyIdentifier (see genkey) instead
+        // of OpenSSL's SHA-1 "hash" form, which is unavailable under FIPS.
+        const std::vector<std::uint8_t> ski = sha384_of_spki(subject_key);
+        ASN1_OCTET_STRING* os = ASN1_OCTET_STRING_new();
+        if (!os || ASN1_OCTET_STRING_set(os, ski.data(),
+                                         static_cast<int>(ski.size())) != 1) {
+            if (os) ASN1_OCTET_STRING_free(os);
+            throw std::runtime_error("ASN1_OCTET_STRING_set(SKI) failed");
+        }
+        const int add_rc = X509_add1_ext_i2d(
+            cert.get(), NID_subject_key_identifier, os, /*crit=*/0, X509V3_ADD_DEFAULT);
+        ASN1_OCTET_STRING_free(os);
+        if (add_rc != 1) {
+            throw std::runtime_error("X509_add1_ext_i2d(SubjectKeyIdentifier) failed");
+        }
+    }
     if (X509_sign(cert.get(), signing_key, EVP_sha384()) == 0) {
         throw std::runtime_error("X509_sign failed");
     }
