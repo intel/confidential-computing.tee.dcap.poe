@@ -24,6 +24,9 @@ inline constexpr std::string_view kDefaultConfigFileName = "poe-gen-tool.cfg";
 /// Default output file name for `generate`.
 inline constexpr std::string_view kDefaultOutputFileName = "poe.ctx.cbor";
 
+/// Default signed-CoRIM output file name for the `issue` meta-command.
+inline constexpr std::string_view kDefaultSignedCorimFileName = "poe.signed.corim";
+
 /// Number of seconds in a day.
 inline constexpr int kSecondsPerDay = 86400;
 

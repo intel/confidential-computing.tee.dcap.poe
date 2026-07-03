@@ -23,6 +23,7 @@ enum class Command {
     kCatSig,
     kSign,
     kGenkey,
+    kIssue,
     kVersion,
 };
 
@@ -43,6 +44,8 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
         command = Command::kSign;
     } else if (token == "genkey") {
         command = Command::kGenkey;
+    } else if (token == "issue") {
+        command = Command::kIssue;
     } else if (token == "version") {
         command = Command::kVersion;
     } else {
