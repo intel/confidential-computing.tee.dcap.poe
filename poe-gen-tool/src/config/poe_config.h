@@ -7,43 +7,70 @@
 
 #include <optional>
 #include <string>
-
-#include "inc/constants.h"
+#include <vector>
 
 namespace intel::tools::poe {
 
-/**
- * Configuration loaded from poe-gen-tool.yml.
- *
- * Example YAML:
- *   signer_name: "Intel Corporation"
- *   owner: "My Platform Owner"
- *   validity_days: 365
- *   kid: "my-signing-key-id"
- *   distribution_url: "https://example.com/corim"   # optional
- */
-struct PoeConfig {
-    std::string signerName;
-    std::string owner;
-    int         validityDays = constants::kDefaultValidityDays;
-    std::string kid;
-    std::optional<std::string> distributionUrl;
-    // Optional signer identity sources (YAML keys: pubkey_file, cert_file,
-    // cert_chain_file). When set, the generate command derives `kid` (and
-    // optionally `signerName`) from these files; see GenerateParams.
-    std::optional<std::string> pubkeyFile;
-    std::optional<std::string> certFile;
-    std::optional<std::string> certChainFile;
+/// `script:` sub-section shared by the `sign` and `verify-prids` sections.
+/// `timeoutSeconds` is left unset here so each consumer can apply its own
+/// section default (sign: 30, verify-prids: 10).
+struct ScriptConfig {
+    std::optional<int>       timeoutSeconds;
+    std::vector<std::string> passthroughEnv;
 };
 
-/**
- * Load configuration from a YAML file.
- *
- * If the file does not exist the function returns a default-constructed
- * PoeConfig (all strings empty, validityDays = 365).
- *
- * Throws std::runtime_error on YAML parse errors.
- */
+/// `signer:` section. `kid` defaults to "auto", meaning derive from the
+/// resolved x5chain leaf or public key.
+struct SignerConfig {
+    std::optional<std::string> x5chain;
+    std::optional<std::string> pubkey;
+    std::optional<std::string> name;
+    std::string                kid = "auto";
+};
+
+/// `endorsement:` section. `lifetimeDays` and `notAfter` are mutually
+/// exclusive; the loader rejects a file that sets both.
+struct EndorsementConfig {
+    std::optional<std::string> ownerName;
+    std::optional<std::string> notBefore;
+    std::optional<int>         lifetimeDays;
+    std::optional<std::string> notAfter;
+    std::optional<std::string> refreshUri;
+};
+
+/// `sign:` section.
+struct SignConfig {
+    std::optional<std::string> signatureProvider;
+    ScriptConfig               script;
+};
+
+/// `verify-prids:` section.
+struct VerifyPridsConfig {
+    std::optional<std::string> trustedPridProvider;
+    std::optional<std::string> pcmTrustAnchor;
+    ScriptConfig               script;
+};
+
+/// Parsed poe-gen-tool configuration.
+struct PoeConfig {
+    SignerConfig      signer;
+    EndorsementConfig endorsement;
+    SignConfig        sign;
+    VerifyPridsConfig verifyPrids;
+};
+
+/// Load and validate a configuration file.
+///
+/// The file must be a single YAML mapping carrying `config-schema-version: 1`.
+/// Unknown top-level sections and unknown keys within known sections are all
+/// collected and reported in one pass. Throws std::runtime_error on any schema
+/// violation, parse error, or wrong scalar type.
 PoeConfig load_poe_config(const std::string& path);
+
+/// Resolve the configuration file path from the environment and build-time
+/// search order: $POE_GEN_TOOL_CONFIG, then the packaged POE_DEFAULT_CONFIG
+/// location (or, when that is empty, a path next to the executable). Returns
+/// the first candidate that exists, or an empty string when none do.
+std::string resolve_config_path();
 
 }  // namespace intel::tools::poe

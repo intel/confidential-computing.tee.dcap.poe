@@ -1,0 +1,41 @@
+# =============================================================================
+# Sample configuration for `poe-gen-tool`.
+#
+# Copy this file to `poe-gen-tool.cfg` and point the tool at it via
+# $POE_GEN_TOOL_CONFIG or `-c/--config FILE`. Any field can also be overridden
+# on the command line; CLI flags take precedence over values read from here.
+#
+# The file is a single YAML 1.2 mapping. Unknown sections or keys are rejected.
+# =============================================================================
+
+# Required. Selects the configuration schema; only `1` is accepted.
+config-schema-version: 1
+
+signer:
+  # Human-readable name placed in the COSE signer-name header. Falls back to
+  # the x5chain leaf subject CN when omitted.
+  name: "Intel Corporation"
+
+  # COSE key-id: hex-encoded SHA-384 of the signing public key (96 hex chars).
+  # Leave as "auto" to derive it from x5chain/pubkey below.
+  kid: "auto"
+
+  # Signer identity source (mutually exclusive). When set, `kid` is derived as
+  # SHA-384 of the SubjectPublicKeyInfo (RFC 9360 §2).
+  #   x5chain: PEM bundle in leaf-to-root order, embedded as COSE x5chain.
+  #   pubkey:  PEM signer public key.
+  # x5chain: "/path/to/chain.pem"
+  # pubkey:  "/path/to/signer_pub.pem"
+
+endorsement:
+  # CoMID `tee.owner-name` (mval -401) — the platform owner. Default: <signer.name>.
+  owner-name: "My Platform Owner"
+
+  # Validity window. `lifetime-days` and `not-after` are mutually exclusive.
+  not-before:    null          # RFC 3339 timestamp, e.g. "2026-01-01T00:00:00Z"; null = generation time.
+  lifetime-days: 1825          # optional, ~P5Y; default 1825. XOR not-after.
+  # not-after:  "2031-01-01T00:00:00Z"   # absolute RFC 3339 end; XOR lifetime-days.
+
+  # Optional URI for the COSE refresh-uri header; may embed a {PIID} token.
+  # refresh-uri: "https://example.com/corim/{PIID}"
+

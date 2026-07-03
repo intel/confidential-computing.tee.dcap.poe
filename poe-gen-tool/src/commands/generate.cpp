@@ -95,24 +95,26 @@ ExitCode run_generate(const GenerateParams& params) {
     using cbor_helpers::serialize;
 
 
-    // Distinguish an explicit --config from the implicit default so that
+    // Distinguish an explicit --config from the resolved default so that
     // a typoed user-supplied path produces a clear diagnostic instead of
-    // silently falling back to defaults.
+    // silently falling back to defaults. When no path resolves, the built-in
+    // defaults apply and no file is loaded.
     const bool config_explicit = !params.configFile.empty();
-    const std::string config_path = config_explicit
-        ? params.configFile
-        : std::string{constants::kDefaultConfigFileName};
+    const std::string config_path =
+        config_explicit ? params.configFile : resolve_config_path();
     if (config_explicit && !std::filesystem::exists(config_path)) {
         std::cerr << "[ERROR]: --config file '" << config_path
                   << "' does not exist\n";
         return ExitCode::Input;
     }
     PoeConfig cfg;
-    try {
-        cfg = load_poe_config(config_path);
-    } catch (const std::exception& e) {
-        std::cerr << "[ERROR]: Failed to load config: " << e.what() << '\n';
-        return ExitCode::Input;
+    if (!config_path.empty()) {
+        try {
+            cfg = load_poe_config(config_path);
+        } catch (const std::exception& e) {
+            std::cerr << "[ERROR]: Failed to load config: " << e.what() << '\n';
+            return ExitCode::Input;
+        }
     }
 
     // (a) signing identity sources: --x5chain XOR --pubkey
@@ -129,30 +131,38 @@ ExitCode run_generate(const GenerateParams& params) {
     }
 
     // (c) config-side XOR for identity sources mirrors (a).
-    if (cfg.pubkeyFile.has_value() && cfg.certChainFile.has_value() &&
+    if (cfg.signer.x5chain.has_value() && cfg.signer.pubkey.has_value() &&
         params.x5chainFile.empty() && params.pubkeyFile.empty()) {
-        std::cerr << "[ERROR]: config sets both signer x5chain (cert_chain_file)"
-                     " and pubkey (pubkey_file); these are mutually exclusive\n";
+        std::cerr << "[ERROR]: config sets both signer.x5chain and "
+                     "signer.pubkey; these are mutually exclusive\n";
         return ExitCode::Input;
     }
 
     std::string signer_name = params.signerName.empty()
-        ? cfg.signerName : params.signerName;
+        ? cfg.signer.name.value_or(std::string{}) : params.signerName;
     std::string owner_name  = params.ownerName.empty()
-        ? cfg.owner      : params.ownerName;
-    const std::string explicit_kid = params.kid.empty()
-        ? cfg.kid        : params.kid;
+        ? cfg.endorsement.ownerName.value_or(std::string{}) : params.ownerName;
+    // signer.kid defaults to "auto", which means derive rather than supply.
+    const std::string config_kid =
+        cfg.signer.kid == "auto" ? std::string{} : cfg.signer.kid;
+    const std::string explicit_kid =
+        params.kid.empty() ? config_kid : params.kid;
     std::string refresh_uri = params.refreshUri.empty()
-        ? cfg.distributionUrl.value_or(std::string{})
+        ? cfg.endorsement.refreshUri.value_or(std::string{})
         : params.refreshUri;
 
-    // Signer identity sources: CLI > config.
-    const std::string x5chain_path = !params.x5chainFile.empty()
+    // Signer identity sources follow strict CLI > config precedence. The
+    // x5chain and pubkey sources form a single identity tier, so when the CLI
+    // supplies either of them it fully overrides the config identity (both
+    // fields) instead of mixing a CLI source with the other source from config.
+    const bool cli_supplies_identity =
+        !params.x5chainFile.empty() || !params.pubkeyFile.empty();
+    const std::string x5chain_path = cli_supplies_identity
         ? params.x5chainFile
-        : cfg.certChainFile.value_or(cfg.certFile.value_or(std::string{}));
-    const std::string pubkey_path = !params.pubkeyFile.empty()
+        : cfg.signer.x5chain.value_or(std::string{});
+    const std::string pubkey_path = cli_supplies_identity
         ? params.pubkeyFile
-        : cfg.pubkeyFile.value_or(std::string{});
+        : cfg.signer.pubkey.value_or(std::string{});
 
     if (!x5chain_path.empty() && !pubkey_path.empty()) {
         std::cerr << "[ERROR]: a signing chain and a bare public key are both "
@@ -256,14 +266,15 @@ ExitCode run_generate(const GenerateParams& params) {
     }
 
     if (signer_name.empty()) {
-        std::cerr << "[ERROR]: signer-name is required; set 'signer_name' in "
-                  << config_path << ", pass --signer-name, or supply "
-                                    "--x5chain with a CN in the leaf subject\n";
+        std::cerr << "[ERROR]: signer-name is required; set 'signer.name' in "
+                     "the config, pass --signer-name, or supply --x5chain with "
+                     "a CN in the leaf subject\n";
         return ExitCode::Input;
     }
     if (owner_name.empty()) {
-        std::cerr << "[ERROR]: owner-name is required; set 'owner' in "
-                  << config_path << " or pass --owner-name\n";
+        std::cerr << "[ERROR]: owner-name is required; set "
+                     "'endorsement.owner-name' in the config or pass "
+                     "--owner-name\n";
         return ExitCode::Input;
     }
 
@@ -278,26 +289,43 @@ ExitCode run_generate(const GenerateParams& params) {
     std::time_t issue_ts = 0;
     std::time_t exp_ts   = 0;
     try {
-        issue_ts = params.notBefore.empty()
+        const std::string not_before = !params.notBefore.empty()
+            ? params.notBefore
+            : cfg.endorsement.notBefore.value_or(std::string{});
+        issue_ts = not_before.empty()
             ? std::time(nullptr)
-            : parse_iso_date(params.notBefore);
+            : parse_iso_date(not_before);
 
-        if (!params.notAfter.empty()) {
-            exp_ts = parse_iso_date(params.notAfter);
-        } else if (params.lifetimeDaysSet) {
-            if (params.lifetimeDays <= 0 ||
-                params.lifetimeDays > constants::kMaxValidityDays) {
+        auto from_lifetime = [&](int days, const char* source) -> ExitCode {
+            if (days <= 0 || days > constants::kMaxValidityDays) {
                 return report_error(
-                    "--lifetime-days must be in range 1.." +
+                    std::string(source) + " must be in range 1.." +
                         std::to_string(constants::kMaxValidityDays),
                     ExitCode::Input);
             }
             exp_ts = issue_ts +
-                     static_cast<std::time_t>(params.lifetimeDays) *
-                         constants::kSecondsPerDay;
+                     static_cast<std::time_t>(days) * constants::kSecondsPerDay;
+            return ExitCode::Success;
+        };
+
+        if (!params.notAfter.empty()) {
+            exp_ts = parse_iso_date(params.notAfter);
+        } else if (params.lifetimeDaysSet) {
+            if (auto rc = from_lifetime(params.lifetimeDays, "--lifetime-days");
+                rc != ExitCode::Success) {
+                return rc;
+            }
+        } else if (cfg.endorsement.notAfter.has_value()) {
+            exp_ts = parse_iso_date(*cfg.endorsement.notAfter);
+        } else if (cfg.endorsement.lifetimeDays.has_value()) {
+            if (auto rc = from_lifetime(*cfg.endorsement.lifetimeDays,
+                                        "endorsement.lifetime-days");
+                rc != ExitCode::Success) {
+                return rc;
+            }
         } else {
             exp_ts = issue_ts +
-                     static_cast<std::time_t>(cfg.validityDays) *
+                     static_cast<std::time_t>(constants::kDefaultLifetimeDays) *
                          constants::kSecondsPerDay;
         }
     } catch (const std::exception& e) {

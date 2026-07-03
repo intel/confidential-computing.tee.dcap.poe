@@ -17,9 +17,9 @@
 
 namespace intel::tools::poe::constants {
 
-/// Default config file name looked up in the current working directory when
-/// the user does not pass --config.
-inline constexpr std::string_view kDefaultConfigFileName = "poe-gen-tool.yml";
+/// Default config file basename looked up next to the executable in a
+/// portable install when neither --config nor $POE_GEN_TOOL_CONFIG is set.
+inline constexpr std::string_view kDefaultConfigFileName = "poe-gen-tool.cfg";
 
 /// Default output file name for `generate`.
 inline constexpr std::string_view kDefaultOutputFileName = "poe.ctx.cbor";
@@ -27,10 +27,11 @@ inline constexpr std::string_view kDefaultOutputFileName = "poe.ctx.cbor";
 /// Number of seconds in a day.
 inline constexpr int kSecondsPerDay = 86400;
 
-/// Default validity period (in days) when `validity_days` is not set.
-inline constexpr int kDefaultValidityDays = 365;
+/// Default endorsement lifetime (in days, ~P5Y) when neither --lifetime-days,
+/// --not-after, nor a config value is given.
+inline constexpr int kDefaultLifetimeDays = 1825;
 
-/// ~100 years sanity ceiling for `validity_days`.
+/// ~100 years sanity ceiling for an endorsement lifetime in days.
 inline constexpr int kMaxValidityDays = 36500;
 
 /// Maximum total DER size (in bytes) accepted for the x5chain bundle.
@@ -59,8 +60,8 @@ inline constexpr std::string_view kX5ChainDeferredMarker = "x5chain-deferred";
 #endif
 inline constexpr std::string_view kToolVersion = POE_VERSION;
 
-static_assert(kDefaultValidityDays > 0 &&
-                  kDefaultValidityDays <= kMaxValidityDays,
-              "kDefaultValidityDays must be a valid validity_days value");
+static_assert(kDefaultLifetimeDays > 0 &&
+                  kDefaultLifetimeDays <= kMaxValidityDays,
+              "kDefaultLifetimeDays must be a valid lifetime-days value");
 
 }  // namespace intel::tools::poe::constants

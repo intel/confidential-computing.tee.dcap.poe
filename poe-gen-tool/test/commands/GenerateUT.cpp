@@ -113,103 +113,6 @@ TEST(GenerateParseTest, LifetimeDaysFlag_NotSet_DiscriminatorFalse) {
     EXPECT_FALSE(std::get<ParsedOptions>(r).generate.lifetimeDaysSet);
 }
 
-class ConfigTest : public ::testing::Test {
-protected:
-    std::filesystem::path tmpDir;
-    std::filesystem::path cfgPath;
-
-    void SetUp() override {
-        tmpDir  = std::filesystem::temp_directory_path() / "poe_config_test";
-        std::filesystem::create_directories(tmpDir);
-        cfgPath = tmpDir / "poe-gen-tool.yml";
-    }
-    void TearDown() override {
-        std::filesystem::remove_all(tmpDir);
-    }
-    void writeConfig(const std::string& content) {
-        std::ofstream f(cfgPath);
-        f << content;
-    }
-};
-
-TEST_F(ConfigTest, MissingFile_ReturnsDefaults) {
-    const auto cfg = load_poe_config((tmpDir / "nonexistent.yml").string());
-    EXPECT_TRUE(cfg.signerName.empty());
-    EXPECT_TRUE(cfg.owner.empty());
-    EXPECT_EQ(cfg.validityDays, 365);
-    EXPECT_FALSE(cfg.distributionUrl.has_value());
-}
-
-TEST_F(ConfigTest, FullConfig_ParsedCorrectly) {
-    writeConfig(
-        "signer_name: Intel Corporation\n"
-        "owner: My Owner\n"
-        "validity_days: 730\n"
-        "kid: my-key\n"
-        "distribution_url: https://example.com/corim\n");
-
-    const auto cfg = load_poe_config(cfgPath.string());
-    EXPECT_EQ(cfg.signerName,   "Intel Corporation");
-    EXPECT_EQ(cfg.owner,        "My Owner");
-    EXPECT_EQ(cfg.validityDays, 730);
-    EXPECT_EQ(cfg.kid,          "my-key");
-    ASSERT_TRUE(cfg.distributionUrl.has_value());
-    EXPECT_EQ(*cfg.distributionUrl, "https://example.com/corim");
-}
-
-TEST_F(ConfigTest, PartialConfig_MissingKeysAreDefault) {
-    writeConfig("signer_name: Partial Signer\nkid: k1\n");
-    const auto cfg = load_poe_config(cfgPath.string());
-    EXPECT_EQ(cfg.signerName,   "Partial Signer");
-    EXPECT_TRUE(cfg.owner.empty());
-    EXPECT_EQ(cfg.validityDays, 365);
-    EXPECT_FALSE(cfg.distributionUrl.has_value());
-}
-
-TEST_F(ConfigTest, InvalidYaml_ThrowsRuntimeError) {
-    writeConfig("signer_name: [\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, NonPositiveValidityDays_Throws) {
-    writeConfig("signer_name: s\nowner: o\nkid: k\nvalidity_days: 0\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, ValidityDaysAtMax_Accepted) {
-    writeConfig("signer_name: s\nowner: o\nkid: k\nvalidity_days: "
-                + std::to_string(constants::kMaxValidityDays) + "\n");
-    const auto cfg = load_poe_config(cfgPath.string());
-    EXPECT_EQ(cfg.validityDays, constants::kMaxValidityDays);
-}
-
-TEST_F(ConfigTest, ValidityDaysOneAboveMax_Throws) {
-    writeConfig("signer_name: s\nowner: o\nkid: k\nvalidity_days: "
-                + std::to_string(constants::kMaxValidityDays + 1) + "\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, NonMapTopLevel_Throws) {
-    writeConfig("- just\n- a\n- sequence\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, ValidityDaysNotInt_ThrowsRuntimeError) {
-    writeConfig("signer_name: s\nowner: o\nkid: k\nvalidity_days: \"abc\"\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, SignerNameWrongType_ThrowsRuntimeError) {
-    writeConfig("signer_name: [a, b, c]\nowner: o\nkid: k\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
-TEST_F(ConfigTest, DistributionUrlWrongType_ThrowsRuntimeError) {
-    writeConfig("signer_name: s\nowner: o\nkid: k\n"
-                "distribution_url: {nested: map}\n");
-    EXPECT_THROW(load_poe_config(cfgPath.string()), std::runtime_error);
-}
-
 class GenerateTest : public ::testing::Test {
 protected:
     std::filesystem::path tmpDir;
@@ -238,11 +141,14 @@ protected:
     }
 
     std::string write_config() {
-        const auto path = (tmpDir / "poe-gen-tool.yml").string();
+        const auto path = (tmpDir / "poe-gen-tool.cfg").string();
         std::ofstream f(path);
-        f << "signer_name: Test Signer\n"
-          << "owner: Test Owner\n"
-          << "kid: \"" << kValidKidHex << "\"\n";
+        f << "config-schema-version: 1\n"
+          << "signer:\n"
+          << "  name: Test Signer\n"
+          << "  kid: \"" << kValidKidHex << "\"\n"
+          << "endorsement:\n"
+          << "  owner-name: Test Owner\n";
         return path;
     }
 };
@@ -268,7 +174,9 @@ TEST_F(GenerateTest, MissingSigner_ReturnsError) {
 
     const auto cfg_path = (tmpDir / "no_signer.yml").string();
     std::ofstream f(cfg_path);
-    f << "owner: Owner\nkid: \"" << kValidKidHex << "\"\n";
+    f << "config-schema-version: 1\n"
+      << "endorsement:\n  owner-name: Owner\n"
+      << "signer:\n  kid: \"" << kValidKidHex << "\"\n";
     f.close();
 
     GenerateParams gp;
@@ -432,7 +340,9 @@ TEST_F(GenerateTest, KidWrongLength_ReturnsError) {
     const auto cfg_path = (tmpDir / "bad_kid.yml").string();
     {
         std::ofstream f(cfg_path);
-        f << "signer_name: s\nowner: o\nkid: short\n";
+        f << "config-schema-version: 1\n"
+          << "signer:\n  name: s\n  kid: short\n"
+          << "endorsement:\n  owner-name: o\n";
     }
     GenerateParams gp;
     gp.inputFile  = ids_path;
@@ -447,7 +357,9 @@ TEST_F(GenerateTest, KidNonHex_ReturnsError) {
     const auto cfg_path = (tmpDir / "nonhex_kid.yml").string();
     {
         std::ofstream f(cfg_path);
-        f << "signer_name: s\nowner: o\nkid: \"" << non_hex_kid << "\"\n";
+        f << "config-schema-version: 1\n"
+          << "signer:\n  name: s\n  kid: \"" << non_hex_kid << "\"\n"
+          << "endorsement:\n  owner-name: o\n";
     }
     GenerateParams gp;
     gp.inputFile  = ids_path;
@@ -1003,6 +915,46 @@ TEST_F(SignerResolutionTest, PubkeyAndX5chain_MutuallyExclusive_Fails) {
     gp.signerName  = "Anything";
 
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
+}
+
+// A CLI-supplied identity source must override the whole config identity tier.
+// Here the CLI provides --x5chain while the config sets the other source
+// (signer.pubkey); the config value must be ignored rather than tripping the
+// identity mutual-exclusion check.
+TEST_F(SignerResolutionTest, CliX5chainOverridesConfigPubkey_Success) {
+    th::PkeyPtr chainKey;
+    auto gp = base_params();
+    gp.x5chainFile = write_single_cert_chain(
+        "leaf.pem", std::string("Chain CN Signer"), chainKey);
+
+    const auto cfg_path = (tmpDir / "poe-gen-tool.cfg").string();
+    std::ofstream cfg(cfg_path);
+    cfg << "config-schema-version: 1\n"
+        << "signer:\n"
+        << "  pubkey: /nonexistent/config-pubkey.pem\n";
+    cfg.close();
+    gp.configFile = cfg_path;
+
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
+}
+
+// Mirror of the above: the CLI provides --pubkey while the config sets
+// signer.x5chain. The config chain must be ignored.
+TEST_F(SignerResolutionTest, CliPubkeyOverridesConfigX5chain_Success) {
+    th::PkeyPtr key;
+    auto gp = base_params();
+    gp.pubkeyFile = write_pubkey("pub.pem", key);
+    gp.signerName = "Explicit Signer";
+
+    const auto cfg_path = (tmpDir / "poe-gen-tool.cfg").string();
+    std::ofstream cfg(cfg_path);
+    cfg << "config-schema-version: 1\n"
+        << "signer:\n"
+        << "  x5chain: /nonexistent/config-chain.pem\n";
+    cfg.close();
+    gp.configFile = cfg_path;
+
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {

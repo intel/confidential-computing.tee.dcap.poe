@@ -65,7 +65,8 @@ cxxopts::Options create_generate_options() {
         "         [-o|--out <file>] <platform_identifiers.json>");
     options.add_options()
         ("h,help",           "Show this help message")
-        ("c,config",         "Config YAML file (default: ./poe-gen-tool.yml)",
+        ("c,config",         "Config file (default: $POE_GEN_TOOL_CONFIG, then the"
+                             " packaged location, then next to the executable)",
          cxxopts::value<std::string>())
         ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
@@ -117,14 +118,18 @@ void show_generate_usage(const cxxopts::Options& options) {
               << " generate -x chain.pem --refresh-uri 'https://corim.example.com/{PIID}'"
                  " platform_identifiers.json\n\n";
     std::cout << "Config file:\n"
-              << "  Create poe-gen-tool.yml in the working directory (or pass\n"
-              << "  --config FILE) with at least the following keys:\n"
-              << "    signer_name:   \"Intel Corporation\"\n"
-              << "    owner:         \"Platform Owner\"\n"
-              << "    kid:           \"<96 hex chars: SHA-384 of the signing public key>\"\n"
-              << "    validity_days: 365      # optional, default 365\n"
+              << "  A single YAML mapping carrying 'config-schema-version: 1'.\n"
+              << "  It is located via $POE_GEN_TOOL_CONFIG, then the packaged\n"
+              << "  location, or passed with --config FILE. Example:\n"
+              << "    config-schema-version: 1\n"
+              << "    signer:\n"
+              << "      name: \"Intel Corporation\"\n"
+              << "      kid:  \"<96 hex chars: SHA-384 of the signing public key>\"\n"
+              << "    endorsement:\n"
+              << "      owner-name:    \"Platform Owner\"\n"
+              << "      lifetime-days: 1825   # optional, default 1825\n"
               << "  A fully-commented template is shipped at\n"
-              << "  poe-gen-tool/poe-gen-tool.yml.sample — copy it and edit.\n\n";
+              << "  poe-gen-tool/poe-gen-tool.cfg.sample — copy it and edit.\n\n";
 }
 
 // Subparser for the "extract" command (delta on top of global params).

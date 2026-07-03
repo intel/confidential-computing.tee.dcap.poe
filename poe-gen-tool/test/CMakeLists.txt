@@ -31,6 +31,7 @@ add_executable(PoeGenToolTests
     KeyLoaderUT.cpp
     CertChainUT.cpp
     CborHelpersUT.cpp
+    config/PoeConfigUT.cpp
     commands/ExtractUT.cpp
     commands/GenerateUT.cpp
     commands/DeriveTbsUT.cpp

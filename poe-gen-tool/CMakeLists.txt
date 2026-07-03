@@ -197,6 +197,13 @@ if(NOT DEFINED POE_VERSION)
     set(POE_VERSION "9.9.9.9-dev")
 endif()
 
+# Compile-time default config location. When empty (the default), the tool
+# falls back to a portable lookup next to the executable; packaging overrides
+# it with the installed conffile path.
+if(NOT DEFINED POE_DEFAULT_CONFIG)
+    set(POE_DEFAULT_CONFIG "")
+endif()
+
 add_library(PoeGenToolUtility STATIC
     src/utility.cpp
     src/cbor_helpers.cpp
@@ -216,6 +223,7 @@ add_library(PoeGenToolUtility STATIC
 )
 
 target_compile_definitions(PoeGenToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
+target_compile_definitions(PoeGenToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_DEFAULT_CONFIG}")
 
 target_include_directories(PoeGenToolUtility PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
