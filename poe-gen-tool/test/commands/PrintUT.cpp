@@ -1,0 +1,327 @@
+/*
+ * Copyright (C) 2026 Intel Corporation. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#include "../ctx_test_helpers.h"
+#include "../pem_test_helpers.h"
+#include "commands/corim_builder.h"
+#include "commands/print.h"
+#include "cbor_helpers.h"
+#include "cose_utils.h"
+
+#include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace intel::tools::poe;
+using namespace intel::tools::poe::test_helpers;
+using nlohmann::json;
+
+namespace {
+
+// Capture everything written to std::cout for the lifetime of the guard.
+struct CoutCapture {
+    std::ostringstream oss;
+    std::streambuf*    old;
+    CoutCapture() : old(std::cout.rdbuf(oss.rdbuf())) {}
+    ~CoutCapture() { std::cout.rdbuf(old); }
+    std::string str() const { return oss.str(); }
+};
+
+// 16-byte legacy PIID with a recognisable byte pattern.
+const std::vector<uint8_t> kPiid = {
+    0xE7, 0x42, 0x7F, 0x98, 0xF0, 0xB4, 0xCB, 0x00,
+    0x16, 0x0B, 0xF0, 0x1C, 0x86, 0x22, 0xD0, 0xC7};
+const std::string kPiidHexUpper = "E7427F98F0B4CB00160BF01C8622D0C7";
+const std::string kOwner        = "Acme Platform Owner";
+const std::string kSigner       = "Intel Signer";
+const std::string kRefreshUri   = "https://example.intel.com/refresh";
+
+std::vector<uint8_t> make_protected_bytes(const std::string& signer = kSigner) {
+    std::vector<uint8_t> kid(48, 0xAB);
+    return cbor_helpers::serialize(
+        build_protected_header_map(kid, signer, kRefreshUri));
+}
+
+std::vector<uint8_t> make_payload_bytes() {
+    return cbor_helpers::serialize(
+        build_tagged_corim(/*issue=*/1700000000, /*exp=*/1800000000, kPiid, kOwner));
+}
+
+class PrintTest : public ::testing::Test {
+protected:
+    std::filesystem::path tmpDir;
+    void SetUp() override    { tmpDir = make_tmp_dir("poe_print_test"); }
+    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+
+    std::filesystem::path write_json(const std::string& name, const std::string& body) {
+        const auto p = tmpDir / name;
+        std::ofstream(p) << body;
+        return p;
+    }
+    std::filesystem::path write_bytes(const std::string& name, const std::vector<uint8_t>& b) {
+        const auto p = tmpDir / name;
+        write_all(p, b);
+        return p;
+    }
+};
+
+}  // namespace
+
+// ─── identifiers ─────────────────────────────────────────────────────────────
+
+TEST_F(PrintTest, Identifiers_Autodetect_PrettyOutput) {
+    const auto p = write_json("ids.json",
+        R"({"syntaxVersion":1,"platformInstanceId":")" + kPiidHexUpper + R"("})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto out = cap.str();
+    EXPECT_NE(out.find("kind: identifiers"), std::string::npos);
+    EXPECT_NE(out.find(kPiidHexUpper), std::string::npos);
+}
+
+TEST_F(PrintTest, Identifiers_LowercaseInput_RendersUppercasePiid) {
+    const auto p = write_json("ids.json",
+        R"({"platformInstanceId":"e7427f98f0b4cb00160bf01c8622d0c7"})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("kind"), "identifiers");
+    EXPECT_EQ(j.at("platformInstanceId"), kPiidHexUpper);
+}
+
+TEST_F(PrintTest, Identifiers_MissingPiid_ReturnsInput) {
+    const auto p = write_json("ids.json", R"({"syntaxVersion":1})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+TEST_F(PrintTest, Identifiers_DeviceIdsSurfaced) {
+    const auto p = write_json("ids.json",
+        R"({"platformInstanceId":")" + kPiidHexUpper +
+        R"(","deviceIds":["aabbccddeeff00112233445566778899"]})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    ASSERT_TRUE(j.contains("deviceIds"));
+    EXPECT_EQ(j.at("deviceIds").at(0), "AABBCCDDEEFF00112233445566778899");
+}
+
+// ─── pcm ─────────────────────────────────────────────────────────────────────
+
+TEST_F(PrintTest, Pcm_Autodetect) {
+    const auto p = write_json("pcm.json",
+        R"({"platformComposition":{"id":"PCM","version":1,"platformInstanceID":")" +
+        kPiidHexUpper + R"("},"signature":"00"})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("kind"), "pcm");
+    EXPECT_EQ(j.at("platformInstanceId"), kPiidHexUpper);
+    EXPECT_TRUE(j.at("signaturePresent").get<bool>());
+}
+
+// ─── ctx ─────────────────────────────────────────────────────────────────────
+
+TEST_F(PrintTest, Ctx_Autodetect_SurfacesFields) {
+    auto leaf = make_ephemeral_cert("PoE Test Leaf");
+    const auto p = write_bytes("poe.ctx.cbor",
+        build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("kind"), "ctx");
+    EXPECT_EQ(j.at("protected").at("algName"), "ES384");
+    EXPECT_EQ(j.at("protected").at("signerName"), kSigner);
+    EXPECT_EQ(j.at("corim").at("platformInstanceId"), kPiidHexUpper);
+    EXPECT_EQ(j.at("corim").at("ownerName"), kOwner);
+    ASSERT_TRUE(j.at("x5chain").at("present").get<bool>());
+    EXPECT_EQ(j.at("x5chain").at("subjects").at(0), "PoE Test Leaf");
+}
+
+TEST_F(PrintTest, Ctx_DeferredX5chain) {
+    const auto p = write_bytes("poe.ctx.cbor",
+        build_ctx_x5chain_deferred(make_protected_bytes(), make_payload_bytes()));
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_TRUE(j.at("x5chain").at("deferred").get<bool>());
+}
+
+// Pretty output must neutralise control bytes in untrusted strings so an
+// attacker-controlled signer name cannot inject ANSI escapes or rewrite lines.
+TEST_F(PrintTest, Ctx_PrettyMode_EscapesControlBytesInSignerName) {
+    const std::string evil_signer = "Evil\x1b[31mName\rHidden";
+    const auto p = write_bytes("poe.ctx.cbor",
+        build_ctx(make_protected_bytes(evil_signer), make_payload_bytes(), {}));
+    PrintParams pp;
+    pp.inputFile = p.string();  // pretty mode (json defaults to false)
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto out = cap.str();
+    EXPECT_EQ(out.find('\x1b'), std::string::npos);          // no raw ESC
+    EXPECT_EQ(out.find('\r'), std::string::npos);            // no raw CR
+    EXPECT_NE(out.find("\\x1b"), std::string::npos);         // escaped ESC
+    EXPECT_NE(out.find("\\x0d"), std::string::npos);         // escaped CR
+}
+
+// ─── tbs ─────────────────────────────────────────────────────────────────────
+TEST_F(PrintTest, Tbs_Autodetect) {
+    const auto tbs = compute_tbs(make_protected_bytes(), make_payload_bytes());
+    const auto p = write_bytes("poe.tbs.cbor", tbs);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("kind"), "tbs");
+    EXPECT_EQ(j.at("corim").at("platformInstanceId"), kPiidHexUpper);
+}
+
+// ─── signed-corim ────────────────────────────────────────────────────────────
+
+TEST_F(PrintTest, SignedCorim_Autodetect_SurfacesFields) {
+    auto leaf = make_ephemeral_cert("Production Leaf");
+    const std::vector<uint8_t> raw_sig(96, 0x11);
+    const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
+                                        make_payload_bytes(), raw_sig);
+    const auto p = write_bytes("poe.signed.corim.cbor", sign1);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("kind"), "signed-corim");
+    EXPECT_TRUE(j.at("signaturePresent").get<bool>());
+    EXPECT_EQ(j.at("signatureBytes"), 96);
+    EXPECT_EQ(j.at("protected").at("algName"), "ES384");
+    EXPECT_EQ(j.at("protected").at("signerName"), kSigner);
+    EXPECT_EQ(j.at("protected").at("refreshUri"), kRefreshUri);
+    EXPECT_EQ(j.at("corim").at("platformInstanceId"), kPiidHexUpper);
+    EXPECT_EQ(j.at("corim").at("ownerName"), kOwner);
+    EXPECT_EQ(j.at("x5chain").at("subjects").at(0), "Production Leaf");
+    EXPECT_FALSE(j.at("x5chain").at("debug").get<bool>());
+}
+
+TEST_F(PrintTest, SignedCorim_DebugLeafMarker) {
+    auto leaf = make_ephemeral_cert("[DEBUG] E2E Signer");
+    const std::vector<uint8_t> raw_sig(96, 0x22);
+    const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
+                                        make_payload_bytes(), raw_sig);
+    const auto p = write_bytes("poe.signed.corim.cbor", sign1);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_TRUE(j.at("x5chain").at("debug").get<bool>());
+}
+
+// ─── --type override + mismatch ──────────────────────────────────────────────
+
+TEST_F(PrintTest, TypeOverride_MatchesArtefact) {
+    const auto p = write_json("ids.json",
+        R"({"platformInstanceId":")" + kPiidHexUpper + R"("})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kIdentifiers;
+    EXPECT_EQ(run_print(pp), ExitCode::Success);
+}
+
+TEST_F(PrintTest, TypeOverride_MismatchReturnsInput) {
+    // identifiers JSON parsed strictly as ctx CBOR must fail with no fallback.
+    const auto p = write_json("ids.json",
+        R"({"platformInstanceId":")" + kPiidHexUpper + R"("})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kCtx;
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+TEST_F(PrintTest, TypeOverride_SignedCorimOnTbs_ReturnsInput) {
+    const auto tbs = compute_tbs(make_protected_bytes(), make_payload_bytes());
+    const auto p = write_bytes("poe.tbs.cbor", tbs);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kSignedCorim;
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+// ─── malformed / unreadable ──────────────────────────────────────────────────
+
+TEST_F(PrintTest, MalformedJson_ReturnsInput) {
+    const auto p = write_json("bad.json", "{ this is not json ");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+TEST_F(PrintTest, MalformedCbor_ReturnsInput) {
+    const auto p = write_bytes("bad.cbor", {0xFF, 0xFE, 0xFD, 0xFC});
+    PrintParams pp;
+    pp.inputFile = p.string();
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+TEST_F(PrintTest, UnreadableFile_ReturnsInput) {
+    PrintParams pp;
+    pp.inputFile = (tmpDir / "does_not_exist.bin").string();
+    EXPECT_EQ(run_print(pp), ExitCode::Input);
+}
+
+// ─── JSON mode contract ──────────────────────────────────────────────────────
+
+TEST_F(PrintTest, JsonMode_EmitsSingleObjectWithKind) {
+    const auto p = write_json("ids.json",
+        R"({"platformInstanceId":")" + kPiidHexUpper + R"("})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());  // must be a single, well-formed object
+    ASSERT_TRUE(j.is_object());
+    EXPECT_TRUE(j.contains("kind"));
+}

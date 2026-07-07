@@ -20,6 +20,7 @@
 #include "commands/derive_tbs.h"
 #include "commands/generate.h"
 #include "commands/genkey.h"
+#include "commands/print.h"
 #include "commands/issue.h"
 #include "inc/exit_codes.h"
 #include "constants.h"
@@ -43,7 +44,7 @@ cxxopts::Options create_root_options() {
     options.add_options()
         ("v,verbose", "Show what is being done")
         ("h,help", "Show command help")
-        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | issue | version",
+        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | print | issue | version",
          cxxopts::value<Command>());
 
     options.parse_positional({"command"});
@@ -281,6 +282,47 @@ void show_sign_usage(const cxxopts::Options& options) {
               << "  Existing output files are overwritten silently.\n";
 }
 
+// Subparser for the "print" command.
+cxxopts::Options create_print_options() {
+    cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
+                             "Intel(R) Platform Ownership Endorsement Generator");
+
+    options.custom_help("print [--type <identifiers|ctx|tbs|signed-corim|pcm>] [--json] <input_file>");
+    options.add_options()
+        ("h,help", "Show this help message")
+        ("t,type",
+         "Artefact family of <input_file> (autodetected when omitted). One of:\n"
+         "  identifiers  : platform_identifiers.json (from extract)\n"
+         "  ctx          : poe.ctx.cbor (unsigned ctx envelope)\n"
+         "  tbs          : poe.tbs.cbor (COSE Sig_Structure)\n"
+         "  signed-corim : poe.signed.corim (COSE_Sign1)\n"
+         "  pcm          : Platform Composition Manifest JSON",
+         cxxopts::value<PrintArtifactType>())
+        ("j,json", "Emit a machine-readable JSON object instead of pretty-printed text")
+        ("input_file", "Artefact to print (JSON or CBOR)",
+         cxxopts::value<std::string>());
+
+    options.parse_positional({"input_file"});
+    options.positional_help("");
+    return options;
+}
+
+void show_print_usage(const cxxopts::Options& options) {
+    std::cout << options.help() << "\n";
+    std::cout << "Examples:\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " print platform_identifiers.json\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " print poe.ctx.cbor\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " print --type signed-corim poe.signed.corim\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR << " print --json poe.signed.corim\n\n";
+    std::cout << "Notes:\n"
+              << "  Performs a structural sanity-check only: it surfaces the\n"
+              << "  structural and identity fields of the artefact (and, for signed\n"
+              << "  CoRIMs, the alg, kid, x5chain subjects, signer-name and\n"
+              << "  rim-validity) but does NOT perform trust-anchor or PKIX path\n"
+              << "  validation. When --type is supplied the input is parsed strictly\n"
+              << "  against that family with no autodetect fallback.\n";
+}
+
 // Stock help with extra examples
 void show_root_usage(const cxxopts::Options& options) {
     std::cout << options.help() << "\n";
@@ -291,6 +333,7 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  cat-sig     Assemble final signed CoRIM from poe.ctx.cbor + external raw signature\n";
     std::cout << "  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)\n";
     std::cout << "  genkey      Generate a debug ES384 chain (root + leaf) for local testing\n";
+    std::cout << "  print       Pretty-print any tool artefact (JSON or CBOR) for inspection\n";
     std::cout << "  issue       Run extract -> generate -> sign in one step (local in-process signing)\n";
     std::cout << "  version     Show tool version\n\n";
     std::cout << "Global options:\n";
@@ -469,7 +512,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     }
 
     if (!rootResult.count("command")) {
-        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, issue, version.\n";
+        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
         show_root_usage(rootOptions);
         return ExitCode::Input;
     }
@@ -723,6 +766,47 @@ void show_extract_usage(const cxxopts::Options& options) {
             return opts;
         }
 
+        case Command::kPrint: {
+            auto printOptions = create_print_options();
+
+            if (rootResult.count("help")) {
+                show_print_usage(printOptions);
+                return ExitCode::Success;
+            }
+
+            try {
+                auto prResult = printOptions.parse(
+                    static_cast<int>(subArgv.size()), subArgv.data());
+
+                if (prResult.count("help")) {
+                    show_print_usage(printOptions);
+                    return ExitCode::Success;
+                }
+
+                if (prResult.count("type") > 1) {
+                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                    return ExitCode::Input;
+                }
+
+                if (!prResult.count("input_file")) {
+                    std::cerr << "Error: Missing input file\n";
+                    show_print_usage(printOptions);
+                    return ExitCode::Input;
+                }
+
+                opts.fileName = prResult["input_file"].as<std::string>();
+                if (prResult.count("type")) {
+                    opts.print.type = prResult["type"].as<PrintArtifactType>();
+                }
+                opts.print.json = prResult.count("json") > 0;
+            } catch (const cxxopts::exceptions::exception& e) {
+                std::cerr << "Error parsing options: " << e.what() << '\n';
+                show_print_usage(printOptions);
+                return ExitCode::Input;
+            }
+            return opts;
+        }
+
         case Command::kIssue: {
             auto issueOptions = create_issue_options();
 
@@ -868,7 +952,7 @@ void show_extract_usage(const cxxopts::Options& options) {
         }
 
         default:
-            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, issue, version.\n";
+            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
             show_root_usage(rootOptions);
             return ExitCode::Input;
     }
@@ -966,6 +1050,15 @@ int main(int argc, const char* argv[]) {
             return static_cast<int>(run_genkey(gkp));
         }
 
+        if (opts.command == Command::kPrint) {
+            PrintParams pp;
+            pp.inputFile = opts.fileName;
+            pp.type      = opts.print.type;
+            pp.json      = opts.print.json;
+            pp.verbose   = opts.verbFlag;
+            return static_cast<int>(run_print(pp));
+        }
+
         if (opts.command == Command::kIssue) {
             if (opts.verbFlag) {
                 std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
@@ -994,7 +1087,7 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command != Command::kExtract) {
-            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, version.\n";
+            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
             return static_cast<int>(ExitCode::Input);
         }
 

@@ -125,4 +125,87 @@ std::array<uint8_t, 16> sha384_truncated_uuidv8(const cbor_item_t* item) {
     return uuid;
 }
 
+// ─── Read-side navigation / accessors ─────────────────────────────────────────
+
+CborItem load(const std::vector<uint8_t>& bytes, std::string_view what) {
+    cbor_load_result lr{};
+    CborItem item(cbor_load(bytes.data(), bytes.size(), &lr));
+    if (lr.error.code != CBOR_ERR_NONE || !item) {
+        throw std::runtime_error(std::string(what) + " is not valid CBOR (libcbor error code " +
+                                 std::to_string(lr.error.code) + ")");
+    }
+    return item;
+}
+
+cbor_item_t* map_get(cbor_item_t* map, int64_t key) {
+    cbor_pair* pairs = cbor_map_handle(map);
+    for (size_t i = 0, n = cbor_map_size(map); i < n; ++i) {
+        cbor_item_t* k = pairs[i].key;
+        const bool hit = key >= 0
+            ? (cbor_isa_uint(k) && cbor_get_int(k) == static_cast<uint64_t>(key))
+            : (cbor_isa_negint(k) && cbor_get_int(k) == static_cast<uint64_t>(-key - 1));
+        if (hit) return pairs[i].value;
+    }
+    return nullptr;
+}
+
+cbor_item_t* map_get_text(cbor_item_t* map, std::string_view label) {
+    cbor_pair* pairs = cbor_map_handle(map);
+    for (size_t i = 0, n = cbor_map_size(map); i < n; ++i) {
+        cbor_item_t* k = pairs[i].key;
+        if (cbor_isa_string(k) && !cbor_string_is_indefinite(k)) {
+            std::string_view kv(reinterpret_cast<const char*>(cbor_string_handle(k)),
+                                cbor_string_length(k));
+            if (kv == label) return pairs[i].value;
+        }
+    }
+    return nullptr;
+}
+
+cbor_item_t* as_map(cbor_item_t* it, std::string_view what) {
+    if (!it || !cbor_isa_map(it)) throw std::runtime_error(std::string(what) + " is not a CBOR map");
+    return it;
+}
+
+cbor_item_t* as_array(cbor_item_t* it, std::string_view what) {
+    if (!it || !cbor_isa_array(it)) throw std::runtime_error(std::string(what) + " is not a CBOR array");
+    return it;
+}
+
+cbor_item_t* arr_at(cbor_item_t* arr, size_t idx, std::string_view what) {
+    if (idx >= cbor_array_size(arr)) throw std::runtime_error(std::string(what) + ": array too short");
+    return cbor_array_handle(arr)[idx];
+}
+
+std::string as_tstr(cbor_item_t* it, std::string_view what) {
+    if (!it || !cbor_isa_string(it) || cbor_string_is_indefinite(it))
+        throw std::runtime_error(std::string(what) + " is not a definite text string");
+    return std::string(reinterpret_cast<const char*>(cbor_string_handle(it)), cbor_string_length(it));
+}
+
+std::vector<uint8_t> as_bstr(cbor_item_t* it, std::string_view what) {
+    if (!it || !cbor_isa_bytestring(it) || cbor_bytestring_is_indefinite(it))
+        throw std::runtime_error(std::string(what) + " is not a definite byte string");
+    const auto* d = cbor_bytestring_handle(it);
+    return std::vector<uint8_t>(d, d + cbor_bytestring_length(it));
+}
+
+cbor_item_t* unwrap_tag(cbor_item_t* it, uint64_t tag, std::string_view what) {
+    if (!it || !cbor_isa_tag(it) || cbor_tag_value(it) != tag)
+        throw std::runtime_error(std::string(what) + ": expected CBOR tag #6." + std::to_string(tag));
+    return cbor_tag_item(it);
+}
+
+std::time_t as_epoch_time(cbor_item_t* it, std::string_view what) {
+    cbor_item_t* inner = unwrap_tag(it, 1, what);
+    if (!cbor_isa_uint(inner)) throw std::runtime_error(std::string(what) + " epoch value is not a uint");
+    return static_cast<std::time_t>(cbor_get_int(inner));
+}
+
+int64_t read_alg(cbor_item_t* it) {
+    if (cbor_isa_uint(it)) return static_cast<int64_t>(cbor_get_int(it));
+    if (cbor_isa_negint(it)) return -1 - static_cast<int64_t>(cbor_get_int(it));
+    throw std::runtime_error("COSE alg label is not an integer");
+}
+
 }  // namespace intel::tools::poe::cbor_helpers

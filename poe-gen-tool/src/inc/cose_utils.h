@@ -55,6 +55,14 @@ struct CtxEnvelope {
 // version-mismatch error.
 [[nodiscard]] CtxEnvelope load_ctx_envelope(const std::string& path);
 
+// As load_ctx_envelope, but parses an already-read byte buffer. `source_label`
+// is used only in error messages (typically the originating file path). Lets a
+// caller that has already read the file (e.g. print autodetection) decode the
+// ctx envelope without a second read of the same path. Throws on any parse,
+// shape, or version-mismatch error.
+[[nodiscard]] CtxEnvelope decode_ctx_envelope(const std::vector<uint8_t>& ctx_bytes,
+                                              const std::string& source_label);
+
 // Read a definite bstr at integer `key`; `what` labels the value in errors.
 [[nodiscard]] std::vector<uint8_t> extract_bstr_at(cbor_item_t* map, uint64_t key,
                                                    std::string_view what);

@@ -11,6 +11,7 @@
 
 #include "commands/extract.h"
 #include "commands/generate.h"
+#include "commands/print.h"
 #include "inc/exit_codes.h"
 
 namespace intel::tools::poe {
@@ -23,6 +24,7 @@ enum class Command {
     kCatSig,
     kSign,
     kGenkey,
+    kPrint,
     kIssue,
     kVersion,
 };
@@ -44,6 +46,8 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
         command = Command::kSign;
     } else if (token == "genkey") {
         command = Command::kGenkey;
+    } else if (token == "print") {
+        command = Command::kPrint;
     } else if (token == "issue") {
         command = Command::kIssue;
     } else if (token == "version") {
@@ -91,6 +95,11 @@ struct ParsedOptions {
         std::string outKey;
         std::string outChain;
     } genkey;
+
+    struct PrintOptions {
+        PrintArtifactType type = PrintArtifactType::kAuto;  // --type override
+        bool              json = false;                     // --json flag
+    } print;
 };
 
 }  // namespace intel::tools::poe

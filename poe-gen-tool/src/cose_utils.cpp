@@ -156,6 +156,11 @@ std::vector<uint8_t> require_raw_es384_signature(const std::vector<uint8_t>& byt
 
 CtxEnvelope load_ctx_envelope(const std::string& path) {
     const auto ctx_bytes = read_file_bytes(path);
+    return decode_ctx_envelope(ctx_bytes, path);
+}
+
+CtxEnvelope decode_ctx_envelope(const std::vector<uint8_t>& ctx_bytes,
+                                const std::string& path) {
     cbor_load_result load_result{};
     CborLoaded ctx(cbor_load(ctx_bytes.data(), ctx_bytes.size(), &load_result));
     if (load_result.error.code != CBOR_ERR_NONE || !ctx) {

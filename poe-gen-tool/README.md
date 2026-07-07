@@ -35,6 +35,7 @@ Commands:
   cat-sig     Assemble the final signed CoRIM from poe.ctx.cbor + external
               raw ECDSA P-384 signature
   sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)
+  print       Pretty-print any tool artefact (JSON or CBOR) for inspection
   version     Show tool version
 
 Global options:
@@ -50,6 +51,7 @@ Examples:
   poe-gen-tool derive-tbs --out poe.tbs.bin poe.ctx.cbor
   poe-gen-tool cat-sig    --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
   poe-gen-tool sign       --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor
+  poe-gen-tool print      poe.signed.corim
   poe-gen-tool version
 ```
 
@@ -375,6 +377,60 @@ Existing destination files are overwritten silently.
 |  1   | Runtime error (I/O, invalid CBOR, missing x5chain, key not on    |
 |      | P-384, key does not match leaf cert, encrypted PEM)              |
 |  2   | CLI usage error (missing/unknown option, wrong argument)         |
+
+
+### `print` Command
+
+```
+Usage:
+  poe-gen-tool print [--type <identifiers|ctx|tbs|signed-corim|pcm>] [--json] <input_file>
+
+Options:
+  -h, --help        Show this help message
+  -t, --type ARG    Artefact family of <input_file> (autodetected when
+                    omitted). One of:
+                      identifiers  : platform_identifiers.json (from extract)
+                      ctx          : poe.ctx.cbor (unsigned ctx envelope)
+                      tbs          : poe.tbs.cbor (COSE Sig_Structure)
+                      signed-corim : poe.signed.corim (COSE_Sign1)
+                      pcm          : Platform Composition Manifest JSON
+  -j, --json        Emit a machine-readable JSON object instead of
+                    pretty-printed text
+
+Examples:
+  poe-gen-tool print platform_identifiers.json
+  poe-gen-tool print poe.ctx.cbor
+  poe-gen-tool print --type signed-corim poe.signed.corim
+  poe-gen-tool print --json poe.signed.corim
+```
+
+`print` is a read-only inspector for every artefact the tool produces or
+consumes. It never modifies its input and performs **no** PKIX path or trust
+validation — it simply decodes the artefact and surfaces its salient fields.
+
+When `--type` is omitted the artefact family is auto-detected by sniffing the
+content (JSON object/array vs. CBOR tag/shape). Supplying `--type` forces a
+strict decode against that family; a structural mismatch is reported as an
+input error (exit code 2) rather than silently falling back.
+
+For a `signed-corim` the tool surfaces the COSE algorithm, `kid`, signer
+name, refresh URI, the `x5chain` subject CNs (in order), the CoRIM validity
+window, the platform-id and owner — and flags a `[DEBUG]` leaf certificate.
+The platform-id (PIID) is always rendered as uppercase, unseparated hex.
+
+With `--json` the command writes a single JSON object whose `kind` field
+names the detected artefact family; this is the machine-readable counterpart
+of the default pretty-printed rendering and keeps `stdout` free of any
+progress chatter (use `--verbose` to send diagnostics to `stderr`).
+
+#### Exit codes
+
+| Code | Meaning                                                          |
+|:----:|------------------------------------------------------------------|
+|  0   | Success (artefact decoded and printed)                           |
+|  2   | Input error (missing/unreadable file, malformed artefact,        |
+|      | `--type` mismatch, CLI usage error)                              |
+|  4   | Internal error (unexpected rendering failure)                    |
 
 
 The output includes a `syntaxVersion` field (currently `1`) that identifies the format version.

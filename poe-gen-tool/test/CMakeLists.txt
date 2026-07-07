@@ -38,6 +38,7 @@ add_executable(PoeGenToolTests
     commands/CatSigUT.cpp
     commands/SignUT.cpp
     commands/GenkeyUT.cpp
+    commands/PrintUT.cpp
     commands/IssueUT.cpp
 )
 
