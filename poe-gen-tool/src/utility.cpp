@@ -634,7 +634,7 @@ std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper) {
 std::string iso_utc(std::time_t t) {
     struct tm tm_utc{};
     if (gmtime_r(&t, &tm_utc) == nullptr) return std::to_string(t);
-    char buf[32];
+    char buf[64];
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02dT%02d:%02d:%02dZ",
                   tm_utc.tm_year + 1900, tm_utc.tm_mon + 1, tm_utc.tm_mday,
                   tm_utc.tm_hour, tm_utc.tm_min, tm_utc.tm_sec);

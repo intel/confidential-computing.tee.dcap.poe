@@ -26,11 +26,11 @@ make
 popd
 
 mkdir "${rel_dir_name}"
-if [ ! -f "${ROOT_DIR}/poe-gen-tool/build/bin/poe-gen-tool" ]; then
+if [ ! -f "${ROOT_DIR}/build/Release/bin/poe-gen-tool" ]; then
     echo "ERROR: poe-gen-tool not found"
     exit 1
 fi
-cp "${ROOT_DIR}/poe-gen-tool/build/bin/poe-gen-tool" "${rel_dir_name}"
+cp "${ROOT_DIR}/build/Release/bin/poe-gen-tool" "${rel_dir_name}"
 cp "${ROOT_DIR}/poe-gen-tool/README.md" "${rel_dir_name}"
 cp "${ROOT_DIR}/License.txt" "${rel_dir_name}"
 mkdir -p "${rel_dir_name}/schemas"

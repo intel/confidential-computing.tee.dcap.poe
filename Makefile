@@ -16,32 +16,14 @@ endif
 # packaging scripts. When POE_VERSION is provided by the caller (e.g. CI),
 # that value is used instead.
 POE_DEFAULT_VERSION := 9.9.9.9-dev
-POE_GEN_TOOL_VERSION ?= $(if $(POE_VERSION),$(POE_VERSION),$(POE_DEFAULT_VERSION))
+POE_VERSION ?= $(POE_DEFAULT_VERSION)
 
-CMAKE_POE_VERSION_FLAG = -DPOE_VERSION=$(POE_GEN_TOOL_VERSION)
+BUILD_DIR  := build/$(CMAKE_BUILD_TYPE)
+COVERAGE_DIR := build-coverage
+COVERAGE_OUT_DIR := $(COVERAGE_DIR)/coverage
+COVERAGE_INFO := $(COVERAGE_DIR)/coverage.info
 
-.PHONY: build poe-gen-tool
-build: poe-gen-tool
-
-poe-gen-tool:
-	@cmake -S poe-gen-tool -B poe-gen-tool/build -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
-		-DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
-		$(CMAKE_POE_VERSION_FLAG) \
-		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
-	@cmake --build poe-gen-tool/build || { echo "Build failed!"; exit 1; }
-
-.PHONY: test test-poe-gen-tool
-test: test-poe-gen-tool
-
-test-poe-gen-tool: poe-gen-tool
-	@cd poe-gen-tool/build && ctest --output-on-failure || { echo "Tests failed!"; exit 1; }
-
-# Code coverage (gcov/lcov). Components are auto-discovered from poe-*-tool dirs.
-COVERAGE_COMPONENTS := $(patsubst %/CMakeLists.txt,%,$(wildcard poe-*-tool/CMakeLists.txt))
-COVERAGE_DIR        := build-coverage
-COVERAGE_OUT_DIR    := $(COVERAGE_DIR)/coverage
-COVERAGE_INFO       := $(COVERAGE_DIR)/coverage.info
-
+# lcov 2.x support (same as legacy)
 LCOV_VERSION_MAJOR  := $(shell lcov --version 2>/dev/null | sed -nE 's/.*version ([0-9]+).*/\1/p')
 LCOV_CAPTURE_IGNORE := gcov
 LCOV_RC             := --rc lcov_branch_coverage=1
@@ -52,31 +34,55 @@ LCOV_CAPTURE_IGNORE := gcov,mismatch
 LCOV_RC             := $(LCOV_RC) --rc derive_function_end_line=0
 endif
 
+.PHONY: build configure poe-gen-tool
+build: configure
+	@cmake --build $(BUILD_DIR) --parallel || { echo "Build failed!"; exit 1; }
+
+configure:
+	@cmake -S . -B $(BUILD_DIR) \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+		-DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
+		-DPOE_VERSION=$(POE_VERSION) \
+		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
+
+poe-gen-tool: configure
+	@cmake --build $(BUILD_DIR) --target poe-gen-tool
+
+# ----- Testing -----
+.PHONY: test test_poe-gen-tool
+test: build
+	@ctest --test-dir $(BUILD_DIR) --output-on-failure || { echo "Tests failed!"; exit 1; }
+
+# Tests need to have a subproject specific tag for this to work
+test_poe-gen-tool: poe-gen-tool
+	@cmake --build $(BUILD_DIR) --target PoeGenToolTests
+	@ctest --test-dir $(BUILD_DIR) -R PoeGenToolTests --output-on-failure
+
+# ----- Code Coverage -----
 .PHONY: coverage
 coverage:
 	@command -v lcov >/dev/null 2>&1 || { echo "lcov is required for 'make coverage'"; exit 1; }
 	@command -v genhtml >/dev/null 2>&1 || { echo "genhtml is required for 'make coverage'"; exit 1; }
-	@test -n "$(strip $(COVERAGE_COMPONENTS))" || { echo "No 'poe-*-tool' component with a CMakeLists.txt found"; exit 1; }
 	@rm -rf $(COVERAGE_DIR) && mkdir -p $(COVERAGE_DIR)
-	@for comp in $(COVERAGE_COMPONENTS); do \
-		echo "==> Coverage build: $$comp"; \
-		cmake -S $$comp -B $$comp/build-coverage -DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
-			-DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON \
-			$(CMAKE_POE_VERSION_FLAG) -DBUILD_TESTS=ON \
-			|| { echo "CMake configure failed for $$comp!"; exit 1; }; \
-		cmake --build $$comp/build-coverage || { echo "Coverage build failed for $$comp!"; exit 1; }; \
-		( cd $$comp/build-coverage && ctest --output-on-failure ) || { echo "Tests failed for $$comp!"; exit 1; }; \
-		lcov --capture --directory $$comp/build-coverage \
-			$(LCOV_RC) \
-			--output-file $(COVERAGE_DIR)/$$comp.info \
-			--ignore-errors $(LCOV_CAPTURE_IGNORE) || { echo "lcov capture failed for $$comp!"; exit 1; }; \
-		lcov --remove $(COVERAGE_DIR)/$$comp.info '/usr/*' '*/_deps/*' '*/test/*' \
-			$(LCOV_RC) \
-			--output-file $(COVERAGE_DIR)/$$comp.info || { echo "lcov remove failed for $$comp!"; exit 1; }; \
-	done
-	@lcov $(foreach comp,$(COVERAGE_COMPONENTS),--add-tracefile $(COVERAGE_DIR)/$(comp).info) \
+	@echo "==> Configuring coverage build"
+	@cmake -S . -B $(COVERAGE_DIR) \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
+		-DCMAKE_BUILD_TYPE=Debug \
+		-DENABLE_COVERAGE=ON \
+		-DPOE_VERSION=$(POE_VERSION) \
+		-DBUILD_TESTS=ON || { echo "CMake configure failed for coverage!"; exit 1; }
+	@echo "==> Building with coverage instrumentation"
+	@cmake --build $(COVERAGE_DIR) --parallel || { echo "Coverage build failed!"; exit 1; }
+	@echo "==> Running tests"
+	@ctest --test-dir $(COVERAGE_DIR) --output-on-failure || { echo "Tests failed during coverage run!"; exit 1; }
+	@echo "==> Capturing coverage traces"
+	@lcov --capture --directory $(COVERAGE_DIR) \
 		$(LCOV_RC) \
-		--output-file $(COVERAGE_INFO) || { echo "Merging coverage traces failed!"; exit 1; }
+		--output-file $(COVERAGE_INFO) \
+		--ignore-errors $(LCOV_CAPTURE_IGNORE) || { echo "lcov capture failed!"; exit 1; }
+	@lcov --remove $(COVERAGE_INFO) '/usr/*' '*/_deps/*' '*/test/*' \
+		$(LCOV_RC) \
+		--output-file $(COVERAGE_INFO) || { echo "lcov remove failed!"; exit 1; }
 	@mkdir -p $(COVERAGE_OUT_DIR)
 	@genhtml $(COVERAGE_INFO) \
 		--rc genhtml_branch_coverage=1 \
@@ -85,53 +91,41 @@ coverage:
 	@lcov --summary $(LCOV_RC) $(COVERAGE_INFO)
 	@echo "Coverage report: $(COVERAGE_OUT_DIR)/index.html"
 
-
-.PHONY: deb
+# ----- Packaging -----
+.PHONY: deb rpm standalone_packages deb_poe-gen-tool rpm_poe-gen-tool standalone_poe-gen-tool
 deb: deb_poe-gen-tool
-
-.PHONY: rpm
 rpm: rpm_poe-gen-tool
-
-.PHONY: standalone_packages
 standalone_packages: standalone_poe-gen-tool
 
-.PHONY: deb_poe-gen-tool
-deb_poe-gen-tool: poe-gen-tool
-	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/build.sh $(POE_GEN_TOOL_VERSION)
+deb_poe-gen-tool:
+	@$(MAKE) build RELEASE=1
+	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/build.sh $(POE_VERSION)
 
-.PHONY: rpm_poe-gen-tool
-rpm_poe-gen-tool: poe-gen-tool
-	./build_infrastructure/installer/linux/rpm/intel-tee-poe-gen-tool/build.sh $(POE_GEN_TOOL_VERSION)
+rpm_poe-gen-tool:
+	@$(MAKE) build RELEASE=1
+	./build_infrastructure/installer/linux/rpm/intel-tee-poe-gen-tool/build.sh $(POE_VERSION)
 
-.PHONY: standalone_poe-gen-tool
-standalone_poe-gen-tool: poe-gen-tool
-	./build_infrastructure/installer/linux/gen_release.sh $(POE_GEN_TOOL_VERSION)
+standalone_poe-gen-tool:
+	@$(MAKE) build RELEASE=1
+	./build_infrastructure/installer/linux/gen_release.sh $(POE_VERSION)
 
-
-.PHONY: clean clean_poe-gen-tool
-clean: clean_poe-gen-tool
+# ----- Cleaning -----
+.PHONY: clean clean_poe-gen-tool distclean
+clean:
+	@if [ -d "$(BUILD_DIR)" ]; then \
+		cmake --build $(BUILD_DIR) --target clean || true; \
+	fi
 	./build_infrastructure/installer/linux/rpm/intel-tee-poe-gen-tool/clean.sh
 	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/clean.sh
-	@echo " Clean completed."
+	@echo "Clean completed."
 
 clean_poe-gen-tool:
-	@echo " Cleaning poe-gen-tool build directory..."
-	@if [ -d "poe-gen-tool/build" ]; then \
-		cmake --build poe-gen-tool/build --target clean || { echo "Clean failed!"; exit 1; }; \
-	else \
-		echo " Build directory not found. Skipping clean."; \
+	@echo "Cleaning poe-gen-tool build target..."
+	@if [ -d "$(BUILD_DIR)" ]; then \
+		cmake --build $(BUILD_DIR) --target poe-gen-tool/clean || true; \
 	fi
 
-
-.PHONY: distclean
-distclean: clean
-	@echo "🧹 Removing CMake cache and generated files..."
-	@rm -rf $(COVERAGE_DIR)
-	@for comp in $(COVERAGE_COMPONENTS); do \
-		echo " Removing $$comp build trees..."; \
-		rm -rf $$comp/build $$comp/build-coverage; \
-	done
+distclean:
+	@echo "Removing CMake cache and generated files..."
+	@rm -rf build build-coverage
 	@echo " Distclean completed!"
-
-
-	
