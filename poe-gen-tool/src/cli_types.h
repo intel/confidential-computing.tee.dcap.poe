@@ -24,6 +24,7 @@ enum class Command {
     kCatSig,
     kSign,
     kGenkey,
+    kPrepare,
     kPrint,
     kIssue,
     kVersion,
@@ -46,6 +47,8 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
         command = Command::kSign;
     } else if (token == "genkey") {
         command = Command::kGenkey;
+    } else if (token == "prepare") {
+        command = Command::kPrepare;
     } else if (token == "print") {
         command = Command::kPrint;
     } else if (token == "issue") {
@@ -95,6 +98,11 @@ struct ParsedOptions {
         std::string outKey;
         std::string outChain;
     } genkey;
+
+    struct PrepareOptions {
+        std::string outCtxFile;  // default: poe.ctx.cbor
+        std::string outTbsFile;  // default: poe.tbs.cbor
+    } prepare;
 
     struct PrintOptions {
         PrintArtifactType type = PrintArtifactType::kAuto;  // --type override

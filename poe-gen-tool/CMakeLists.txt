@@ -28,6 +28,7 @@ add_library(PoeGenToolUtility STATIC
     src/commands/cat_sig.cpp
     src/commands/sign.cpp
     src/commands/genkey.cpp
+    src/commands/prepare.cpp
     src/commands/print.cpp
     src/commands/issue.cpp
     src/commands/platform_ids.cpp

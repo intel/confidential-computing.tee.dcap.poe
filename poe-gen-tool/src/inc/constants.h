@@ -24,6 +24,8 @@ inline constexpr std::string_view kDefaultConfigFileName = "poe-gen-tool.cfg";
 /// Default output file name for `generate`.
 inline constexpr std::string_view kDefaultOutputFileName = "poe.ctx.cbor";
 
+/// Default TBS output file name for the `prepare` meta-command.
+inline constexpr std::string_view kDefaultTbsFileName = "poe.tbs.cbor";
 /// Default signed-CoRIM output file name for the `issue` meta-command.
 inline constexpr std::string_view kDefaultSignedCorimFileName = "poe.signed.corim";
 

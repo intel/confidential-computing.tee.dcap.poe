@@ -20,6 +20,7 @@
 #include "commands/derive_tbs.h"
 #include "commands/generate.h"
 #include "commands/genkey.h"
+#include "commands/prepare.h"
 #include "commands/print.h"
 #include "commands/issue.h"
 #include "inc/exit_codes.h"
@@ -44,7 +45,7 @@ cxxopts::Options create_root_options() {
     options.add_options()
         ("v,verbose", "Show what is being done")
         ("h,help", "Show command help")
-        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | print | issue | version",
+        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | prepare | print | issue | version",
          cxxopts::value<Command>());
 
     options.parse_positional({"command"});
@@ -333,6 +334,7 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  cat-sig     Assemble final signed CoRIM from poe.ctx.cbor + external raw signature\n";
     std::cout << "  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)\n";
     std::cout << "  genkey      Generate a debug ES384 chain (root + leaf) for local testing\n";
+    std::cout << "  prepare     Run extract -> generate -> derive-tbs in one step (external-signing flow)\n";
     std::cout << "  print       Pretty-print any tool artefact (JSON or CBOR) for inspection\n";
     std::cout << "  issue       Run extract -> generate -> sign in one step (local in-process signing)\n";
     std::cout << "  version     Show tool version\n\n";
@@ -387,6 +389,64 @@ void show_genkey_usage(const cxxopts::Options& options) {
               << "  overwritten silently; the leaf key file is always set to mode 0600.\n";
 }
 
+// Subparser for the "prepare" meta-command (extract -> generate -> derive-tbs).
+cxxopts::Options create_prepare_options() {
+    cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
+                             "Intel(R) Platform Ownership Endorsement Generator");
+
+    options.custom_help(
+        "prepare [--type <pm|pck_cert|quote>] [--deviceids]\n"
+        "        [--config <file>] [-S|--signer-name <n>] [-O|--owner-name <o>]\n"
+        "        [--kid <hex>] [-x|--x5chain <pem-bundle> | -K|--pubkey <pem>]\n"
+        "        [--strip-root] [--not-before <ts>]\n"
+        "        [--not-after <ts> | --lifetime-days <n>]\n"
+        "        [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
+        "        [--out-ctx <file>] [--out-tbs <file>] <input_file>");
+    options.add_options()
+        ("h,help",           "Show this help message")
+        ("t,type",
+         "Type of the input_file (autodetected when omitted): pm | pck_cert | quote",
+         cxxopts::value<InputType>())
+        ("d,deviceids",
+         "Include the deviceIds (PRIDs) array (pm type only)")
+        ("c,config",         "Config file (default: poe-gen-tool.cfg)",
+         cxxopts::value<std::string>())
+        ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
+         cxxopts::value<std::string>())
+        ("O,owner-name",     "Platform owner name (overrides config; falls back to signer-name)",
+         cxxopts::value<std::string>())
+        ("kid",              "SHA-384(SPKI) hex (96 chars); overrides config / auto-derivation",
+         cxxopts::value<std::string>())
+        ("x,x5chain",        "PEM bundle (leaf first, root last); embedded as COSE x5chain (header 33)",
+         cxxopts::value<std::string>())
+        ("K,pubkey",         "PEM signer public key; auto-derives --kid (XOR --x5chain)",
+         cxxopts::value<std::string>())
+        ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
+         cxxopts::value<bool>()->default_value("false"))
+        ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
+         cxxopts::value<std::string>())
+        ("not-after",        "Endorsement end (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; XOR --lifetime-days)",
+         cxxopts::value<std::string>())
+        ("lifetime-days",    "Endorsement lifetime in days from not-before (XOR --not-after)",
+         cxxopts::value<int>())
+        ("refresh-uri",      "Absolute URI for the protected header; may embed {PIID} token",
+         cxxopts::value<std::string>())
+        ("allow-validity-exceeds-chain",
+         "When false, refuse to issue if rim-validity extends past the chain"
+         " (default: true -> emit one-shot WARN instead)",
+         cxxopts::value<bool>()->default_value("true"))
+        ("out-ctx",          "Write the unsigned ctx envelope to <file> (default: poe.ctx.cbor)",
+         cxxopts::value<std::string>())
+        ("out-tbs",          "Write the COSE Sig_Structure to <file> (default: poe.tbs.cbor)",
+         cxxopts::value<std::string>())
+        ("input_file",       "Platform Manifest / PCK cert / Quote",
+         cxxopts::value<std::string>());
+
+    options.parse_positional({"input_file"});
+    options.positional_help("");
+    return options;
+}
+
 // Subparser for the "issue" meta-command (extract -> generate -> sign).
 cxxopts::Options create_issue_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
@@ -407,7 +467,7 @@ cxxopts::Options create_issue_options() {
          cxxopts::value<InputType>())
         ("d,deviceids",
          "Include the deviceIds (PRIDs) array (pm type only)")
-        ("c,config",         "Config YAML file (default: ./poe-gen-tool.yml)",
+        ("c,config",         "Config file (default: poe-gen-tool.cfg)",
          cxxopts::value<std::string>())
         ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
@@ -443,6 +503,22 @@ cxxopts::Options create_issue_options() {
     options.parse_positional({"input_file"});
     options.positional_help("");
     return options;
+}
+
+void show_prepare_usage(const cxxopts::Options& options) {
+    std::cout << options.help() << "\n";
+    std::cout << "Examples:\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " prepare platform_manifest.bin\n";
+    std::cout << "  " << VER_PRODUCTNAME_STR
+              << " prepare -x signer-chain.pem --lifetime-days 365"
+                 " platform_manifest.bin\n\n";
+    std::cout << "Notes:\n"
+              << "  Convenience orchestration of the default external-signing\n"
+              << "  flow: extract -> generate -> derive-tbs. Produces the unsigned\n"
+              << "  ctx envelope (--out-ctx) and the COSE Sig_Structure to sign\n"
+              << "  externally (--out-tbs). Sign poe.tbs.cbor with your external\n"
+              << "  signer, then finish with 'cat-sig'.\n";
 }
 
 void show_issue_usage(const cxxopts::Options& options) {
@@ -512,7 +588,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     }
 
     if (!rootResult.count("command")) {
-        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
+        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
         show_root_usage(rootOptions);
         return ExitCode::Input;
     }
@@ -766,6 +842,67 @@ void show_extract_usage(const cxxopts::Options& options) {
             return opts;
         }
 
+        case Command::kPrepare: {
+            auto prepareOptions = create_prepare_options();
+
+            if (rootResult.count("help")) {
+                show_prepare_usage(prepareOptions);
+                return ExitCode::Success;
+            }
+
+            try {
+                auto prepResult = prepareOptions.parse(
+                    static_cast<int>(subArgv.size()), subArgv.data());
+
+                if (prepResult.count("help")) {
+                    show_prepare_usage(prepareOptions);
+                    return ExitCode::Success;
+                }
+
+                if (prepResult.count("type") > 1) {
+                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                    show_prepare_usage(prepareOptions);
+                    return ExitCode::Input;
+                }
+
+                if (!prepResult.count("input_file")) {
+                    std::cerr << "Error: Missing input file (Platform Manifest / PCK cert / Quote)\n";
+                    show_prepare_usage(prepareOptions);
+                    return ExitCode::Input;
+                }
+
+                opts.fileName = prepResult["input_file"].as<std::string>();
+                if (prepResult.count("type")) {
+                    opts.inputType = prepResult["type"].as<InputType>();
+                }
+                opts.includeDeviceIds = prepResult.count("deviceids") > 0;
+
+                if (prepResult.count("out-ctx")) opts.prepare.outCtxFile = prepResult["out-ctx"].as<std::string>();
+                if (prepResult.count("out-tbs")) opts.prepare.outTbsFile = prepResult["out-tbs"].as<std::string>();
+
+                if (prepResult.count("config"))        opts.generate.configFile  = prepResult["config"].as<std::string>();
+                if (prepResult.count("signer-name"))   opts.generate.signerName  = prepResult["signer-name"].as<std::string>();
+                if (prepResult.count("owner-name"))    opts.generate.ownerName   = prepResult["owner-name"].as<std::string>();
+                if (prepResult.count("kid"))           opts.generate.kid         = prepResult["kid"].as<std::string>();
+                if (prepResult.count("pubkey"))        opts.generate.pubkeyFile  = prepResult["pubkey"].as<std::string>();
+                if (prepResult.count("x5chain"))       opts.generate.x5chainFile = prepResult["x5chain"].as<std::string>();
+                if (prepResult.count("not-before"))    opts.generate.notBefore   = prepResult["not-before"].as<std::string>();
+                if (prepResult.count("not-after"))     opts.generate.notAfter    = prepResult["not-after"].as<std::string>();
+                if (prepResult.count("lifetime-days")) {
+                    opts.generate.lifetimeDays    = prepResult["lifetime-days"].as<int>();
+                    opts.generate.lifetimeDaysSet = true;
+                }
+                if (prepResult.count("refresh-uri"))   opts.generate.refreshUri  = prepResult["refresh-uri"].as<std::string>();
+                opts.generate.stripSelfSignedRoot       = prepResult["strip-root"].as<bool>();
+                opts.generate.allowValidityExceedsChain = prepResult["allow-validity-exceeds-chain"].as<bool>();
+            } catch (const cxxopts::exceptions::exception& e) {
+                std::cerr << "Error parsing options: " << e.what() << '\n';
+                show_prepare_usage(prepareOptions);
+                return ExitCode::Input;
+            }
+            return opts;
+        }
+
         case Command::kPrint: {
             auto printOptions = create_print_options();
 
@@ -952,7 +1089,7 @@ void show_extract_usage(const cxxopts::Options& options) {
         }
 
         default:
-            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
+            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
             show_root_usage(rootOptions);
             return ExitCode::Input;
     }
@@ -1050,6 +1187,33 @@ int main(int argc, const char* argv[]) {
             return static_cast<int>(run_genkey(gkp));
         }
 
+        if (opts.command == Command::kPrepare) {
+            if (opts.verbFlag) {
+                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
+            }
+            PrepareParams pp;
+            pp.inputFile                 = opts.fileName;
+            pp.type                      = opts.inputType;
+            pp.includeDeviceIds          = opts.includeDeviceIds;
+            pp.configFile                = opts.generate.configFile;
+            pp.signerName                = opts.generate.signerName;
+            pp.ownerName                 = opts.generate.ownerName;
+            pp.kid                       = opts.generate.kid;
+            pp.notBefore                 = opts.generate.notBefore;
+            pp.notAfter                  = opts.generate.notAfter;
+            pp.lifetimeDays              = opts.generate.lifetimeDays;
+            pp.lifetimeDaysSet           = opts.generate.lifetimeDaysSet;
+            pp.refreshUri                = opts.generate.refreshUri;
+            pp.x5chainFile               = opts.generate.x5chainFile;
+            pp.pubkeyFile                = opts.generate.pubkeyFile;
+            pp.stripSelfSignedRoot       = opts.generate.stripSelfSignedRoot;
+            pp.allowValidityExceedsChain = opts.generate.allowValidityExceedsChain;
+            pp.outCtxFile                = opts.prepare.outCtxFile;
+            pp.outTbsFile                = opts.prepare.outTbsFile;
+            pp.verbose                   = opts.verbFlag;
+            return static_cast<int>(run_prepare(pp));
+        }
+
         if (opts.command == Command::kPrint) {
             PrintParams pp;
             pp.inputFile = opts.fileName;
@@ -1087,7 +1251,7 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command != Command::kExtract) {
-            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, print, issue, version.\n";
+            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
             return static_cast<int>(ExitCode::Input);
         }
 
