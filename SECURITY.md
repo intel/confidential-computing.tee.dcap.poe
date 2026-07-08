@@ -17,9 +17,10 @@ The tools in this repository extract the following platform identifiers from
 platform manifests, PCK certificates, and SGX quotes:
 
 - **Platform Instance ID (PIID)** — uniquely identifies a specific registered
-  SGX platform instance.
+  SGX platform instance (changes on each SGX Factory Reset).
 - **Processor Registration ID (PRID)** — identifies a registered processor
-  package and is used as part of the platform registration and endorsement flow.
+  package and is used as part of the platform registration and endorsement flow
+  (remains constant for the entire lifespan of a CPU).
 
 > [!IMPORTANT]
 > These tools are intended to be deployed and used only in a trusted environment.
@@ -44,6 +45,7 @@ Additionally, possession of PIID or PRID values alone is insufficient
  to forge attestation evidence without access to genuine platform hardware.
 
 > [!NOTE]
-> Platform registration state, including associated identifiers, can be
+> Platform registration state, including the associated PIID, can be
 > cleared by performing an **SGX Factory Reset** via the system BIOS. This forces
 > a new platform establishment and re‑registration on subsequent provisioning.
+> An SGX Factory Reset changes the PIID, but it does not change the PRID.
