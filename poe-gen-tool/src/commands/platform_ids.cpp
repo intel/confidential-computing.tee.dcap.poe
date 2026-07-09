@@ -13,8 +13,6 @@
 #include <stdexcept>
 #include <string>
 
-#include <time.h>     // strptime, timegm (POSIX, not in <ctime>)
-
 namespace intel::tools::poe {
 
 std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
@@ -35,41 +33,6 @@ std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
         out.push_back(static_cast<uint8_t>(byte));
     }
     return out;
-}
-
-std::time_t parse_iso_date(const std::string& s) {
-    std::tm tm = {};
-    const char* end = strptime(s.c_str(), "%Y-%m-%dT%H:%M:%SZ", &tm);
-    if (!end || *end != '\0') {
-        // POSIX allows strptime to partially populate `tm` on failure; reset
-        // before the fallback so leftover hour/min/sec cannot leak through.
-        tm = {};
-        end = strptime(s.c_str(), "%Y-%m-%d", &tm);
-        if (!end || *end != '\0') {
-            throw std::invalid_argument("Invalid date format '" + s +
-                "', expected YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ");
-        }
-    }
-    // Snapshot the requested calendar fields so we can detect silent
-    // normalisation by timegm() (e.g. 2026-02-31 -> 2026-03-03).
-    const int req_year = tm.tm_year;
-    const int req_mon  = tm.tm_mon;
-    const int req_mday = tm.tm_mday;
-
-    // tm_isdst is irrelevant for timegm() (always UTC); leave at default 0.
-    const std::time_t t = timegm(&tm);
-    if (t == static_cast<std::time_t>(-1)) {
-        throw std::invalid_argument("Date '" + s + "' is out of representable range");
-    }
-
-    std::tm round_trip{};
-    if (gmtime_r(&t, &round_trip) == nullptr ||
-        round_trip.tm_year != req_year ||
-        round_trip.tm_mon  != req_mon  ||
-        round_trip.tm_mday != req_mday) {
-        throw std::invalid_argument("Invalid calendar date '" + s + "'");
-    }
-    return t;
 }
 
 std::vector<uint8_t> decode_kid(const std::string& kid_hex) {

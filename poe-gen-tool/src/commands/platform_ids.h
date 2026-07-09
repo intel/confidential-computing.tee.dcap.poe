@@ -47,11 +47,6 @@ struct PlatformIdentifiers {
 // Throws std::invalid_argument on bad input.
 std::vector<uint8_t> hex_to_bytes(std::string_view hex);
 
-// Parse ISO-8601 date/datetime string to UTC time_t.
-// Accepted formats: "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM:SSZ".
-// Throws std::invalid_argument on bad input.
-std::time_t parse_iso_date(const std::string& s);
-
 // Decode a hex-encoded `kid` into raw bytes. Per the PoE spec the kid is
 // SHA-384(public-key) → exactly 48 bytes (96 hex chars).
 // Throws std::invalid_argument on wrong length or bad hex.

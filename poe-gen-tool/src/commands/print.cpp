@@ -10,7 +10,7 @@
 #include "cose_utils.h"
 #include "error_io.h"
 #include "inc/utility.h"
-#include "inc/x509_utils.h"
+#include "openssl_utils.h"
 #include "platform_ids.h"
 
 #include <cbor.h>
@@ -34,6 +34,8 @@ namespace {
 
 using nlohmann::json;
 using namespace cbor_helpers;
+
+namespace shared = intel::dcap::poe::shared;
 
 // ─── Formatting helpers ─
 
@@ -170,7 +172,7 @@ json decode_x5chain_subjects(const std::vector<std::vector<uint8_t>>& chain) {
         if (!cert) {
             throw std::runtime_error("x5chain entry is not valid DER X.509");
         }
-        auto cn = extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
+        auto cn = shared::extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
         subjects.push_back(cn.value_or("<no-CN>"));
     }
     return subjects;

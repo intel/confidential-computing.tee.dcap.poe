@@ -7,8 +7,9 @@
 
 #include "cert_chain.h"
 #include "cose_utils.h"
-#include "x509_utils.h"
 #include "commands/genkey.h"
+
+#include "openssl_utils.h"
 
 #include <openssl/asn1.h>
 #include <openssl/evp.h>
@@ -33,6 +34,7 @@ using namespace intel::tools::poe;
 namespace {
 
 namespace fs = std::filesystem;
+namespace shared = intel::dcap::poe::shared;
 
 std::string cert_cn(X509* cert) {
     char buf[256] = {0};
@@ -268,8 +270,8 @@ TEST_F(GenkeyTest, SkiAndAki_LinkLeafToRootViaSha384OfSpki) {
     ASSERT_NE(leaf_pub.get(), nullptr);
     ASSERT_NE(root_pub.get(), nullptr);
 
-    const auto expected_leaf_ski = sha384_of_spki(leaf_pub.get());
-    const auto expected_root_ski = sha384_of_spki(root_pub.get());
+    const auto expected_leaf_ski = shared::sha384_of_spki(leaf_pub.get());
+    const auto expected_root_ski = shared::sha384_of_spki(root_pub.get());
 
     const ASN1_OCTET_STRING* leaf_ski = X509_get0_subject_key_id(leaf.get());
     const ASN1_OCTET_STRING* root_ski = X509_get0_subject_key_id(root.get());

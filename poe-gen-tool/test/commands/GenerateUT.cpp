@@ -466,50 +466,6 @@ TEST_F(GenerateTest, NotAfter_Only_Accepted) {
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
-TEST(ParseIsoDateTest, ValidDateOnly_Accepted) {
-    EXPECT_NO_THROW(parse_iso_date("2026-02-28"));
-}
-
-TEST(ParseIsoDateTest, ValidDateTime_Accepted) {
-    EXPECT_NO_THROW(parse_iso_date("2026-02-28T12:34:56Z"));
-}
-
-TEST(ParseIsoDateTest, LeapYearFeb29_Accepted) {
-    EXPECT_NO_THROW(parse_iso_date("2024-02-29"));
-}
-
-TEST(ParseIsoDateTest, NonLeapYearFeb29_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-02-29"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, Feb31_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-02-31"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, Month13_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-13-01"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, Month00_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-00-15"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, Day00_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-01-00"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, AprilDay31_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-04-31"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, MalformedString_Throws) {
-    EXPECT_THROW(parse_iso_date("not-a-date"), std::invalid_argument);
-}
-
-TEST(ParseIsoDateTest, TrailingGarbage_Throws) {
-    EXPECT_THROW(parse_iso_date("2026-01-01garbage"), std::invalid_argument);
-}
-
 TEST_F(GenerateTest, NotBeforeFeb31_ReturnsError) {
     const auto ids_path = write_platform_ids();
     const auto cfg_path = write_config();

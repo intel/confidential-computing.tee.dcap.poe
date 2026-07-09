@@ -1,13 +1,6 @@
 # Define project name and languages
 project(poe-gen-tool LANGUAGES CXX)
 
-# Inject version from build system (defaults to dev build if not specified).
-# Defined PUBLIC on the static lib so generate/cose_utils and tests linking
-# against it all see the same kToolVersion baked in at compile time.
-if(NOT DEFINED POE_VERSION)
-    set(POE_VERSION "9.9.9.9-dev")
-endif()
-
 # Compile-time default config location. When empty (the default), the tool
 # falls back to a portable lookup next to the executable; packaging overrides
 # it with the installed conffile path.
@@ -36,6 +29,8 @@ add_library(PoeGenToolUtility STATIC
     src/config/poe_config.cpp
 )
 
+# Defined PUBLIC on the static lib so generate/cose_utils and tests linking
+# against it all see the same kToolVersion baked in at compile time.
 target_compile_definitions(PoeGenToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
 target_compile_definitions(PoeGenToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_DEFAULT_CONFIG}")
 
@@ -49,6 +44,7 @@ target_include_directories(PoeGenToolUtility PUBLIC
 target_link_libraries(PoeGenToolUtility PUBLIC poe_compiler_settings)
 
 target_link_libraries(PoeGenToolUtility PUBLIC
+    PoeShared
     OpenSSL::Crypto
     cbor
     yaml-cpp

@@ -8,7 +8,7 @@
 #include "cbor_helpers.h"
 #include "constants.h"
 #include "utility.h"
-#include "x509_utils.h"
+#include "openssl_utils.h"
 
 #include <cbor.h>
 #include <openssl/bio.h>
@@ -43,6 +43,8 @@
 namespace intel::tools::poe {
 
 namespace {
+
+namespace shared = intel::dcap::poe::shared;
 
 // Find the value for integer `key` in a CBOR map. Returns nullptr if absent.
 cbor_item_t* find_value_for_key(cbor_item_t* map, std::uint64_t key) {
@@ -348,7 +350,7 @@ SigningKeyLocator extract_signing_key_locator(const CtxEnvelope& env) {
         throw std::runtime_error("ctx envelope x5chain leaf is not valid DER X.509");
     }
     locator.leafSubjectCn =
-        extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
+        shared::extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
     if (const ASN1_OCTET_STRING* ski = X509_get0_subject_key_id(cert.get())) {
         const uint8_t* ski_data = ASN1_STRING_get0_data(ski);
         const auto ski_len = static_cast<std::size_t>(ASN1_STRING_length(ski));
@@ -561,7 +563,7 @@ std::optional<std::string> subject_common_name(const std::vector<uint8_t>& cert_
     const uint8_t* p = cert_der.data();
     X509Ptr cert{d2i_X509(nullptr, &p, static_cast<long>(cert_der.size()))};
     if (!cert) return std::nullopt;
-    return extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
+    return shared::extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
 }
 
 void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der) {

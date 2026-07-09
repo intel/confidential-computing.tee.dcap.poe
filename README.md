@@ -15,7 +15,7 @@ For more details, see the [tool's README.md](poe-gen-tool/README.md).
 
 ## License
 
-This project is licensed under the BSD license. See [License.txt](License.txt) for details.
+This project is licensed under the BSD 3-Clause license. See [License.txt](License.txt) for details.
 
 ## Contributing
 

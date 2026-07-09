@@ -15,6 +15,7 @@
 #include "platform_ids.h"
 #include "poe_config.h"
 #include "utility.h"
+#include "utils.h"
 
 #include <algorithm>
 #include <cctype>
@@ -27,6 +28,8 @@
 #include <string_view>
 
 namespace intel::tools::poe {
+
+namespace shared = intel::dcap::poe::shared;
 
 namespace {
 
@@ -294,7 +297,7 @@ ExitCode run_generate(const GenerateParams& params) {
             : cfg.endorsement.notBefore.value_or(std::string{});
         issue_ts = not_before.empty()
             ? std::time(nullptr)
-            : parse_iso_date(not_before);
+            : shared::parse_iso_date(not_before);
 
         auto from_lifetime = [&](int days, const char* source) -> ExitCode {
             if (days <= 0 || days > constants::kMaxValidityDays) {
@@ -309,14 +312,14 @@ ExitCode run_generate(const GenerateParams& params) {
         };
 
         if (!params.notAfter.empty()) {
-            exp_ts = parse_iso_date(params.notAfter);
+            exp_ts = shared::parse_iso_date(params.notAfter);
         } else if (params.lifetimeDaysSet) {
             if (auto rc = from_lifetime(params.lifetimeDays, "--lifetime-days");
                 rc != ExitCode::Success) {
                 return rc;
             }
         } else if (cfg.endorsement.notAfter.has_value()) {
-            exp_ts = parse_iso_date(*cfg.endorsement.notAfter);
+            exp_ts = shared::parse_iso_date(*cfg.endorsement.notAfter);
         } else if (cfg.endorsement.lifetimeDays.has_value()) {
             if (auto rc = from_lifetime(*cfg.endorsement.lifetimeDays,
                                         "endorsement.lifetime-days");

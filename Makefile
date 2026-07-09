@@ -34,9 +34,12 @@ LCOV_CAPTURE_IGNORE := gcov,mismatch
 LCOV_RC             := $(LCOV_RC) --rc derive_function_end_line=0
 endif
 
-.PHONY: build configure poe-gen-tool
+.PHONY: build configure poe-shared poe-gen-tool poe-eval-lib install
 build: configure
 	@cmake --build $(BUILD_DIR) --parallel || { echo "Build failed!"; exit 1; }
+
+install: build
+	@cmake --install $(BUILD_DIR) $(if $(PREFIX),--prefix $(PREFIX))
 
 configure:
 	@cmake -S . -B $(BUILD_DIR) \
@@ -45,18 +48,31 @@ configure:
 		-DPOE_VERSION=$(POE_VERSION) \
 		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
 
+poe-shared: configure
+	@cmake --build $(BUILD_DIR) --target PoeShared
+
 poe-gen-tool: configure
 	@cmake --build $(BUILD_DIR) --target poe-gen-tool
 
+poe-eval-lib: configure
+	@cmake --build $(BUILD_DIR) --target PoeEvalLibrary --target PoeEvalLibraryStatic
+
 # ----- Testing -----
-.PHONY: test test_poe-gen-tool
+.PHONY: test test_poe-shared test_poe-gen-tool test_poe-eval-lib
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure || { echo "Tests failed!"; exit 1; }
 
-# Tests need to have a subproject specific tag for this to work
-test_poe-gen-tool: poe-gen-tool
+test_poe-shared: configure
+	@cmake --build $(BUILD_DIR) --target PoeSharedTests
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeShared\." --output-on-failure
+
+test_poe-gen-tool: configure
 	@cmake --build $(BUILD_DIR) --target PoeGenToolTests
-	@ctest --test-dir $(BUILD_DIR) -R PoeGenToolTests --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeGenTool\." --output-on-failure
+
+test_poe-eval-lib: configure
+	@cmake --build $(BUILD_DIR) --target PoeEvalLibraryTests
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalLibrary\." --output-on-failure
 
 # ----- Code Coverage -----
 .PHONY: coverage
@@ -110,7 +126,7 @@ standalone_poe-gen-tool:
 	./build_infrastructure/installer/linux/gen_release.sh $(POE_VERSION)
 
 # ----- Cleaning -----
-.PHONY: clean clean_poe-gen-tool distclean
+.PHONY: clean distclean
 clean:
 	@if [ -d "$(BUILD_DIR)" ]; then \
 		cmake --build $(BUILD_DIR) --target clean || true; \
@@ -119,12 +135,7 @@ clean:
 	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/clean.sh
 	@echo "Clean completed."
 
-clean_poe-gen-tool:
-	@echo "Cleaning poe-gen-tool build target..."
-	@if [ -d "$(BUILD_DIR)" ]; then \
-		cmake --build $(BUILD_DIR) --target poe-gen-tool/clean || true; \
-	fi
-
+.PHONY: distclean
 distclean:
 	@echo "Removing CMake cache and generated files..."
 	@rm -rf build build-coverage

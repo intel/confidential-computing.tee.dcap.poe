@@ -6,7 +6,8 @@
 #include "cert_chain.h"
 
 #include "inc/constants.h"
-#include "inc/x509_utils.h"
+
+#include "openssl_utils.h"
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
@@ -29,6 +30,8 @@
 namespace intel::tools::poe {
 
 namespace {
+
+namespace shared = intel::dcap::poe::shared;
 
 template <typename T, void (*Free)(T*)>
 struct OsslDeleter {
@@ -221,7 +224,7 @@ X509Ptr parse_der(const std::vector<uint8_t>& der, const std::string& source_pat
 }
 
 std::string subject_cn_or_unknown(X509* cert) {
-    auto cn = extract_x509_name_field(X509_get_subject_name(cert),
+    auto cn = shared::extract_x509_name_field(X509_get_subject_name(cert),
                                       NID_commonName);
     return cn.value_or("<no CN>");
 }
@@ -285,7 +288,7 @@ std::optional<std::string> extract_leaf_common_name(
         return std::nullopt;
     }
     X509Ptr leaf = parse_der(chain.der.front(), source_path);
-    return extract_x509_name_field(X509_get_subject_name(leaf.get()),
+    return shared::extract_x509_name_field(X509_get_subject_name(leaf.get()),
                                    NID_commonName);
 }
 

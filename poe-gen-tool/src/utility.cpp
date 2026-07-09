@@ -11,7 +11,10 @@
  */
 #include "utility.h"
 
-#include "x509_utils.h"
+#include "openssl_utils.h"
+#include "quote_parser/quote_parser.h"
+#include "sgx_extension_parser.h"
+#include "utils.h"
 
 #include <openssl/asn1.h>
 #include <openssl/evp.h>
@@ -36,6 +39,8 @@
 #include <utility>  //for std::exchange
 #include <vector>
 namespace intel::tools::poe {
+
+using namespace intel::dcap::poe::shared;
 // const value in hex string encoding
 constexpr std::size_t PRID_NUMBER_LENGTH = 4;
 constexpr std::size_t PLATFORM_INFO_LENGTH = 476;
@@ -61,11 +66,6 @@ constexpr std::string_view platform_manifest_guid = "178E874B49E44AA599BB3057170
 constexpr std::string_view platform_info_guid = "84947ac684404189902a7e76cd658926";
 constexpr std::string_view pairing_receipt_guid = "b40bc4671ab54066b7f960b6504bc18b";
 constexpr std::string_view qe_vendor_id = "939A7233F79C4CA9940A0DB3957F0607";
-
-// OID for SGX Extensions
-constexpr std::string_view OID_SGX_EXTENSIONS = "1.2.840.113741.1.13.1";
-// OID for Platform Instance ID
-constexpr std::string_view OID_PLATFORM_INSTANCE_ID = "1.2.840.113741.1.13.1.6";
 
 constexpr std::string_view begCert = "-----BEGIN CERTIFICATE-----";
 constexpr std::string_view endCert = "-----END CERTIFICATE-----";
@@ -114,18 +114,6 @@ size_t findIgnoreCase(std::string_view str, std::string_view sub) {
     return std::string::npos;
 }
 
-// Deleters
-struct BIODeleter      { void operator()(BIO*              p) const noexcept { BIO_free(p); } };
-struct X509Deleter     { void operator()(X509*             p) const noexcept { X509_free(p); } };
-struct ASN1ObjDeleter  { void operator()(ASN1_OBJECT*      p) const noexcept { ASN1_OBJECT_free(p); } };
-struct ASN1StackDeleter { void operator()(STACK_OF(ASN1_TYPE)* p) const noexcept { sk_ASN1_TYPE_pop_free(p, ASN1_TYPE_free); } };
-
-// Smart pointer aliases
-using BIOPtr          = std::unique_ptr<BIO,              BIODeleter>;
-using X509Ptr         = std::unique_ptr<X509,             X509Deleter>;
-using ASN1ObjectPtr   = std::unique_ptr<ASN1_OBJECT,      ASN1ObjDeleter>;
-using ASN1TypeStackPtr = std::unique_ptr<STACK_OF(ASN1_TYPE), ASN1StackDeleter>;
-
 // Helper to convert ASN1_OCTET_STRING to hex string
 std::string octet_string_to_hex(const ASN1_OCTET_STRING& oct) {
     if (!oct.data || oct.length <= 0) return "";
@@ -159,72 +147,14 @@ bool hex_strings_equals_by_byte(std::string_view hex, const char* bin, size_t bi
     return true;
 }
 
-std::optional<std::string> extract_x509_name_field(const X509_NAME* name, int nid) {
-    if (!name) return std::nullopt;
-
-    int index = X509_NAME_get_index_by_NID(name, nid, -1);
-    if (index == -1) return std::nullopt;
-
-    X509_NAME_ENTRY* entry = X509_NAME_get_entry(name, index);
-    if (!entry) return std::nullopt;
-
-    ASN1_STRING* asn1_str = X509_NAME_ENTRY_get_data(entry);
-    if (!asn1_str) return std::nullopt;
-
-    auto utf8_deleter = [](unsigned char* ptr) {
-        if (ptr) OPENSSL_free(ptr);
-    };
-
-    unsigned char* utf8_raw = nullptr;
-    int len = ASN1_STRING_to_UTF8(&utf8_raw, asn1_str);
-
-    std::unique_ptr<unsigned char, decltype(utf8_deleter)> utf8(std::exchange(utf8_raw, nullptr),
-                                                                utf8_deleter);
-
-    if (len <= 0) {
-        return std::nullopt;
-    }
-
-    std::string result(reinterpret_cast<char*>(utf8.get()), static_cast<size_t>(len));
-    return result;
-}
-
 std::optional<std::string> get_issuer_cn(const X509* cert) {
     if (!cert) return std::nullopt;
     X509_NAME* issuer = X509_get_issuer_name(cert);
     return extract_x509_name_field(issuer, NID_commonName);
 }
 
-std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey) {
-    if (!pkey) {
-        throw std::runtime_error("sha384_of_spki: null EVP_PKEY");
-    }
-    constexpr std::size_t kSha384DigestBytes = 48;
-
-    const int spki_len = i2d_PUBKEY(pkey, nullptr);
-    if (spki_len <= 0) {
-        throw std::runtime_error("failed to serialize SubjectPublicKeyInfo");
-    }
-    std::vector<std::uint8_t> spki(static_cast<std::size_t>(spki_len));
-    std::uint8_t* p = spki.data();
-    if (i2d_PUBKEY(pkey, &p) != spki_len) {
-        throw std::runtime_error("SubjectPublicKeyInfo serialization mismatch");
-    }
-
-    std::vector<std::uint8_t> digest(kSha384DigestBytes);
-    std::size_t out_len = digest.size();
-    if (EVP_Q_digest(nullptr, "SHA384", nullptr,
-                     spki.data(), spki.size(),
-                     digest.data(), &out_len) != 1
-        || out_len != kSha384DigestBytes) {
-        throw std::runtime_error("SHA-384 digest of SubjectPublicKeyInfo failed");
-    }
-    return digest;
-}
-
-// get the piid through the piid's oid
-std::optional<std::string> getExtensionByOIDString(std::string_view pckCert,
-                                                   std::string_view oid_str) {
+// get the piid through the piid's extension
+std::optional<std::string> getExtension(std::string_view pckCert) {
     BIOPtr bio(BIO_new_mem_buf(pckCert.data(), static_cast<int>(pckCert.size())));
     if (!bio) {
         std::cerr << "ERROR: Failed to create the BIO object from the certificate.\n";
@@ -246,103 +176,23 @@ std::optional<std::string> getExtensionByOIDString(std::string_view pckCert,
         return std::nullopt;
     }
 
-    const int extsCount = X509_get_ext_count(cert.get());
-    if (extsCount < 0) {
-        std::cerr << "ERROR: Failed to retrieve extensions from certificate" << std::endl;
-        return std::nullopt;
-    }
-
-    ASN1ObjectPtr target_obj(OBJ_txt2obj(oid_str.data(), 1));  // no name lookup, only numeric
-    if (!target_obj) {
-        std::cerr << "ERROR: Failed to parse OID: " << oid_str << std::endl;
-        return std::nullopt;
-    }
-
-    int loc = -1;
-    X509_EXTENSION* ext = nullptr;
-    if ((loc = X509_get_ext_by_OBJ(cert.get(), target_obj.get(), -1)) >= 0) {
-        ext = X509_get_ext(cert.get(), loc);
-    }
-
-    if (!ext) {
-        std::cerr << "ERROR: Extension with OID " << oid_str << " not found.\n";
-        return std::nullopt;
-    }
-
-    // get the SGX Extensions's original value（OCTET STRING context）
-    ASN1_OCTET_STRING* ext_value = X509_EXTENSION_get_data(ext);
-    if (!ext_value || !ext_value->data || ext_value->length <= 0) {
-        std::cerr << "ERROR: Extension value is empty.\n";
-        return std::nullopt;
-    }
-
-    const unsigned char* p = ext_value->data;
-    long len = ext_value->length;
-
-    // Decode the SGX Extensions sequence
-    ASN1TypeStackPtr seq(d2i_ASN1_SEQUENCE_ANY(nullptr, &p, len));
-    if (!seq) {
-        std::cerr << "ERROR: Failed to decode SGX Extensions.\n";
-        return std::nullopt;
-    }
-
-    ASN1ObjectPtr piid_oid(OBJ_txt2obj(OID_PLATFORM_INSTANCE_ID.data(), 1));
-    if (!piid_oid) {
-        std::cerr << "ERROR: Failed to parse PIID OID.\n";
-        return std::nullopt;
-    }
-
-    // Iterate through the SGX Extensions
-    for (int field_index = 0; field_index < sk_ASN1_TYPE_num(seq.get()); field_index++) {
-        ASN1_TYPE* field = sk_ASN1_TYPE_value(seq.get(), field_index);
-        if (field->type != V_ASN1_SEQUENCE) continue;
-
-        const unsigned char* q = field->value.sequence->data;
-        long seq_len = field->value.sequence->length;
-
-        ASN1TypeStackPtr sub_seq(d2i_ASN1_SEQUENCE_ANY(nullptr, &q, seq_len));
-        if (!sub_seq) {
-            std::cerr << "ERROR: Failed to decode SGX Extensions SEQUENCE.\n";
+    try {
+        SgxExtensions sgx_exts = parse_sgx_extensions(cert.get());
+        if (sgx_exts.platformInstanceId.empty()) {
+            std::cerr << "ERROR: Platform Instance ID is not found in extensions.\n";
             return std::nullopt;
         }
 
-        // must have at least 2 elements in the sequence
-        if (sk_ASN1_TYPE_num(sub_seq.get()) < 2) continue;
-
-        // Get the first element (extension ID)
-        ASN1_TYPE* ext_id_type = sk_ASN1_TYPE_value(sub_seq.get(), 0);
-        // Get the second element (extension value)
-        ASN1_TYPE* ext_value_type = sk_ASN1_TYPE_value(sub_seq.get(), 1);
-
-        // Check if the first element is an OBJECT IDENTIFIER
-        if (!ext_id_type || ext_id_type->type != V_ASN1_OBJECT) continue;
-
-        ASN1_OBJECT* ext_id = ext_id_type->value.object;
-
-        // Check if the extension ID matches Platform Instance ID
-        if (OBJ_cmp(ext_id, piid_oid.get()) != 0) continue;
-        // Check if the second element is an OCTET STRING
-        if (ext_value_type && ext_value_type->type == V_ASN1_OCTET_STRING) {
-            // Extract the Platform Instance ID
-            ASN1_OCTET_STRING* platform_instance_id = ext_value_type->value.octet_string;
-            if (!platform_instance_id) {
-                return std::nullopt;
-            }
-            std::string hex_str = octet_string_to_hex(*platform_instance_id);
-            if (hex_str.empty()) {
-                std::cerr << "ERROR: PIID value is empty.\n";
-                return std::nullopt;
-            }
-
-            std::ostringstream oss;
-            oss << "{\"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ", \"platformInstanceId\" : \"" << hex_str << "\"}";
-            return oss.str();
-        }
-    }  // finished the iteration of sgx extensions
-
-    // Not found
-    std::cerr << "ERROR: Platform Instance ID is not found in extensions.\n";
-    return std::nullopt;
+        std::ostringstream oss;
+        oss << "{\"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ", \"platformInstanceId\" : \"" << toLowercase(sgx_exts.platformInstanceId) << "\"}";
+        return oss.str();
+    } catch (const SgxExtensionAbsentException&) {
+        std::cerr << "ERROR: SGX Extension subtree not found.\n";
+        return std::nullopt;
+    } catch (const SgxExtensionException&) {
+        std::cerr << "ERROR: Platform Instance ID is not found in extensions.\n";
+        return std::nullopt;
+    }
 }
 
 std::unique_ptr<std::ifstream> open_file(std::string_view filename) {
@@ -400,7 +250,7 @@ std::optional<std::string> retrievePIIDFromCert(std::string_view pemFile) {
         return std::nullopt;
     }
 
-    return getExtensionByOIDString(pckData, OID_SGX_EXTENSIONS);
+    return getExtension(pckData);
 }
 
 std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
@@ -426,7 +276,7 @@ std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
     size_t pos_end = findIgnoreCase(quoteData, endCert);
     if (pos_begin != std::string::npos && pos_end != std::string::npos && pos_end > pos_begin) {
         std::string pckData = quoteData.substr(pos_begin, pos_end - pos_begin + endCert.size());
-        return getExtensionByOIDString(pckData, OID_SGX_EXTENSIONS);
+        return getExtension(pckData);
     } else {
         std::cerr << "ERROR: Failed to find the PCK cert in the quote. \n";
         return std::nullopt;

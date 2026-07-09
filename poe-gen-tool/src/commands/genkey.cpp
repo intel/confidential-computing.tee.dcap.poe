@@ -7,7 +7,8 @@
 
 #include "atomic_file.h"
 #include "inc/cose_utils.h"   // EvpPkeyPtr, X509Ptr, OsslDeleter
-#include "inc/x509_utils.h"  // sha384_of_spki
+
+#include "openssl_utils.h"  // shared::sha384_of_spki
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
@@ -33,6 +34,8 @@
 namespace intel::tools::poe {
 
 namespace {
+
+namespace shared = intel::dcap::poe::shared;
 
 constexpr std::string_view kDebugCnPrefix = "[DEBUG] ";
 constexpr std::string_view kRootSubjectCn = "[DEBUG] POE Test Root";
@@ -198,7 +201,7 @@ X509Ptr build_cert(std::string_view subject_cn,
 
     add_v3_ext_str(cert.get(), NID_basic_constraints, is_ca ? kBcRoot : kBcLeaf);
     add_v3_ext_str(cert.get(), NID_key_usage,         is_ca ? kKuRoot : kKuLeaf);
-    add_subject_key_id(cert.get(), sha384_of_spki(subject_pkey));
+    add_subject_key_id(cert.get(), shared::sha384_of_spki(subject_pkey));
     add_authority_key_id(cert.get(), issuer_ski);
 
     if (X509_sign(cert.get(), issuer_pkey, EVP_sha384()) == 0) {
@@ -260,7 +263,7 @@ ExitCode run_genkey(const GenkeyParams& params) {
         leaf_cn = std::string(kDebugCnPrefix) + params.subject;
 
         auto root_key  = gen_p384_keypair();
-        const auto root_ski = sha384_of_spki(root_key.get());
+        const auto root_ski = shared::sha384_of_spki(root_key.get());
         auto root_cert = build_cert(kRootSubjectCn, kRootSubjectCn,
                                     params.days,
                                     root_key.get(), root_key.get(),

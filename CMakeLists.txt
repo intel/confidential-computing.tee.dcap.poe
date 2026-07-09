@@ -6,8 +6,9 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-# Raise policy floor to 3.5 for fetched dependencies (e.g. yaml-cpp 0.8.0, nlohmann_json)
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+# TODO: Add this information to build info in README.md or BUILD.md.
+# Raise policy floor to 3.10 for fetched dependencies (e.g. yaml-cpp 0.8.0, nlohmann_json)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
 project(PlatformOwnershipEndorsementWorkspace
     VERSION 1.0.0
@@ -46,7 +47,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 if(NOT DEFINED POE_VERSION)
     set(POE_VERSION "9.9.9.9-dev" CACHE STRING "POE Tool and Library version")
 endif()
-message(STATUS "POE Workspace Version: ${POE_VERSION}")
+message(STATUS "POE Version: ${POE_VERSION}")
 
 # ----- Centralized Compiler and Hardening Settings -----
 add_library(poe_compiler_settings INTERFACE)
@@ -131,6 +132,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/PJK/libcbor.git
     GIT_TAG        v0.11.0
     GIT_SHALLOW    TRUE
+    EXCLUDE_FROM_ALL
 )
 
 # googletest (only needed if BUILD_TESTS is ON)
@@ -244,4 +246,6 @@ endif()
 find_package(Threads REQUIRED)
 
 # ----- Sub-Projects -----
+add_subdirectory(poe-shared)
 add_subdirectory(poe-gen-tool)
+add_subdirectory(poe-eval-lib)

@@ -3,8 +3,6 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# NOTE: cmake_minimum_required() and project() are omitted — this subdirectory
-# inherits version policy and project scope from the top-level CMakeLists.txt.
 
 include(GoogleTest)
 
@@ -39,4 +37,4 @@ target_link_libraries(PoeGenToolTests PRIVATE
     GTest::gtest_main
 )
 
-gtest_discover_tests(PoeGenToolTests)
+gtest_discover_tests(PoeGenToolTests TEST_PREFIX "PoeGenTool.")

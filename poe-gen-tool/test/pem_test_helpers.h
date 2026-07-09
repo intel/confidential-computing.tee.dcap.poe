@@ -9,7 +9,7 @@
 #pragma once
 
 #include "cose_utils.h"
-#include "x509_utils.h"  // sha384_of_spki
+#include "openssl_utils.h"  // sha384_of_spki
 
 #include <openssl/asn1.h>
 #include <openssl/bio.h>
@@ -30,6 +30,7 @@
 
 namespace intel::tools::poe::test_helpers {
 
+namespace shared = intel::dcap::poe::shared;
 namespace fs = std::filesystem;
 
 // Re-use the public RAII owners from cose_utils.h to avoid type-ambiguity in
@@ -103,7 +104,7 @@ inline X509Ptr make_cert(const std::optional<std::string>& subject_cn,
         }
         // Match the project's SHA-384 SubjectKeyIdentifier (see genkey) instead
         // of OpenSSL's SHA-1 "hash" form, which is unavailable under FIPS.
-        const std::vector<std::uint8_t> ski = sha384_of_spki(subject_key);
+        const std::vector<std::uint8_t> ski = shared::sha384_of_spki(subject_key);
         ASN1_OCTET_STRING* os = ASN1_OCTET_STRING_new();
         if (!os || ASN1_OCTET_STRING_set(os, ski.data(),
                                          static_cast<int>(ski.size())) != 1) {

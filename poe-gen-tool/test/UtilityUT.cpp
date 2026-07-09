@@ -207,7 +207,7 @@ static const std::string kQeVendorId(
 // A minimal self-signed PCK-like certificate carrying the SGX Extensions OID
 // (1.2.840.113741.1.13.1) with a single sub-entry for the Platform Instance ID
 // (OID 1.2.840.113741.1.13.1.6).  The issuer CN is "Intel SGX PCK Platform CA"
-// (contains "Platform CA") so getExtensionByOIDString() accepts it.
+// (contains "Platform CA") so getExtension() accepts it.
 // Embedded PIID value: 0a0b0c0d0e0f101112131415161718ff
 static const char kTestPCKCertPEM[] =
     "-----BEGIN CERTIFICATE-----\n"

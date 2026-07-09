@@ -5,7 +5,7 @@
 
 #include "key_loader.h"
 
-#include "x509_utils.h"
+#include "openssl_utils.h"
 
 #include <openssl/bio.h>
 #include <openssl/err.h>
@@ -19,16 +19,9 @@
 
 namespace intel::tools::poe {
 
+using namespace intel::dcap::poe::shared;
+
 namespace {
-
-template <typename T, void (*Free)(T*)>
-struct OsslDeleter {
-    void operator()(T* p) const noexcept { if (p) Free(p); }
-};
-
-using BioPtr  = std::unique_ptr<BIO,      OsslDeleter<BIO,      BIO_free_all>>;
-using PkeyPtr = std::unique_ptr<EVP_PKEY, OsslDeleter<EVP_PKEY, EVP_PKEY_free>>;
-using X509Ptr = std::unique_ptr<X509,     OsslDeleter<X509,     X509_free>>;
 
 [[noreturn]] void throw_with_path(const std::string& what, const std::string& path) {
     throw std::runtime_error("[ERROR]: " + what + " '" + path + "'");
@@ -74,14 +67,14 @@ void assert_pubkey_is_es384(EVP_PKEY* pkey, const std::string& path) {
 }  // namespace
 
 DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path) {
-    BioPtr bio{BIO_new_file(pem_path.c_str(), "r")};
+    BIOPtr bio{BIO_new_file(pem_path.c_str(), "r")};
     if (!bio) {
         // OpenSSL doesn't reliably set errno here, so use a generic message.
         throw_with_path("cannot open PEM file", pem_path);
     }
 
     // Try a bare SubjectPublicKeyInfo first.
-    PkeyPtr pkey{PEM_read_bio_PUBKEY(bio.get(), nullptr, nullptr, nullptr)};
+    EVPKeyPtr pkey{PEM_read_bio_PUBKEY(bio.get(), nullptr, nullptr, nullptr)};
     std::optional<std::string> signer_name;
 
     if (!pkey) {
@@ -125,7 +118,7 @@ std::vector<uint8_t> compute_kid_from_cert_der(
     if (!cert) {
         throw_with_path("failed to parse DER certificate from", source_path);
     }
-    PkeyPtr pkey{X509_get_pubkey(cert.get())};
+    EVPKeyPtr pkey{X509_get_pubkey(cert.get())};
     if (!pkey) {
         throw_with_path("failed to extract public key from certificate in",
                         source_path);
