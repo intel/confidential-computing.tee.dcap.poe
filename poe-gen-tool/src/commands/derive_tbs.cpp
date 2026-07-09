@@ -17,6 +17,20 @@
 
 namespace intel::tools::poe {
 
+namespace {
+// Default TBS path: strip the ctx envelope's ".ctx.cbor" suffix and append
+// ".tbs.cbor" (e.g. poe.ctx.cbor -> poe.tbs.cbor).
+std::string default_tbs_path_from_input(const std::string& input_file) {
+    std::filesystem::path p(input_file);
+    p.replace_extension();
+    if (p.extension() == ".ctx") {
+        p.replace_extension();
+    }
+    p += ".tbs.cbor";
+    return p.string();
+}
+}  // namespace
+
 ExitCode run_derive_tbs(const DeriveTbsParams& params) {
     // load + parse ctx envelope
     CtxEnvelope env{};
@@ -34,10 +48,10 @@ ExitCode run_derive_tbs(const DeriveTbsParams& params) {
         return report_error(e.what(), ExitCode::Internal);
     }
 
-    // write -- default output path is "<input>.tbs", a literal suffix
-    // append (not an extension replacement), expressed via fs::path::concat.
+    // write -- default output path replaces the ctx envelope's ".ctx.cbor"
+    // suffix with ".tbs.cbor" (e.g. poe.ctx.cbor -> poe.tbs.cbor).
     const std::string out_path = params.outFile.empty()
-        ? std::filesystem::path{params.inputFile}.concat(".tbs").string()
+        ? default_tbs_path_from_input(params.inputFile)
         : params.outFile;
     try {
         atomic_write_file(out_path, tbs);

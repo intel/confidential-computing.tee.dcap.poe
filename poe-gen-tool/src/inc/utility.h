@@ -26,6 +26,19 @@ namespace intel::tools::poe {
 
 [[nodiscard]] std::optional<std::string> retrievePIIDFromQuote(std::string_view filename);
 
+// Intel SGX/TDX Quote header: the version is a little-endian uint16 at byte
+// offset 0. `header` must reference at least 2 bytes (caller-checked).
+[[nodiscard]] inline std::uint16_t read_quote_version(std::string_view header) {
+    return static_cast<std::uint16_t>(
+        static_cast<unsigned char>(header[0]) |
+        (static_cast<unsigned char>(header[1]) << 8));
+}
+
+// Quote header versions this tool supports.
+[[nodiscard]] inline constexpr bool is_supported_quote_version(std::uint16_t version) {
+    return version == 3 || version == 4 || version == 5;
+}
+
 // Read an entire regular file into memory as raw bytes. Enforces the
 // project-wide 20 MB size cap. Throws std::runtime_error on any failure
 // (missing file, wrong type, empty, too large, I/O error).

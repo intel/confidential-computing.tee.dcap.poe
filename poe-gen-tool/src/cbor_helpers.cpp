@@ -63,7 +63,7 @@ CborItem cbor_encode_negint16(uint16_t val) {
 }
 
 void map_add(cbor_item_t* map, CborItem key, CborItem val) {
-    cbor_pair pair;
+    cbor_pair pair{};
     pair.key   = key.get();
     pair.value = val.get();
     if (!cbor_map_add(map, pair)) {
@@ -190,10 +190,19 @@ std::vector<uint8_t> as_bstr(cbor_item_t* it, std::string_view what) {
     return std::vector<uint8_t>(d, d + cbor_bytestring_length(it));
 }
 
+cbor_item_t* tag_item_view(cbor_item_t* tag) {
+    // cbor_tag_item() returns an incremented reference; release the extra ref
+    // and return a borrowed view -- the parent tag keeps the inner item alive.
+    cbor_item_t* inner = cbor_tag_item(tag);
+    cbor_item_t* extra = inner;
+    cbor_decref(&extra);
+    return inner;
+}
+
 cbor_item_t* unwrap_tag(cbor_item_t* it, uint64_t tag, std::string_view what) {
     if (!it || !cbor_isa_tag(it) || cbor_tag_value(it) != tag)
         throw std::runtime_error(std::string(what) + ": expected CBOR tag #6." + std::to_string(tag));
-    return cbor_tag_item(it);
+    return tag_item_view(it);
 }
 
 std::time_t as_epoch_time(cbor_item_t* it, std::string_view what) {

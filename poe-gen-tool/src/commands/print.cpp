@@ -149,12 +149,12 @@ json decode_corim_payload(const std::vector<uint8_t>& bytes) {
         cbor_item_t* comid = as_map(comid_loaded.get(), "CoMID");
         cbor_item_t* triples = as_map(map_get(comid, 4), "CoMID triples");
 
-        if (cbor_item_t* piid = measurement_value(triples, /*conditions=*/0, -101,
+        if (cbor_item_t* piid = measurement_value(triples, /* conditions */ 0, -101,
                                                   "platform-instance-id")) {
             out["platformInstanceId"] = bytes_to_hex(as_bstr(piid, "platform-instance-id"),
                                                /*upper=*/true);
         }
-        if (cbor_item_t* owner = measurement_value(triples, /*endorsements=*/1, -401,
+        if (cbor_item_t* owner = measurement_value(triples, /* endorsements */ 1, -401,
                                                    "owner-name")) {
             out["ownerName"] = as_tstr(owner, "owner-name");
         }
@@ -308,7 +308,7 @@ json build_signed_corim_model(const std::vector<uint8_t>& bytes) {
     cbor_item_t* s1 = loaded.get();
     // Accept the COSE_Sign1 either bare or tagged (#6.18).
     if (cbor_isa_tag(s1) && cbor_tag_value(s1) == 18) {
-        s1 = cbor_tag_item(s1);
+        s1 = unwrap_tag(s1, 18, "COSE_Sign1");
     }
     cbor_item_t* arr = as_array(s1, "COSE_Sign1");
     if (cbor_array_size(arr) != 4) {

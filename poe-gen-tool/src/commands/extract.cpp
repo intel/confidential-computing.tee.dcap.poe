@@ -71,14 +71,9 @@ std::optional<InputType> detect_input_type(const std::string& fileName) {
         return InputType::kPM;
     }
 
-    // Quote: little-endian u16 header version at offset 0 (supported: 3, 4, 5).
-    if (bytes_read >= 2) {
-        const std::uint16_t version =
-            static_cast<std::uint16_t>(probe[0]) |
-            static_cast<std::uint16_t>(static_cast<std::uint16_t>(probe[1]) << 8);
-        if (version == 3 || version == 4 || version == 5) {
-            return InputType::kQuote;
-        }
+    // Quote: header version is a little-endian u16 at offset 0 (supported: 3, 4, 5).
+    if (bytes_read >= 2 && is_supported_quote_version(read_quote_version(head))) {
+        return InputType::kQuote;
     }
 
     return std::nullopt;
@@ -128,16 +123,16 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
         return true;
     };
     if (verbose) {
-        std::cout << "[INFO] Parameters:\n";
+        std::cerr << "[INFO] Parameters:\n";
         switch (type) {
             case InputType::kPM:
-                std::cout << "  platform manifest file:   " << fileName << "\n\n";
+                std::cerr << "  platform manifest file:   " << fileName << "\n\n";
                 break;
             case InputType::kPckCert:
-                std::cout << "  PCK Certificate:          " << fileName << "\n\n";
+                std::cerr << "  PCK Certificate:          " << fileName << "\n\n";
                 break;
             case InputType::kQuote:
-                std::cout << "  quote file:               " << fileName << "\n\n";
+                std::cerr << "  quote file:               " << fileName << "\n\n";
                 break;
             default:
                 break;
@@ -159,7 +154,7 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
                 }
                 if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
-                    std::cout << "[OK] Retrieved PIID and PRIDs from platform manifest successfully.\n";
+                    std::cerr << "[OK] Retrieved PIID and PRIDs from platform manifest successfully.\n";
                 }
                 return ExitCode::Success;
             }
@@ -171,7 +166,7 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
             if (result) {
                 if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
-                    std::cout << "[OK] Retrieved the PIID from PCK certificate successfully.\n";
+                    std::cerr << "[OK] Retrieved the PIID from PCK certificate successfully.\n";
                 }
                 return ExitCode::Success;
             }
@@ -183,7 +178,7 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
             if (result) {
                 if (!write_output(*result)) return ExitCode::Operational;
                 if (verbose) {
-                    std::cout << "[OK] Retrieved the PIID from Quote successfully.\n";
+                    std::cerr << "[OK] Retrieved the PIID from Quote successfully.\n";
                 }
                 return ExitCode::Success;
             }

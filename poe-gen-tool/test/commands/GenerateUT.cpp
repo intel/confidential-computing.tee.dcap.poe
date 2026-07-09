@@ -6,6 +6,7 @@
 
 #include "../poe_tool_test_helpers.h"
 #include "../pem_test_helpers.h"
+#include "cbor_helpers.h"
 #include "constants.h"
 #include "generate.h"
 #include "key_loader.h"
@@ -505,15 +506,10 @@ cbor_item_t* map_lookup_tstr(cbor_item_t* map, const std::string& key) {
     return nullptr;
 }
 
-// cbor_tag_item() returns an *incremented* reference, not a borrow. The enclosing
-// loaded item keeps the tagged subtree alive, so release the extra reference and
-// hand back a plain view that callers can read without owning.
-cbor_item_t* tag_item_view(cbor_item_t* tag) {
-    cbor_item_t* item = cbor_tag_item(tag);
-    cbor_item_t* extra_ref = item;
-    cbor_decref(&extra_ref);
-    return item;
-}
+// cbor_tag_item() returns an *incremented* reference, not a borrow. Reuse the
+// shared cbor_helpers helper so tests exercise the same borrowed-view path as
+// production and cannot reintroduce the ref leak locally.
+using cbor_helpers::tag_item_view;
 
 std::string read_tstr(cbor_item_t* item) {
     return std::string(

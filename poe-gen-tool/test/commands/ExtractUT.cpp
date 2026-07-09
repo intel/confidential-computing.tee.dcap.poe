@@ -277,8 +277,9 @@ TEST_F(RunExtractTest, PM_Verbose_EmitsParametersAndOkLines)
     const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/true,
                                     outFile.string(), /*includeDeviceIds=*/true);
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_NE(out.str().find("[INFO] Parameters:"), std::string::npos);
-    EXPECT_NE(out.str().find("[OK] Retrieved PIID and PRIDs"), std::string::npos);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("[INFO] Parameters:"), std::string::npos);
+    EXPECT_NE(err.str().find("[OK] Retrieved PIID and PRIDs"), std::string::npos);
 }
 
 TEST_F(RunExtractTest, PM_EmptyOutFile_WritesJsonToStdout)
@@ -438,10 +439,44 @@ TEST(ExtractParseTest, ExtractOutAndDeviceIds_BothSet)
     EXPECT_TRUE(opts.includeDeviceIds);
 }
 
+// ── stream discipline + quote-version validation ──────────────────────────────
+
+TEST_F(RunExtractTest, PM_VerboseStdoutMode_StdoutIsPureJson)
+{
+    const auto inFile = path("manifest.hex");
+    writeFile(inFile, buildMinimalValidPM());
+
+    std::ostringstream coutSink;
+    std::ostringstream cerrSink;
+    StreamRestoreGuard guard(std::cout.rdbuf(coutSink.rdbuf()), std::cerr.rdbuf(cerrSink.rdbuf()));
+
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/true,
+                                    /*outFile=*/"", /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_EQ(coutSink.str().find("[INFO]"), std::string::npos);
+    EXPECT_EQ(coutSink.str().find("[OK]"),   std::string::npos);
+    EXPECT_NE(coutSink.str().find("platformInstanceId"), std::string::npos);
+    EXPECT_NE(cerrSink.str().find("[INFO] Parameters:"), std::string::npos);
+}
+
+TEST_F(RunExtractTest, Quote_UnsupportedVersion_ReturnsInput)
+{
+    const auto inFile = path("quote_v1.bin");
+    std::string quote(64, '\0');
+    quote[0] = '\x01';  // Quote header version = 1 (unsupported)
+    writeFile(inFile, quote);
+
+    std::ostringstream sink;
+    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+
+    const ExitCode rc = run_extract(InputType::kQuote, inFile.string(), /*verbose=*/false,
+                                    path("out.json").string(), /*includeDeviceIds=*/false);
+    EXPECT_EQ(rc, ExitCode::Input);
+}
+
 // ── detect_input_type unit tests ──────────────────────────────────────────────
 
 class DetectInputTypeTest : public RunExtractTest {};
-
 TEST_F(DetectInputTypeTest, PmHex_ReturnsPM)
 {
     const auto in = path("manifest.hex");

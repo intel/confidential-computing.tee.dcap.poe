@@ -289,18 +289,22 @@ TEST_F(FileIOTest, Cert_ValidPCKCert_ReturnsExpectedJSON)
 
 TEST_F(FileIOTest, Quote_ValidQuoteWithPCKCert_ReturnsExpectedJSON)
 {
-    // Minimal quote: 12 zero bytes + Intel QE vendor ID (16 bytes) + embedded PCK cert.
-    std::string quote(12, '\x00');
-    quote += kQeVendorId;
-    quote += '\x00';
-    quote += kTestPCKCertPEM;
-    const auto path = filePath("valid_quote.dat");
-    writeFile(path, quote);
+    // Minimal quote: supported version header + Intel QE vendor ID (16 bytes) +
+    // embedded PCK cert. Exercise every supported header version (v3/v4/v5).
+    for (const char version : {'\x03', '\x04', '\x05'}) {
+        std::string quote(12, '\x00');
+        quote[0] = version;
+        quote += kQeVendorId;
+        quote += '\x00';
+        quote += kTestPCKCertPEM;
+        const auto path = filePath("valid_quote.dat");
+        writeFile(path, quote);
 
-    const auto result = poe::retrievePIIDFromQuote(path.string());
-    ASSERT_TRUE(result.has_value());
-    EXPECT_NE(result->find("\"syntaxVersion\" : 1"), std::string::npos);
-    EXPECT_NE(result->find("platformInstanceId"), std::string::npos);
-    EXPECT_EQ(result->find("deviceIds"), std::string::npos);
-    EXPECT_NE(result->find(kTestPIID), std::string::npos);
+        const auto result = poe::retrievePIIDFromQuote(path.string());
+        ASSERT_TRUE(result.has_value()) << "version=" << static_cast<int>(version);
+        EXPECT_NE(result->find("\"syntaxVersion\" : 1"), std::string::npos);
+        EXPECT_NE(result->find("platformInstanceId"), std::string::npos);
+        EXPECT_EQ(result->find("deviceIds"), std::string::npos);
+        EXPECT_NE(result->find(kTestPIID), std::string::npos);
+    }
 }

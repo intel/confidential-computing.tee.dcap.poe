@@ -110,6 +110,12 @@ cbor_item_t* arr_at(cbor_item_t* arr, size_t idx, std::string_view what);
 std::string as_tstr(cbor_item_t* it, std::string_view what);
 std::vector<uint8_t> as_bstr(cbor_item_t* it, std::string_view what);
 
+// cbor_tag_item() returns an *incremented* reference (libcbor #109 fix), not a
+// borrow. Release that extra reference and return a borrowed view of the tagged
+// item -- the enclosing tag keeps it alive. Prefer this over a bare
+// cbor_tag_item() call, which silently leaks the returned reference.
+cbor_item_t* tag_item_view(cbor_item_t* tag);
+
 // Assert `it` is CBOR tag #6.<tag> and return its tagged (inner) item.
 cbor_item_t* unwrap_tag(cbor_item_t* it, uint64_t tag, std::string_view what);
 

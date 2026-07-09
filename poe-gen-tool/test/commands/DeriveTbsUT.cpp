@@ -140,7 +140,7 @@ TEST_F(DeriveTbsTest, HappyPath_DefaultOutput) {
     p.inputFile = ctx_path.string();
     ASSERT_EQ(run_derive_tbs(p), ExitCode::Success);
 
-    const auto default_out = ctx_path.string() + ".tbs";
+    const auto default_out = (tmpDir / "poe.tbs.cbor").string();
     ASSERT_TRUE(std::filesystem::exists(default_out));
     EXPECT_EQ(read_all(default_out), compute_tbs(prot, pay));
 }
@@ -158,7 +158,7 @@ TEST_F(DeriveTbsTest, HappyPath_ExplicitOutput) {
     ASSERT_EQ(run_derive_tbs(p), ExitCode::Success);
     EXPECT_EQ(read_all(out_path), compute_tbs(prot, pay));
     // Default output path must NOT have been created.
-    EXPECT_FALSE(std::filesystem::exists(ctx_path.string() + ".tbs"));
+    EXPECT_FALSE(std::filesystem::exists((tmpDir / "envelope.tbs.cbor").string()));
 }
 
 TEST_F(DeriveTbsTest, Verbose_EmitsSummary) {
@@ -227,7 +227,7 @@ TEST_F(DeriveTbsTest, MissingProtected_Fails) {
     DeriveTbsParams p;
     p.inputFile = ctx_path.string();
     EXPECT_EQ(run_derive_tbs(p), ExitCode::Input);
-    EXPECT_FALSE(std::filesystem::exists(ctx_path.string() + ".tbs"));
+    EXPECT_FALSE(std::filesystem::exists((tmpDir / "no_prot.tbs.cbor").string()));
 }
 
 TEST_F(DeriveTbsTest, MissingPayload_Fails) {

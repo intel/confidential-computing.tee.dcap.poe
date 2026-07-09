@@ -180,13 +180,8 @@ CtxEnvelope decode_ctx_envelope(const std::vector<uint8_t>& ctx_bytes,
             "'" + path + "' has wrong CBOR tag: got " + std::to_string(outer_tag) +
             ", expected " + std::to_string(constants::kPoeCtxTag));
     }
-    // cbor_tag_item() returns an *incremented* reference, not a borrow. `ctx`
-    // already keeps the tagged map alive, so release the extra reference here
-    // to avoid leaking the inner subtree; `inner` stays valid as a view into
-    // the ctx-owned tree.
-    cbor_item_t* inner = cbor_tag_item(ctx.get());
-    cbor_item_t* inner_extra_ref = inner;
-    cbor_decref(&inner_extra_ref);
+    // Borrowed view into the ctx-owned tree; `ctx` keeps the tagged map alive.
+    cbor_item_t* inner = cbor_helpers::tag_item_view(ctx.get());
     if (!cbor_isa_map(inner)) {
         throw std::runtime_error("'" + path + "' tag content is not a CBOR map");
     }
@@ -472,7 +467,7 @@ LockedBuffer read_file_into_locked_buffer(const std::string& path) {
             "private key '" + path + "' is readable by group or other; restrict it "
             "with 'chmod 600' before signing");
     }
-    constexpr off_t kMaxPrivateKeyBytes = 1024 * 1024;
+    constexpr off_t kMaxPrivateKeyBytes = off_t{1024} * 1024;
     if (key_stat.st_size < 0 || key_stat.st_size > kMaxPrivateKeyBytes) {
         throw std::runtime_error(
             "private key '" + path + "' is unexpectedly large; refusing to read "

@@ -58,7 +58,7 @@ constexpr std::size_t PRID_OFFSET_IN_PM = 81;
 constexpr std::size_t QE_VENDOR_ID_OFFSET = 12;
 constexpr std::size_t QE_VENDOR_ID_LENGTH = 16;
 
-constexpr size_t MAX_ALLOWED_FILE_SIZE = 20 * 1024 * 1024;  // 20 MB
+constexpr size_t MAX_ALLOWED_FILE_SIZE = size_t{20} * 1024 * 1024;  // 20 MB
 
 constexpr int OUTPUT_SYNTAX_VERSION = 1;
 
@@ -264,6 +264,12 @@ std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
 
     if (quoteData.length() < QE_VENDOR_ID_OFFSET + QE_VENDOR_ID_LENGTH) {
         std::cerr << "ERROR: this is not a valid quote, and the quote's length is too small.\n";
+        return std::nullopt;
+    }
+    const std::uint16_t quote_version = read_quote_version(quoteData);
+    if (!is_supported_quote_version(quote_version)) {
+        std::cerr << "ERROR: unsupported Quote version " << quote_version
+                  << " (supported: v3, v4, v5).\n";
         return std::nullopt;
     }
     if (hex_strings_equals_by_byte(qe_vendor_id, quoteData.data() + QE_VENDOR_ID_OFFSET,
