@@ -43,7 +43,7 @@ protected:
 // ─── require_raw_es384_signature ─────────────────────────────────────────────
 
 TEST(RequireRawEs384Signature, WrongSize_Throws) {
-    EXPECT_THROW(require_raw_es384_signature(std::vector<uint8_t>(64, 0x00)),
+    EXPECT_THROW((void)require_raw_es384_signature(std::vector<uint8_t>(64, 0x00)),
                  std::runtime_error);
 }
 
@@ -91,7 +91,7 @@ TEST_F(CoseUtilsTest, LoadKey_WrongCurve_Throws) {
     auto key = make_ec_key("P-256");
     const auto path = tmpDir / "p256.key";
     write_privkey_pem(key.get(), path);
-    EXPECT_THROW(load_ec_p384_private_key(path.string()), std::runtime_error);
+    EXPECT_THROW((void)load_ec_p384_private_key(path.string()), std::runtime_error);
 }
 
 TEST_F(CoseUtilsTest, LoadKey_NotPem_Throws) {
@@ -104,10 +104,10 @@ TEST_F(CoseUtilsTest, LoadKey_NotPem_Throws) {
                                  std::filesystem::perms::owner_read |
                                      std::filesystem::perms::owner_write,
                                  std::filesystem::perm_options::replace);
-    EXPECT_THROW(load_ec_p384_private_key(path.string()), std::runtime_error);
+    EXPECT_THROW((void)load_ec_p384_private_key(path.string()), std::runtime_error);
 }
 
 TEST_F(CoseUtilsTest, LoadKey_MissingFile_Throws) {
-    EXPECT_THROW(load_ec_p384_private_key((tmpDir / "nope.key").string()),
+    EXPECT_THROW((void)load_ec_p384_private_key((tmpDir / "nope.key").string()),
                  std::runtime_error);
 }
