@@ -108,7 +108,7 @@ coverage:
 	@echo "Coverage report: $(COVERAGE_OUT_DIR)/index.html"
 
 # ----- Packaging -----
-.PHONY: deb rpm standalone_packages deb_poe-gen-tool rpm_poe-gen-tool standalone_poe-gen-tool
+.PHONY: deb rpm standalone_packages deb_poe-gen-tool rpm_poe-gen-tool standalone_poe-gen-tool deb_intel-dcap-poe rpm_intel-dcap-poe
 deb: deb_poe-gen-tool
 rpm: rpm_poe-gen-tool
 standalone_packages: standalone_poe-gen-tool
@@ -125,6 +125,15 @@ standalone_poe-gen-tool:
 	@$(MAKE) build RELEASE=1
 	./build_infrastructure/installer/linux/gen_release.sh $(POE_VERSION)
 
+# eval library (intel-dcap-poe) dev packages
+deb_intel-dcap-poe:
+	@$(MAKE) build RELEASE=1
+	./build_infrastructure/installer/linux/deb/intel-dcap-poe/build.sh $(POE_VERSION)
+
+rpm_intel-dcap-poe:
+	@$(MAKE) build RELEASE=1
+	./build_infrastructure/installer/linux/rpm/intel-dcap-poe/build.sh $(POE_VERSION)
+
 # ----- Cleaning -----
 .PHONY: clean distclean
 clean:
@@ -133,6 +142,8 @@ clean:
 	fi
 	./build_infrastructure/installer/linux/rpm/intel-tee-poe-gen-tool/clean.sh
 	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/clean.sh
+	./build_infrastructure/installer/linux/rpm/intel-dcap-poe/clean.sh
+	./build_infrastructure/installer/linux/deb/intel-dcap-poe/clean.sh
 	@echo "Clean completed."
 
 .PHONY: distclean

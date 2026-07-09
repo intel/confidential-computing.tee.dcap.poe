@@ -1,0 +1,16 @@
+Source: intel-dcap-poe
+Section: libdevel
+Priority: optional
+Maintainer: Intel Confidential Computing Team <confidential.computing@intel.com>
+Build-Depends: debhelper-compat (= 12)
+Standards-Version: 4.6.2
+Homepage: https://github.com/intel/confidential-computing.tee.dcap.poe
+
+Package: libintel-dcap-poe-dev
+Section: libdevel
+Architecture: amd64
+Depends: ${misc:Depends}, libssl-dev
+Description: Intel(R) DCAP Platform Ownership Endorsement(POE) C++ library (development)
+ Development files for the Intel(R) DCAP Platform Ownership Endorsement C++
+ evaluation library: static archive, public header, pkg-config file and CMake
+ package configuration exposing the intel-dcap-poe::cxx imported target.

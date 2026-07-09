@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# -*- makefile -*-
+
+# Uncomment this to turn on verbose mode.
+#export DH_VERBOSE=1
+
+%:
+	dh $@
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# Intentionally skip dh_dwz as a workaround for Debian 10 build failures.
+override_dh_dwz:
+	:

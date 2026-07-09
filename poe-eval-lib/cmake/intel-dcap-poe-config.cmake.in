@@ -1,0 +1,27 @@
+@PACKAGE_INIT@
+
+# CMake package configuration for the Intel(R) DCAP Platform Ownership
+# Endorsement C++ evaluation library.
+#
+# Usage:
+#   find_package(intel-dcap-poe REQUIRED COMPONENTS cxx)
+#   target_link_libraries(<tgt> PRIVATE intel-dcap-poe::cxx)
+#
+# Only the named component target intel-dcap-poe::cxx is exposed; there is no
+# unsuffixed default target.
+
+include(CMakeFindDependencyMacro)
+find_dependency(OpenSSL)
+
+if(NOT TARGET intel-dcap-poe::cxx)
+    add_library(intel-dcap-poe::cxx STATIC IMPORTED)
+    set_target_properties(intel-dcap-poe::cxx PROPERTIES
+        IMPORTED_LOCATION             "@PACKAGE_POE_INSTALL_LIBDIR@/libintel_dcap_poe_cxx.a"
+        INTERFACE_INCLUDE_DIRECTORIES "@PACKAGE_POE_INSTALL_INCLUDEDIR@"
+        INTERFACE_LINK_LIBRARIES      "OpenSSL::SSL;OpenSSL::Crypto"
+    )
+endif()
+
+set(intel-dcap-poe_cxx_FOUND TRUE)
+
+check_required_components(intel-dcap-poe)
