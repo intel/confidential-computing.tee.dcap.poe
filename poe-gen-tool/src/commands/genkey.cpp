@@ -305,7 +305,7 @@ ExitCode run_genkey(const GenkeyParams& params) {
     }
 
     if (params.verbose) {
-        std::cout << "[INFO] genkey wrote debug ES384 chain\n"
+        std::cerr << "[INFO] genkey wrote debug ES384 chain\n"
                   << "  leaf subject : " << leaf_cn          << '\n'
                   << "  root subject : " << kRootSubjectCn   << '\n'
                   << "  validity     : " << params.days      << " day(s)\n"

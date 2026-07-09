@@ -579,6 +579,45 @@ TEST_F(CatSigTest, SignatureFileMissing_Rejected) {
     EXPECT_EQ(run_cat_sig(p), ExitCode::Input);
 }
 
+// ─── cat-sig — diagnostics / output paths ────────────────────────────────────
+
+TEST_F(CatSigTest, VerboseEmitsSummary) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = out_path.string(); p.verbose = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_cat_sig(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Assembled signed CoRIM"), std::string::npos);
+}
+
+TEST_F(CatSigTest, UnwritableOutput_ReturnsOperational) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto sig_path = tmpDir / "sig.raw";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(kProt, kPay)));
+
+    CatSigParams p;
+    p.inputFile = ctx_path.string(); p.signatureFile = sig_path.string();
+    p.outFile   = (tmpDir / "no_such_dir" / "out.corim").string();
+    EXPECT_EQ(run_cat_sig(p), ExitCode::Operational);
+}
+
 // ─── cat-sig — CLI parsing tests ─────────────────────────────────────────────
 
 TEST(CatSigParseTest, Help_ReturnsZero) {

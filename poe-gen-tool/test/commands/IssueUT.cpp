@@ -217,6 +217,20 @@ TEST_F(IssueTest, HappyPath_PM_ProducesSignedCorim) {
     EXPECT_GT(std::filesystem::file_size(p.outFile), 0U);
 }
 
+TEST_F(IssueTest, HappyPath_Verbose_EmitsProgressLogs) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    auto p  = baseParams(pm);
+    p.verbose = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    EXPECT_EQ(run_issue(p), ExitCode::Success);
+    EXPECT_NE(err.str().find("[INFO] issue:"), std::string::npos);
+    EXPECT_NE(err.str().find("done: wrote"),   std::string::npos);
+}
+
 TEST_F(IssueTest, Autodetect_PM_Succeeds) {
     const auto pm = write("manifest.hex", buildMinimalValidPM());
     auto p = baseParams(pm);

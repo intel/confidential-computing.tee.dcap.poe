@@ -99,7 +99,7 @@ ExitCode run_sign(const SignParams& params) {
     }
 
     if (params.verbose) {
-        std::cout << "[INFO] Signed CoRIM in-process\n"
+        std::cerr << "[INFO] Signed CoRIM in-process\n"
                   << "  ctx          : " << params.inputFile          << '\n'
                   << "  key          : " << params.keyFile            << '\n'
                   << "  output       : " << out_path                  << '\n'

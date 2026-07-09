@@ -23,7 +23,9 @@ namespace intel::dcap::poe::shared {
         return false;
     }
 
-    out = std::to_integer<std::uint16_t>(bytes_[off]) | (std::to_integer<std::uint16_t>(bytes_[off + 1]) << 8);
+    out = static_cast<std::uint16_t>(
+        std::to_integer<std::uint16_t>(bytes_[off]) |
+        (std::to_integer<std::uint16_t>(bytes_[off + 1]) << 8));
 
     return true;
 }

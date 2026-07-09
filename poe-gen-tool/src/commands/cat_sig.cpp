@@ -92,7 +92,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
     }
 
     if (params.verbose) {
-        std::cout << "[INFO] Assembled signed CoRIM\n"
+        std::cerr << "[INFO] Assembled signed CoRIM\n"
                   << "  ctx          : " << params.inputFile          << '\n'
                   << "  signature    : " << params.signatureFile      << '\n'
                   << "  sig format   : raw r||s (" << sig_bytes.size()

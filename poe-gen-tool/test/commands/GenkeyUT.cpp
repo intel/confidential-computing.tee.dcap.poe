@@ -192,6 +192,19 @@ TEST_F(GenkeyTest, HappyPath_WritesBothFilesAndChainIsLoadable) {
     EXPECT_NE(pkey.get(), nullptr);
 }
 
+TEST_F(GenkeyTest, Verbose_EmitsSummary) {
+    auto p = sample_params("verbose");
+    p.verbose = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    ASSERT_EQ(run_genkey(p), ExitCode::Success);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("[INFO] genkey wrote debug ES384 chain"), std::string::npos);
+}
+
 TEST_F(GenkeyTest, NewKeyFile_HasMode0600) {
     const auto p = sample_params("perm");
     ASSERT_EQ(run_genkey(p), ExitCode::Success);

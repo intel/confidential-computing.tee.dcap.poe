@@ -161,6 +161,27 @@ TEST_F(DeriveTbsTest, HappyPath_ExplicitOutput) {
     EXPECT_FALSE(std::filesystem::exists(ctx_path.string() + ".tbs"));
 }
 
+TEST_F(DeriveTbsTest, Verbose_EmitsSummary) {
+    const std::vector<uint8_t> prot = {0xA1, 0x01, 0x38, 0x22};
+    const std::vector<uint8_t> pay  = {0xA0};
+    const auto ctx_path = tmpDir / "poe.ctx.cbor";
+    const auto out_path = tmpDir / "out.tbs";
+    write_all(ctx_path, build_ctx(prot, pay));
+
+    DeriveTbsParams p;
+    p.inputFile = ctx_path.string();
+    p.outFile   = out_path.string();
+    p.verbose   = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    ASSERT_EQ(run_derive_tbs(p), ExitCode::Success);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("[INFO] Derived TBS"), std::string::npos);
+}
+
 TEST_F(DeriveTbsTest, X5ChainIgnored_DoesNotAffectTbs) {
     // derive-tbs reads only the payload/protected fields; x5chain is part
     // of the unprotected header and must NOT influence TBS bytes.

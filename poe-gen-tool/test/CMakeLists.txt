@@ -14,9 +14,11 @@ add_executable(PoeGenToolTests
     UtilityUT.cpp
     POEToolUT.cpp
     AtomicFileUT.cpp
+    ExitCodesUT.cpp
     KeyLoaderUT.cpp
     CertChainUT.cpp
     CborHelpersUT.cpp
+    CoseUtilsUT.cpp
     config/PoeConfigUT.cpp
     commands/ExtractUT.cpp
     commands/GenerateUT.cpp

@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -368,6 +369,73 @@ TEST_F(SignTest, X5chainOverride_DifferentLeafKey_Rejected) {
     p.outFile     = out_path.string();
     EXPECT_EQ(run_sign(p), ExitCode::Input);
     EXPECT_FALSE(std::filesystem::exists(out_path));
+}
+
+// ─── Diagnostics / output paths ──────────────────────────────────────────────
+
+TEST_F(SignTest, DebugLeafCn_WarnsAndSanitizesControlChars) {
+    auto leaf = make_ephemeral_cert("[DEBUG] leaf\ninject");
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "out.corim").string();
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_sign(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_NE(err.str().find("leaf?inject"), std::string::npos);
+    EXPECT_EQ(err.str().find('\n' + std::string("inject")), std::string::npos);
+}
+
+TEST_F(SignTest, UnwritableOutput_ReturnsOperational) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = (tmpDir / "no_such_dir" / "out.corim").string();
+    EXPECT_EQ(run_sign(p), ExitCode::Operational);
+}
+
+TEST_F(SignTest, VerboseEmitsSummary) {
+    auto leaf = make_ephemeral_cert();
+    const auto ctx_path = tmpDir / "ctx.cbor";
+    const auto key_path = tmpDir / "signer.key";
+    const auto out_path = tmpDir / "out.corim";
+    write_all(ctx_path, build_ctx(kProt, kPay, {leaf.der}));
+    write_privkey_pem(leaf.key.get(), key_path);
+
+    SignParams p;
+    p.inputFile = ctx_path.string();
+    p.keyFile   = key_path.string();
+    p.outFile   = out_path.string();
+    p.verbose   = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_sign(p);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_TRUE(out.str().empty());
+    EXPECT_NE(err.str().find("Signed CoRIM"), std::string::npos);
+    EXPECT_NE(err.str().find("self-verify"), std::string::npos);
 }
 
 // ─── sign — CLI parsing tests ────────────────────────────────────────────────

@@ -241,6 +241,20 @@ TEST_F(PrepareTest, HappyPath_PM_ProducesCtxAndTbs) {
     EXPECT_GT(std::filesystem::file_size(p.outTbsFile), 0U);
 }
 
+TEST_F(PrepareTest, HappyPath_Verbose_EmitsProgressLogs) {
+    const auto pm  = write("manifest.hex", buildMinimalValidPM());
+    const auto cfg = writeConfig();
+    auto p   = baseParams(pm, cfg);
+    p.verbose = true;
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Success);
+    EXPECT_NE(err.str().find("[INFO] prepare:"), std::string::npos);
+}
+
 TEST_F(PrepareTest, Autodetect_PM_Succeeds) {
     const auto pm  = write("manifest.hex", buildMinimalValidPM());
     const auto cfg = writeConfig();

@@ -264,6 +264,38 @@ TEST_F(RunExtractTest, PM_WritesToOutFile_ReturnsZeroAndFileContainsJSON)
     EXPECT_NE(content.find("deviceIds"),          std::string::npos);
 }
 
+TEST_F(RunExtractTest, PM_Verbose_EmitsParametersAndOkLines)
+{
+    const auto inFile  = path("manifest.hex");
+    const auto outFile = path("result.json");
+    writeFile(inFile, buildMinimalValidPM());
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/true,
+                                    outFile.string(), /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(out.str().find("[INFO] Parameters:"), std::string::npos);
+    EXPECT_NE(out.str().find("[OK] Retrieved PIID and PRIDs"), std::string::npos);
+}
+
+TEST_F(RunExtractTest, PM_EmptyOutFile_WritesJsonToStdout)
+{
+    const auto inFile = path("manifest.hex");
+    writeFile(inFile, buildMinimalValidPM());
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
+                                    /*outFile=*/"", /*includeDeviceIds=*/true);
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(out.str().find("platformInstanceId"), std::string::npos);
+}
+
 TEST_F(RunExtractTest, PM_OutPathIsDirectory_ReturnsOne)
 {
     const auto inFile = path("manifest.hex");

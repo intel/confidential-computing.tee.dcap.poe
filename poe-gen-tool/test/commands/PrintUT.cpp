@@ -6,11 +6,11 @@
 
 #include "../ctx_test_helpers.h"
 #include "../pem_test_helpers.h"
+#include "../poe_tool_test_helpers.h"
 #include "commands/corim_builder.h"
 #include "commands/print.h"
 #include "cbor_helpers.h"
 #include "cose_utils.h"
-
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -258,6 +258,60 @@ TEST_F(PrintTest, SignedCorim_DebugLeafMarker) {
     EXPECT_TRUE(j.at("x5chain").at("debug").get<bool>());
 }
 
+// ─── pretty (text) mode + verbose ────────────────────────────────────────────
+
+TEST_F(PrintTest, Ctx_PrettyVerbose_RendersOutput) {
+    auto leaf = make_ephemeral_cert("PoE Test Leaf");
+    const auto p = write_bytes("poe.ctx.cbor",
+        build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.verbose   = true;  // pretty mode (json defaults to false)
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    EXPECT_FALSE(cap.str().empty());
+}
+
+TEST_F(PrintTest, Tbs_PrettyVerbose_RendersOutput) {
+    const auto tbs = compute_tbs(make_protected_bytes(), make_payload_bytes());
+    const auto p = write_bytes("poe.tbs.cbor", tbs);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.verbose   = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    EXPECT_FALSE(cap.str().empty());
+}
+
+TEST_F(PrintTest, SignedCorim_PrettyVerbose_RendersOutput) {
+    auto leaf = make_ephemeral_cert("Production Leaf");
+    const std::vector<uint8_t> raw_sig(96, 0x11);
+    const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
+                                        make_payload_bytes(), raw_sig);
+    const auto p = write_bytes("poe.signed.corim.cbor", sign1);
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.verbose   = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    EXPECT_FALSE(cap.str().empty());
+}
+
+TEST_F(PrintTest, Pcm_PrettyMode_RendersOutput) {
+    const auto p = write_json("pcm.json",
+        R"({"platformComposition":{"id":"PCM","version":1,"platformInstanceID":")" +
+        kPiidHexUpper + R"("},"signature":"00"})");
+    PrintParams pp;
+    pp.inputFile = p.string();  // pretty mode
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    EXPECT_FALSE(cap.str().empty());
+}
+
 // ─── --type override + mismatch ──────────────────────────────────────────────
 
 TEST_F(PrintTest, TypeOverride_MatchesArtefact) {
@@ -324,4 +378,50 @@ TEST_F(PrintTest, JsonMode_EmitsSingleObjectWithKind) {
     const auto j = json::parse(cap.str());  // must be a single, well-formed object
     ASSERT_TRUE(j.is_object());
     EXPECT_TRUE(j.contains("kind"));
+}
+
+// ─── --type token parsing ────────────────────────────────────────────────────
+
+TEST(PrintArtifactTypeParse, ValidTokensMapToEnum) {
+    const std::pair<std::string, PrintArtifactType> cases[] = {
+        {"identifiers",  PrintArtifactType::kIdentifiers},
+        {"ctx",          PrintArtifactType::kCtx},
+        {"tbs",          PrintArtifactType::kTbs},
+        {"signed-corim", PrintArtifactType::kSignedCorim},
+        {"pcm",          PrintArtifactType::kPcm},
+    };
+    for (const auto& [token, expected] : cases) {
+        std::istringstream in(token);
+        PrintArtifactType type = PrintArtifactType::kAuto;
+        in >> type;
+        EXPECT_FALSE(in.fail()) << "token: " << token;
+        EXPECT_EQ(type, expected) << "token: " << token;
+    }
+}
+
+TEST(PrintArtifactTypeParse, UnknownTokenSetsFailbit) {
+    std::istringstream in("bogus");
+    PrintArtifactType type = PrintArtifactType::kAuto;
+    in >> type;
+    EXPECT_TRUE(in.fail());
+}
+
+// ─── CLI parsing ─────────────────────────────────────────────────────────
+
+TEST(PrintParseTest, PrintHelp_ReturnsZero) {
+    auto r = runParse({"poe-gen-tool", "print", "--help"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Success);
+}
+
+TEST(PrintParseTest, PrintNoInputFile_ReturnsUsageError) {
+    auto r = runParse({"poe-gen-tool", "print"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(PrintParseTest, PrintUnknownType_ReturnsUsageError) {
+    auto r = runParse({"poe-gen-tool", "print", "--type", "bogus", "f.bin"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }

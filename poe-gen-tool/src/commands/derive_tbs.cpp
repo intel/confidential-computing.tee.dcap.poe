@@ -69,7 +69,7 @@ ExitCode run_derive_tbs(const DeriveTbsParams& params) {
     }
 
     if (params.verbose) {
-        std::cout << "[INFO] Derived TBS\n"
+        std::cerr << "[INFO] Derived TBS\n"
                   << "  input        : " << params.inputFile          << '\n'
                   << "  output       : " << out_path                  << '\n'
                   << "  protected    : " << env.protected_bstr.size() << " bytes\n"
