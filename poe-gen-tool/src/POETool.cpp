@@ -29,9 +29,6 @@
 
 using namespace intel::tools::poe;
 
-constexpr std::string_view VER_FILE_DESCRIPTION_STR =
-    "Intel(R): this tool is used to collect the platform instance ID, then to generate the "
-    "platform ownership endorsement";
 constexpr std::string_view VER_PRODUCTNAME_STR = "poe-gen-tool";
 
 constexpr std::string_view STRPRODUCTVER = constants::kToolVersion;
@@ -1119,9 +1116,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kGenerate) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             GenerateParams gp;
             gp.inputFile                  = opts.fileName;
             gp.outFile                    = opts.outFile;
@@ -1144,9 +1138,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kDeriveTbs) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             DeriveTbsParams dp;
             dp.inputFile = opts.fileName;
             dp.outFile   = opts.outFile;
@@ -1155,9 +1146,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kCatSig) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             CatSigParams cp;
             cp.inputFile     = opts.fileName;
             cp.signatureFile = opts.signatureFile;
@@ -1168,9 +1156,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kSign) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             SignParams sp;
             sp.inputFile = opts.fileName;
             sp.keyFile   = opts.keyFile;
@@ -1181,9 +1166,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kGenkey) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             GenkeyParams gkp;
             gkp.subject  = opts.genkey.subject.empty()
                                ? std::string(kGenkeyDefaultSubject)  : opts.genkey.subject;
@@ -1198,9 +1180,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kPrepare) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             PrepareParams pp;
             pp.inputFile                 = opts.fileName;
             pp.type                      = opts.inputType;
@@ -1235,9 +1214,6 @@ int main(int argc, const char* argv[]) {
         }
 
         if (opts.command == Command::kIssue) {
-            if (opts.verbFlag) {
-                std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-            }
             IssueParams ip;
             ip.inputFile                 = opts.fileName;
             ip.type                      = opts.inputType;
@@ -1267,9 +1243,6 @@ int main(int argc, const char* argv[]) {
             return static_cast<int>(ExitCode::Input);
         }
 
-        if (opts.verbFlag) {
-            std::cout << "\n" << VER_FILE_DESCRIPTION_STR << ". Version " << STRPRODUCTVER << "\n\n";
-        }
         return static_cast<int>(run_extract(opts.inputType, opts.fileName, opts.verbFlag,
                                             opts.outFile, opts.includeDeviceIds));
     } catch (const std::exception& e) {
