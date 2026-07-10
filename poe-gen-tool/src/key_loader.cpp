@@ -5,6 +5,7 @@
 
 #include "key_loader.h"
 
+#include "cose_utils.h"     // is_ec_p384, cose_key_thumbprint_sha384 (+ shared RAII owners)
 #include "openssl_utils.h"
 
 #include <openssl/bio.h>
@@ -27,12 +28,12 @@ namespace {
     throw std::runtime_error("[ERROR]: " + what + " '" + path + "'");
 }
 
-// Wraps the shared sha384_of_spki helper to add file-path context to any
-// failure message, matching the throw_with_path convention used elsewhere
-// in this file.
-std::vector<uint8_t> compute_spki_sha384(EVP_PKEY* pkey, const std::string& path) {
+// Derives the COSE `kid` (header label 4) as the SHA-384 COSE Key Thumbprint
+// (RFC 9679) of the signing public key, adding file-path context to any failure
+// message per the throw_with_path convention used elsewhere in this file.
+std::vector<uint8_t> derive_kid(EVP_PKEY* pkey, const std::string& path) {
     try {
-        return sha384_of_spki(pkey);
+        return cose_key_thumbprint_sha384(pkey);
     } catch (const std::runtime_error& e) {
         throw_with_path(std::string(e.what()) + " for", path);
     }
@@ -46,21 +47,9 @@ std::optional<std::string> extract_common_name(X509* cert) {
 // EC key on curve P-384. Reject anything else here so a bad --pubkey is caught
 // at generate time, mirroring assert_leaf_supports_es384 for the x5chain path.
 void assert_pubkey_is_es384(EVP_PKEY* pkey, const std::string& path) {
-    if (EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC) {
+    if (!is_ec_p384(pkey)) {
         throw_with_path(
-            "public key is not an EC key (ES384 requires EC P-384) in", path);
-    }
-    char group[80] = {0};
-    std::size_t gl = 0;
-    if (EVP_PKEY_get_group_name(pkey, group, sizeof(group), &gl) != 1) {
-        throw_with_path(
-            "public key has no named curve (ES384 requires P-384) in", path);
-    }
-    const std::string name(group, gl);
-    if (name != "P-384" && name != "secp384r1") {
-        throw_with_path(
-            "public key uses curve '" + name +
-                "' (ES384 requires P-384) in", path);
+            "public key is not an EC P-384 key (ES384 requires P-384) in", path);
     }
 }
 
@@ -103,7 +92,7 @@ DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path) {
     assert_pubkey_is_es384(pkey.get(), pem_path);
 
     return DerivedSignerInfo{
-        compute_spki_sha384(pkey.get(), pem_path),
+        derive_kid(pkey.get(), pem_path),
         std::move(signer_name),
     };
 }
@@ -123,7 +112,7 @@ std::vector<uint8_t> compute_kid_from_cert_der(
         throw_with_path("failed to extract public key from certificate in",
                         source_path);
     }
-    return compute_spki_sha384(pkey.get(), source_path);
+    return derive_kid(pkey.get(), source_path);
 }
 
 }  // namespace intel::tools::poe

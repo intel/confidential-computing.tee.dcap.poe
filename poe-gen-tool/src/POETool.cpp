@@ -62,7 +62,7 @@ cxxopts::Options create_generate_options() {
     options.custom_help(
         "generate [--config <file>] [-S|--signer-name <n>] [-O|--owner-name <o>]\n"
         "         [--kid <hex>] [-x|--x5chain <pem-bundle> | -K|--pubkey <pem>]\n"
-        "         [--strip-root] [--not-before <ts>]\n"
+        "         [--no-check-kid] [--strip-root] [--not-before <ts>]\n"
         "         [--not-after <ts> | --lifetime-days <n>]\n"
         "         [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
         "         [-o|--out <file>] <platform_identifiers.json>");
@@ -75,12 +75,14 @@ cxxopts::Options create_generate_options() {
          cxxopts::value<std::string>())
         ("O,owner-name",     "Platform owner name (overrides config; falls back to signer-name)",
          cxxopts::value<std::string>())
-        ("kid",              "SHA-384(SPKI) hex (96 chars); overrides config / auto-derivation",
+        ("kid",              "COSE Key Thumbprint (SHA-384) hex (96 chars); overrides config / auto-derivation",
          cxxopts::value<std::string>())
         ("x,x5chain",        "PEM bundle (leaf first, root last); embedded as COSE x5chain (header 33)",
          cxxopts::value<std::string>())
         ("K,pubkey",         "PEM signer public key; auto-derives --kid (XOR --x5chain)",
          cxxopts::value<std::string>())
+        ("no-check-kid",     "Skip cross-checking a supplied --kid against the signing key",
+         cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
         ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
@@ -398,7 +400,7 @@ cxxopts::Options create_prepare_options() {
         "prepare [--type <pm|pck_cert|quote>] [--deviceids]\n"
         "        [--config <file>] [-S|--signer-name <n>] [-O|--owner-name <o>]\n"
         "        [--kid <hex>] [-x|--x5chain <pem-bundle> | -K|--pubkey <pem>]\n"
-        "        [--strip-root] [--not-before <ts>]\n"
+        "        [--no-check-kid] [--strip-root] [--not-before <ts>]\n"
         "        [--not-after <ts> | --lifetime-days <n>]\n"
         "        [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
         "        [--out-ctx <file>] [--out-tbs <file>] <input_file>");
@@ -415,12 +417,14 @@ cxxopts::Options create_prepare_options() {
          cxxopts::value<std::string>())
         ("O,owner-name",     "Platform owner name (overrides config; falls back to signer-name)",
          cxxopts::value<std::string>())
-        ("kid",              "SHA-384(SPKI) hex (96 chars); overrides config / auto-derivation",
+        ("kid",              "COSE Key Thumbprint (SHA-384) hex (96 chars); overrides config / auto-derivation",
          cxxopts::value<std::string>())
         ("x,x5chain",        "PEM bundle (leaf first, root last); embedded as COSE x5chain (header 33)",
          cxxopts::value<std::string>())
         ("K,pubkey",         "PEM signer public key; auto-derives --kid (XOR --x5chain)",
          cxxopts::value<std::string>())
+        ("no-check-kid",     "Skip cross-checking a supplied --kid against the signing key",
+         cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
         ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
@@ -456,7 +460,7 @@ cxxopts::Options create_issue_options() {
         "issue [--type <pm|pck_cert|quote>] [--deviceids]\n"
         "      [--config <file>] [-S|--signer-name <n>] [-O|--owner-name <o>]\n"
         "      [--kid <hex>] [-x|--x5chain <pem-bundle> | -K|--pubkey <pem>]\n"
-        "      [--strip-root] [--not-before <ts>]\n"
+        "      [--no-check-kid] [--strip-root] [--not-before <ts>]\n"
         "      [--not-after <ts> | --lifetime-days <n>]\n"
         "      [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
         "      --signature-provider key:<pem> [-o|--out <file>] <input_file>");
@@ -473,12 +477,14 @@ cxxopts::Options create_issue_options() {
          cxxopts::value<std::string>())
         ("O,owner-name",     "Platform owner name (overrides config; falls back to signer-name)",
          cxxopts::value<std::string>())
-        ("kid",              "SHA-384(SPKI) hex (96 chars); overrides config / auto-derivation",
+        ("kid",              "COSE Key Thumbprint (SHA-384) hex (96 chars); overrides config / auto-derivation",
          cxxopts::value<std::string>())
         ("x,x5chain",        "PEM bundle (leaf first, root last); embedded as COSE x5chain (header 33)",
          cxxopts::value<std::string>())
         ("K,pubkey",         "PEM signer public key; auto-derives --kid (XOR --x5chain)",
          cxxopts::value<std::string>())
+        ("no-check-kid",     "Skip cross-checking a supplied --kid against the signing key",
+         cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
         ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
@@ -660,6 +666,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                 if (genResult.count("refresh-uri"))   opts.generate.refreshUri           = genResult["refresh-uri"].as<std::string>();
                 // Bool options with defaults; cxxopts' count() is always true.
                 opts.generate.stripSelfSignedRoot       = genResult["strip-root"].as<bool>();
+                opts.generate.noCheckKid                = genResult["no-check-kid"].as<bool>();
                 opts.generate.allowValidityExceedsChain = genResult["allow-validity-exceeds-chain"].as<bool>();
 
             } catch (const cxxopts::exceptions::exception& e) {
@@ -894,6 +901,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                 }
                 if (prepResult.count("refresh-uri"))   opts.generate.refreshUri  = prepResult["refresh-uri"].as<std::string>();
                 opts.generate.stripSelfSignedRoot       = prepResult["strip-root"].as<bool>();
+                opts.generate.noCheckKid                = prepResult["no-check-kid"].as<bool>();
                 opts.generate.allowValidityExceedsChain = prepResult["allow-validity-exceeds-chain"].as<bool>();
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
@@ -1020,6 +1028,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                 }
                 if (issueResult.count("refresh-uri"))   opts.generate.refreshUri  = issueResult["refresh-uri"].as<std::string>();
                 opts.generate.stripSelfSignedRoot       = issueResult["strip-root"].as<bool>();
+                opts.generate.noCheckKid                = issueResult["no-check-kid"].as<bool>();
                 opts.generate.allowValidityExceedsChain = issueResult["allow-validity-exceeds-chain"].as<bool>();
             } catch (const cxxopts::exceptions::exception& e) {
                 std::cerr << "Error parsing options: " << e.what() << '\n';
@@ -1128,6 +1137,7 @@ int main(int argc, const char* argv[]) {
             gp.x5chainFile                = opts.generate.x5chainFile;
             gp.pubkeyFile                 = opts.generate.pubkeyFile;
             gp.stripSelfSignedRoot        = opts.generate.stripSelfSignedRoot;
+            gp.noCheckKid                 = opts.generate.noCheckKid;
             gp.allowValidityExceedsChain  = opts.generate.allowValidityExceedsChain;
             gp.verbose                    = opts.verbFlag;
             return static_cast<int>(run_generate(gp));
@@ -1207,6 +1217,7 @@ int main(int argc, const char* argv[]) {
             pp.x5chainFile               = opts.generate.x5chainFile;
             pp.pubkeyFile                = opts.generate.pubkeyFile;
             pp.stripSelfSignedRoot       = opts.generate.stripSelfSignedRoot;
+            pp.noCheckKid                = opts.generate.noCheckKid;
             pp.allowValidityExceedsChain = opts.generate.allowValidityExceedsChain;
             pp.outCtxFile                = opts.prepare.outCtxFile;
             pp.outTbsFile                = opts.prepare.outTbsFile;
@@ -1243,6 +1254,7 @@ int main(int argc, const char* argv[]) {
             ip.x5chainFile               = opts.generate.x5chainFile;
             ip.pubkeyFile                = opts.generate.pubkeyFile;
             ip.stripSelfSignedRoot       = opts.generate.stripSelfSignedRoot;
+            ip.noCheckKid                = opts.generate.noCheckKid;
             ip.allowValidityExceedsChain = opts.generate.allowValidityExceedsChain;
             ip.keyFile                   = opts.keyFile;
             ip.outFile                   = opts.outFile;

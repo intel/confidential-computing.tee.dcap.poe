@@ -18,7 +18,7 @@ namespace intel::tools::poe {
  *
  *   { 1: -35,                          ; alg-id ES384
  *     3: "application/rim+cbor",       ; content-type
- *     4: kid_bytes,                    ; kid (SHA-384(SubjectPublicKeyInfo), 48 B)
+ *     4: kid_bytes,                    ; kid (COSE Key Thumbprint, SHA-384, 48 B)
  *     15: { 1: signer_name },          ; CWT-Claims (iss); sole REQUIRED carrier
  *     ["tee.refresh-uri": #6.32(url)]  ; optional refresh URI (text label)
  *   }

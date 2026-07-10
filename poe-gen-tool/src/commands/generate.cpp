@@ -210,7 +210,7 @@ ExitCode run_generate(const GenerateParams& params) {
     auto accept_or_validate_kid =
         [&](const std::vector<uint8_t>& derived_kid,
             const std::string& source_path,
-            const char* spki_subject,
+            const char* subject_label,
             KidSource derived_source) -> std::optional<ExitCode> {
         if (explicit_kid.empty()) {
             kid_bytes  = derived_kid;
@@ -223,12 +223,13 @@ ExitCode run_generate(const GenerateParams& params) {
         } catch (const std::exception& e) {
             return report_error(e.what(), ExitCode::Input);
         }
-        if (user_kid != derived_kid) {
-            std::cerr << "[ERROR]: --kid does not match "
-                         "SHA-384(SubjectPublicKeyInfo) of";
-            if (*spki_subject) std::cerr << ' ' << spki_subject;
-            std::cerr << " '" << source_path << "'\n";
-            return ExitCode::Input;
+        if (!params.noCheckKid && user_kid != derived_kid) {
+            std::cerr << "[WARN] --kid does not match the "
+                         "COSE Key Thumbprint of";
+            if (*subject_label) std::cerr << ' ' << subject_label;
+            std::cerr << " '" << source_path
+                      << "'; using the supplied --kid as-is (pass "
+                         "--no-check-kid to silence)\n";
         }
         kid_bytes = std::move(user_kid);
         return std::nullopt;

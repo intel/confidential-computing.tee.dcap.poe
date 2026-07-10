@@ -26,6 +26,7 @@ struct GenerateParams {
     std::string x5chainFile;
     std::string pubkeyFile;
     bool        stripSelfSignedRoot       = false;
+    bool        noCheckKid                = false;
     bool        allowValidityExceedsChain = true;
     bool        verbose = false;
 };

@@ -96,6 +96,7 @@ ExitCode run_issue(const IssueParams& params) {
         gp.x5chainFile               = params.x5chainFile;
         gp.pubkeyFile                = params.pubkeyFile;
         gp.stripSelfSignedRoot       = params.stripSelfSignedRoot;
+        gp.noCheckKid                = params.noCheckKid;
         gp.allowValidityExceedsChain = params.allowValidityExceedsChain;
         gp.verbose                   = params.verbose;
         if (const ExitCode r = run_generate(gp); r != ExitCode::Success) {

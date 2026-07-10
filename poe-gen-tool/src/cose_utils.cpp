@@ -13,6 +13,7 @@
 #include <cbor.h>
 #include <openssl/bio.h>
 #include <openssl/bn.h>
+#include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/ecdsa.h>
@@ -28,6 +29,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -67,6 +69,10 @@ using BnPtr       = std::unique_ptr<BIGNUM,     OsslDeleter<BIGNUM,     BN_free>
 // ECDSA P-384 signature dimensions.
 constexpr std::size_t kEs384HalfSize    = 48;
 constexpr std::size_t kEs384RawSigSize  = 2 * kEs384HalfSize;
+
+// Scratch size for an OpenSSL curve name (e.g. "secp384r1"); ample for any
+// named curve OpenSSL reports.
+constexpr std::size_t kGroupNameBufSize = 80;
 
 // Convert a raw ES384 signature to ASN.1 DER.
 std::vector<uint8_t> ecdsa_raw_to_der(const std::vector<uint8_t>& raw) {
@@ -517,6 +523,21 @@ bool looks_like_encrypted_pem(const std::uint8_t* data, std::size_t size) {
 
 }  // namespace
 
+// True when pkey is an EC key on curve P-384 (the only curve ES384 accepts).
+bool is_ec_p384(EVP_PKEY* pkey) {
+    if (!pkey) return false;
+    if (EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC) {
+        return false;
+    }
+    char group[kGroupNameBufSize] = {0};
+    std::size_t len = 0;
+    if (EVP_PKEY_get_group_name(pkey, group, sizeof(group), &len) != 1) {
+        return false;
+    }
+    const std::string_view name(group, len);
+    return name == "P-384" || name == "secp384r1";
+}
+
 EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
     LockedBuffer pem = read_file_into_locked_buffer(path);
     BioPtr bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()))};
@@ -535,21 +556,9 @@ EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
         throw std::runtime_error(
             "failed to load PEM private key from '" + path + "' (not a valid PEM)");
     }
-    if (EVP_PKEY_get_base_id(pkey.get()) != EVP_PKEY_EC) {
+    if (!is_ec_p384(pkey.get())) {
         throw std::runtime_error(
-            "private key '" + path + "' is not an EC key (ES384 requires EC P-384)");
-    }
-    char group[80] = {0};
-    std::size_t gl = 0;
-    if (EVP_PKEY_get_group_name(pkey.get(), group, sizeof(group), &gl) != 1) {
-        throw std::runtime_error(
-            "private key '" + path + "' has no group name (not on a named curve)");
-    }
-    const std::string_view name(group, gl);
-    if (name != "P-384" && name != "secp384r1") {
-        throw std::runtime_error(
-            "private key '" + path + "' is not on curve P-384 (got '" +
-            std::string(name) + "'); ES384 requires P-384");
+            "private key '" + path + "' is not an EC P-384 key (ES384 requires P-384)");
     }
     return pkey;
 }
@@ -559,6 +568,59 @@ std::optional<std::string> subject_common_name(const std::vector<uint8_t>& cert_
     X509Ptr cert{d2i_X509(nullptr, &p, static_cast<long>(cert_der.size()))};
     if (!cert) return std::nullopt;
     return shared::extract_x509_name_field(X509_get_subject_name(cert.get()), NID_commonName);
+}
+
+std::vector<uint8_t> cose_key_thumbprint_sha384(EVP_PKEY* pkey) {
+    if (!pkey) {
+        throw std::runtime_error("cose_key_thumbprint: null EVP_PKEY");
+    }
+    if (!is_ec_p384(pkey)) {
+        throw std::runtime_error("COSE Key Thumbprint requires an EC P-384 key (ES384)");
+    }
+
+    BIGNUM* x_raw = nullptr;
+    BIGNUM* y_raw = nullptr;
+    if (EVP_PKEY_get_bn_param(pkey, OSSL_PKEY_PARAM_EC_PUB_X, &x_raw) != 1 ||
+        EVP_PKEY_get_bn_param(pkey, OSSL_PKEY_PARAM_EC_PUB_Y, &y_raw) != 1) {
+        BN_free(x_raw);
+        BN_free(y_raw);
+        throw std::runtime_error("COSE Key Thumbprint: cannot read EC public coordinates");
+    }
+    const BnPtr x{x_raw};
+    const BnPtr y{y_raw};
+
+    // P-384 field elements are always kCoordBytes wide; BN_bn2binpad left-pads.
+    constexpr std::size_t kCoordBytes = kEs384HalfSize;
+    constexpr int kCoordBytesInt = static_cast<int>(kCoordBytes);
+    std::array<uint8_t, kCoordBytes> x_bin{};
+    std::array<uint8_t, kCoordBytes> y_bin{};
+    if (BN_bn2binpad(x.get(), x_bin.data(), kCoordBytesInt) != kCoordBytesInt ||
+        BN_bn2binpad(y.get(), y_bin.data(), kCoordBytesInt) != kCoordBytesInt) {
+        throw std::runtime_error("COSE Key Thumbprint: EC coordinate encoding failed");
+    }
+
+    // Fixed CBOR framing of a deterministically-encoded EC2/P-384 COSE_Key
+    // (RFC 9679); only the X and Y coordinates vary between keys.
+    constexpr std::array<uint8_t, 8> kCoseKeyHeader{
+        0xA4, 0x01, 0x02, 0x20, 0x02, 0x21, 0x58, 0x30};
+    constexpr std::array<uint8_t, 3> kCoordYHeader{0x22, 0x58, 0x30};
+
+    std::vector<uint8_t> to_hash;
+    to_hash.reserve(kCoseKeyHeader.size() + kCoordBytes +
+                    kCoordYHeader.size() + kCoordBytes);
+    to_hash.insert(to_hash.end(), kCoseKeyHeader.begin(), kCoseKeyHeader.end());
+    to_hash.insert(to_hash.end(), x_bin.begin(), x_bin.end());
+    to_hash.insert(to_hash.end(), kCoordYHeader.begin(), kCoordYHeader.end());
+    to_hash.insert(to_hash.end(), y_bin.begin(), y_bin.end());
+
+    constexpr std::size_t kSha384DigestSize = 48;
+    std::vector<uint8_t> digest(kSha384DigestSize);
+    std::size_t out_len = digest.size();
+    if (EVP_Q_digest(nullptr, "SHA384", nullptr, to_hash.data(), to_hash.size(),
+                     digest.data(), &out_len) != 1 || out_len != kSha384DigestSize) {
+        throw std::runtime_error("COSE Key Thumbprint: SHA-384 digest failed");
+    }
+    return digest;
 }
 
 void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der) {

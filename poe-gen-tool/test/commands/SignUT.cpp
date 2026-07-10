@@ -347,7 +347,8 @@ TEST_F(SignTest, X5chainOverride_SameLeafDifferentChain_WarnsAndSucceeds) {
         rc = run_sign(p);
     }
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_NE(err.str().find("--x5chain differs from the chain embedded"),
+              std::string::npos);
     ASSERT_TRUE(std::filesystem::exists(out_path));
     EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
 }
@@ -392,7 +393,7 @@ TEST_F(SignTest, DebugLeafCn_WarnsAndSanitizesControlChars) {
         rc = run_sign(p);
     }
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_NE(err.str().find("Signing with a [DEBUG] identity"), std::string::npos);
     EXPECT_NE(err.str().find("leaf?inject"), std::string::npos);
     EXPECT_EQ(err.str().find('\n' + std::string("inject")), std::string::npos);
 }

@@ -88,6 +88,7 @@ struct ParsedOptions {
         std::string x5chainFile;
         std::string pubkeyFile;
         bool        stripSelfSignedRoot       = false;
+        bool        noCheckKid                = false;
         bool        allowValidityExceedsChain = true;
     } generate;
 

@@ -62,7 +62,7 @@ ExitCode run_cat_sig(const CatSigParams& params) {
         if (frozen_kid &&
             *frozen_kid != compute_kid_from_cert_der(shipping.der.front(), params.inputFile)) {
             std::cerr << "[WARN] ctx kid does not match the shipping x5chain leaf "
-                         "public key (SHA-384 of its SubjectPublicKeyInfo); the "
+                         "public key (COSE Key Thumbprint); the "
                          "frozen kid may have been pinned as a literal\n";
         }
     } catch (const std::exception& e) {

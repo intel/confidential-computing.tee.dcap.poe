@@ -48,6 +48,7 @@ struct PrepareParams {
     std::string x5chainFile;                ///< x5chain PEM bundle (leaf first)
     std::string pubkeyFile;                 ///< signer pubkey PEM (XOR x5chain)
     bool        stripSelfSignedRoot       = false;  ///< drop trailing root cert
+    bool        noCheckKid                = false;  ///< skip --kid cross-check
     bool        allowValidityExceedsChain = true;   ///< WARN vs refuse
 
     // -- output paths -----------------------------------------------------

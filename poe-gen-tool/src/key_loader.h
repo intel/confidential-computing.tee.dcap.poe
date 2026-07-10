@@ -15,9 +15,9 @@ namespace intel::tools::poe {
 /**
  * Information about a signing identity derived from a PEM file.
  *
- *  - `kid`        : SHA-384 of the DER-encoded SubjectPublicKeyInfo (RFC 5280
- *                   §4.1). Always 48 bytes (SHA-384 output size). Suitable as
- *                   the COSE `kid` (header label 4) per RFC 9360 §2.
+ *  - `kid`        : SHA-384 COSE Key Thumbprint (RFC 9679) of the signing
+ *                   public key. Always 48 bytes (SHA-384 output size). This is
+ *                   the COSE `kid` (header label 4).
  *  - `signerName` : The Common Name (CN) from the certificate subject when
  *                   the source PEM is an X.509 certificate and a CN is
  *                   present. std::nullopt otherwise (including when the
@@ -44,9 +44,9 @@ struct DerivedSignerInfo {
 DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path);
 
 /**
- * Compute kid = SHA-384(SubjectPublicKeyInfo) for a DER-encoded X.509
- * certificate. Used to cross-check the kid against the leaf of a chain
- * supplied via --x5chain.
+ * Compute the COSE `kid` (SHA-384 COSE Key Thumbprint, RFC 9679) of the public
+ * key in a DER-encoded X.509 certificate. Used to cross-check the kid against
+ * the leaf of a chain supplied via --x5chain.
  *
  * `source_path` is used only for error messages.
  *

@@ -5,6 +5,7 @@
 
 #include "key_loader.h"
 #include "pem_test_helpers.h"
+#include "utility.h"
 
 #include <gtest/gtest.h>
 
@@ -123,6 +124,47 @@ TEST_F(KeyLoaderTest, GarbageContent_ThrowsWithPath) {
         EXPECT_NE(msg.find("[ERROR]"), std::string::npos) << msg;
         EXPECT_NE(msg.find("'" + path.string() + "'"), std::string::npos) << msg;
     }
+}
+
+namespace {
+
+// A fixed P-384 private key plus its expected RFC 9679 COSE Key Thumbprint
+// (SHA-384). The expected value was produced independently with a canonical
+// CBOR encoder, so these tests pin the kid to the COSE Key Thumbprint rather
+// than any SubjectPublicKeyInfo hash.
+constexpr char kFixedP384PrivPem[] =
+    "-----BEGIN PRIVATE KEY-----\n"
+    "MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDAZd7LnbLqUMf3JltPe\n"
+    "p3TxcBDLzfuG2I+vcAfmym45ubJ4glWi9duBs886Y/4bK9WhZANiAAR1ZxHnVeFv\n"
+    "vo+QxxTzhzM+XKlY0jOt8FMXc+dThlJteYyWJ7slB2H/WKyG4CD1yVsnorpBoEY4\n"
+    "p6cuFDLk+L9ZzuyQfCLifBeAityk9vMSbp2eidMBLNsTmOo1w+KIW10=\n"
+    "-----END PRIVATE KEY-----\n";
+
+constexpr char kExpectedThumbprintHex[] =
+    "f3bd7b3227bfa629bf628b66a2fa93f4121446a59f9a4a432b64c1fe95fbbce7"
+    "ddbdfe6c842051f60fdc1e5635f77891";
+
+th::PkeyPtr load_fixed_key() {
+    th::BioPtr bio{BIO_new_mem_buf(kFixedP384PrivPem, -1)};
+    th::PkeyPtr pkey{PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr)};
+    if (!pkey) throw std::runtime_error("failed to parse fixed test key");
+    return pkey;
+}
+
+}  // namespace
+
+TEST_F(KeyLoaderTest, CoseKeyThumbprint_MatchesRfc9679Vector) {
+    const auto pkey = load_fixed_key();
+    const auto thumb = cose_key_thumbprint_sha384(pkey.get());
+    EXPECT_EQ(bytes_to_hex(thumb, /*upper=*/false), kExpectedThumbprintHex);
+}
+
+TEST_F(KeyLoaderTest, KidFromCertDer_MatchesThumbprintVector) {
+    const auto pkey = load_fixed_key();
+    const auto cert = th::make_cert(std::nullopt, pkey.get());
+    const auto der = th::cert_to_der(cert.get());
+    const auto kid = compute_kid_from_cert_der(der, "fixed-cert");
+    EXPECT_EQ(bytes_to_hex(kid, /*upper=*/false), kExpectedThumbprintHex);
 }
 
 }  // namespace intel::tools::poe

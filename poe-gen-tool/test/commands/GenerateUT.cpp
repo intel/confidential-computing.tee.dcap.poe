@@ -927,14 +927,41 @@ TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
-TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_Fails) {
+TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_WarnsButSucceeds) {
     th::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "S";
     gp.kid = std::string(96, 'a');
 
-    EXPECT_EQ(run_generate(gp), ExitCode::Input);
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_generate(gp);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("--kid does not match the COSE Key Thumbprint"),
+              std::string::npos);
+}
+
+TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_NoCheckKidSuppressesWarning) {
+    th::PkeyPtr key;
+    auto gp = base_params();
+    gp.pubkeyFile = write_pubkey("pub.pem", key);
+    gp.signerName = "S";
+    gp.kid = std::string(96, 'a');
+    gp.noCheckKid = true;
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_generate(gp);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_EQ(err.str().find("--kid does not match the COSE Key Thumbprint"),
+              std::string::npos);
 }
 
 TEST_F(SignerResolutionTest, IdentityOnly_AllThreeSet_Success) {
@@ -1020,12 +1047,21 @@ TEST_F(SignerResolutionTest, X5chain_ThreeCerts_EmbedsAllInCtx) {
     EXPECT_EQ(cbor_array_size(chain), 3u);
 }
 
-TEST_F(SignerResolutionTest, ExplicitKidAndX5chain_Mismatch_Fails) {
+TEST_F(SignerResolutionTest, ExplicitKidAndX5chain_Mismatch_WarnsButSucceeds) {
     auto gp = base_params();
     gp.signerName  = "S";
     gp.x5chainFile = write_three_cert_chain("chain.pem");
     gp.kid         = std::string(96, 'a');
-    EXPECT_EQ(run_generate(gp), ExitCode::Input);
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_generate(gp);
+    }
+    EXPECT_EQ(rc, ExitCode::Success);
+    EXPECT_NE(err.str().find("--kid does not match the COSE Key Thumbprint"),
+              std::string::npos);
 }
 
 TEST_F(SignerResolutionTest, RimValidityFitsInChain_NoWarnNoError) {

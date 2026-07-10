@@ -9,6 +9,8 @@
 #include <openssl/evp.h>
 #include <openssl/x509.h>
 
+#include "openssl_utils.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -33,8 +35,10 @@ using CborLoaded = std::unique_ptr<cbor_item_t, CborLoadDeleter>;
 template <typename T, void (*Free)(T*)>
 struct OsslDeleter { void operator()(T* p) const noexcept { if (p) Free(p); } };
 
-using EvpPkeyPtr = std::unique_ptr<EVP_PKEY, OsslDeleter<EVP_PKEY, EVP_PKEY_free>>;
-using X509Ptr   = std::unique_ptr<X509,     OsslDeleter<X509,     X509_free>>;
+// Alias the shared owners so cose_utils and its callers use a single EVP_PKEY /
+// X509 owner type (avoids a duplicate alias that clashes at include sites).
+using EvpPkeyPtr = intel::dcap::poe::shared::EVPKeyPtr;
+using X509Ptr    = intel::dcap::poe::shared::X509Ptr;
 
 // ---- COSE / CBOR helpers ---------------------------------------------------
 
@@ -157,6 +161,15 @@ struct SigningKeyLocator {
 // Verify that `pkey` is the private counterpart of the public key in `cert_der`.
 // Throws on mismatch or malformed certificate.
 void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der);
+
+// True when pkey is an EC key on curve P-384 (the only curve ES384 accepts).
+[[nodiscard]] bool is_ec_p384(EVP_PKEY* pkey);
+
+// COSE Key Thumbprint of an EC P-384 public key, SHA-384 (RFC 9679): SHA-384 over
+// the canonical CBOR COSE_Key { 1: 2, -1: 2, -2: <X>, -3: <Y> }. This is the
+// default COSE `kid` value (header label 4). Throws on non-EC / non-P-384 keys
+// or any OpenSSL failure.
+[[nodiscard]] std::vector<uint8_t> cose_key_thumbprint_sha384(EVP_PKEY* pkey);
 
 // Sign `tbs` with ES384 (SHA-384 + ECDSA P-384), returning canonical raw 96B
 // r||s as embedded in COSE_Sign1. Throws on any OpenSSL failure.

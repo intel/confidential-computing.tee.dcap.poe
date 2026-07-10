@@ -325,7 +325,8 @@ TEST_F(CatSigTest, KidMismatch_WarnsButSucceeds) {
         rc = run_cat_sig(p);
     }
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_NE(err.str().find("ctx kid does not match the shipping x5chain leaf"),
+              std::string::npos);
     EXPECT_TRUE(std::filesystem::exists(out_path));
 }
 
@@ -355,7 +356,8 @@ TEST_F(CatSigTest, KidMatchesLeaf_NoWarn) {
         rc = run_cat_sig(p);
     }
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_EQ(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_EQ(err.str().find("ctx kid does not match the shipping x5chain leaf"),
+              std::string::npos);
     EXPECT_TRUE(std::filesystem::exists(out_path));
 }
 
@@ -428,7 +430,8 @@ TEST_F(CatSigTest, X5chainOverride_SameLeafDifferentChain_WarnsAndSucceeds) {
         rc = run_cat_sig(p);
     }
     EXPECT_EQ(rc, ExitCode::Success);
-    EXPECT_NE(err.str().find("[WARN]"), std::string::npos);
+    EXPECT_NE(err.str().find("--x5chain differs from the chain embedded"),
+              std::string::npos);
     ASSERT_TRUE(std::filesystem::exists(out_path));
     EXPECT_EQ(x5chain_count(read_all(out_path)), 2u);
 }
