@@ -310,6 +310,7 @@ TEST_F(CatSigTest, KidMismatch_WarnsButSucceeds) {
     const auto out_path = tmpDir / "out.corim";
 
     std::vector<uint8_t> prot = {0xA2, 0x01, 0x38, 0x22, 0x04, 0x58, 0x30};
+    prot.reserve(prot.size() + 48);
     prot.insert(prot.end(), 48, 0x00);
     write_all(ctx_path, build_ctx(prot, kPay, {leaf.der}));
     write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(prot, kPay)));
@@ -339,6 +340,7 @@ TEST_F(CatSigTest, KidMatchesLeaf_NoWarn) {
     const auto kid = compute_kid_from_cert_der(leaf.der, "leaf");
     ASSERT_EQ(kid.size(), 48u);
     std::vector<uint8_t> prot = {0xA2, 0x01, 0x38, 0x22, 0x04, 0x58, 0x30};
+    prot.reserve(prot.size() + kid.size());
     prot.insert(prot.end(), kid.begin(), kid.end());
     write_all(ctx_path, build_ctx(prot, kPay, {leaf.der}));
     write_all(sig_path, sign_raw_es384(leaf.key.get(), compute_tbs(prot, kPay)));
