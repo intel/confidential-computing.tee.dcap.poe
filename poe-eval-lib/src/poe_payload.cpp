@@ -21,6 +21,23 @@ void validate_no_authorized_by(const cbor::CborValue& measurement) {
     }
 }
 
+uint64_t cbor_get_time_epoch(const cbor::CborValue& time_tag) {
+    if (!time_tag.is_tag()) {
+        poe_throw_error<cbor::ParseException>("time value not a tag");
+    }
+
+    const auto& tag = time_tag.as_tag();
+    if (tag.tag != 1) {
+        poe_throw_error<cbor::ParseException>("time tag != 1 (got {})", tag.tag);
+    }
+
+    if (!tag.as_ref().is_uint()) {
+        poe_throw_error<cbor::ParseException>("time value not uint");
+    }
+
+    return tag.as_ref().as_uint();
+}
+
 }  // namespace
 
 PoeCondition PoeCondition::parse(const cbor::CborValue& val) {
@@ -250,19 +267,30 @@ cbor::CorimValidity PoePayload::get_validity(const cbor::CborValue& payload_cbor
         poe_throw_error<cbor::ParseException>("CoRIM rim-validity is missing or malformed");
     }
 
-    const auto nbf = validity->get(0);
-    if (!nbf.has_value() || !nbf->is_uint()) {
-        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-before field is missing or malformed");
+    const auto nbf_tag = validity->get(0);
+    if (!nbf_tag.has_value()) {
+        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-before field is missing");
     }
 
-    const auto naf = validity->get(1);
-    if (!naf.has_value() || !naf->is_uint()) {
-        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-after field is missing or malformed");
+    const auto naf_tag = validity->get(1);
+    if (!naf_tag.has_value()) {
+        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-after field is missing");
     }
 
     cbor::CorimValidity rim_validity;
-    rim_validity.notBefore = nbf->as_uint();
-    rim_validity.notAfter  = naf->as_uint();
+
+    try {
+        rim_validity.notBefore = cbor_get_time_epoch(*nbf_tag);
+    } catch (const cbor::ParseException& e) {
+        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-before field is malformed: {}", e.what());
+    }
+
+    try {
+        rim_validity.notAfter = cbor_get_time_epoch(*naf_tag);
+    } catch (const cbor::ParseException& e) {
+        poe_throw_error<cbor::ParseException>("CoRIM rim-validity.not-after field is malformed: {}", e.what());
+    }
+
     return rim_validity;
 }
 
