@@ -34,7 +34,7 @@ LCOV_CAPTURE_IGNORE := gcov,mismatch
 LCOV_RC             := $(LCOV_RC) --rc derive_function_end_line=0
 endif
 
-.PHONY: build configure poe-shared poe-gen-tool poe-eval-lib install
+.PHONY: build configure poe-shared poe-gen-tool poe-eval-lib poe-eval-tool install
 build: configure
 	@cmake --build $(BUILD_DIR) --parallel || { echo "Build failed!"; exit 1; }
 
@@ -57,8 +57,11 @@ poe-gen-tool: configure
 poe-eval-lib: configure
 	@cmake --build $(BUILD_DIR) --target PoeEvalLibrary --target PoeEvalLibraryStatic
 
+poe-eval-tool: configure
+	@cmake --build $(BUILD_DIR) --target poe-eval-tool
+
 # ----- Testing -----
-.PHONY: test test_poe-shared test_poe-gen-tool test_poe-eval-lib
+.PHONY: test test_poe-shared test_poe-gen-tool test_poe-eval-lib test_poe-eval-tool
 test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure || { echo "Tests failed!"; exit 1; }
 
@@ -73,6 +76,10 @@ test_poe-gen-tool: configure
 test_poe-eval-lib: configure
 	@cmake --build $(BUILD_DIR) --target PoeEvalLibraryTests
 	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalLibrary\." --output-on-failure
+
+test_poe-eval-tool: configure
+	@cmake --build $(BUILD_DIR) --target PoeEvalToolTests
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalTool\." --output-on-failure
 
 # ----- Code Coverage -----
 .PHONY: coverage
