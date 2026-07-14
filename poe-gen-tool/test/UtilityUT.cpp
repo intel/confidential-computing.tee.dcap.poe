@@ -166,6 +166,24 @@ TEST_F(FileIOTest, PM_NonHexPackageCount_ReturnsNullopt)
     EXPECT_FALSE(poe::retrievePIIDAndPRIDsFromPM(path.string()).has_value());
 }
 
+TEST_F(FileIOTest, PM_NonHexPiid_ReturnsNullopt)
+{
+    auto pm = buildMinimalValidPM();
+    pm.replace(106, 1, "\"");  // JSON quote injected at the PIID offset
+    const auto path = filePath("bad_hex_piid.hex");
+    writeFile(path, pm);
+    EXPECT_FALSE(poe::retrievePIIDAndPRIDsFromPM(path.string()).has_value());
+}
+
+TEST_F(FileIOTest, PM_NonHexPrid_ReturnsNullopt)
+{
+    auto pm = buildMinimalValidPM();
+    pm.replace(1060, 1, "G");  // non-hex byte at the first PRID offset
+    const auto path = filePath("bad_hex_prid.hex");
+    writeFile(path, pm);
+    EXPECT_FALSE(poe::retrievePIIDAndPRIDsFromPM(path.string()).has_value());
+}
+
 
 TEST_F(FileIOTest, Cert_NonExistentFile_ReturnsNullopt)
 {

@@ -101,7 +101,20 @@ std::string toLowercase(std::string s) {
 std::string extractLowerHexField(std::string_view buf,
                                  std::size_t hexOffset,
                                  std::size_t byteLength) {
-    return toLowercase(std::string(buf.substr(hexOffset, byteLength * 2)));
+    const std::size_t hexLength = byteLength * 2;
+    if (hexOffset > buf.size() || hexLength > buf.size() - hexOffset) {
+        throw std::invalid_argument(
+            "hex field out of bounds: offset " + std::to_string(hexOffset) +
+            " + " + std::to_string(hexLength) + " exceeds buffer size " +
+            std::to_string(buf.size()));
+    }
+    const std::string_view field = buf.substr(hexOffset, hexLength);
+    for (const unsigned char c : field) {
+        if (!std::isxdigit(c)) {
+            throw std::invalid_argument("non-hex character in hex field");
+        }
+    }
+    return toLowercase(std::string(field));
 }
 
 size_t findIgnoreCase(std::string_view str, std::string_view sub) {
@@ -438,7 +451,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
     }
     return oss.str();
   } catch (const std::invalid_argument& e) {
-      std::cerr << "ERROR: Failed to parse numeric value: " << e.what() << "\n";
+      std::cerr << "ERROR: Failed to parse platform manifest field: " << e.what() << "\n";
       return std::nullopt;
   } catch (const std::out_of_range& e) {
       std::cerr << "ERROR: Numeric value out of range: " << e.what() << "\n";
