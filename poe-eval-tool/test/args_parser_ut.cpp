@@ -12,9 +12,9 @@
 #include <variant>
 #include <vector>
 
-namespace {
+namespace intel::dcap::poe::eval {
 
-using namespace intel::dcap::poe::eval;
+namespace {
 
 std::variant<ExitCode, ParsedArgs> run_parse(const std::vector<std::string>& args) {
     std::vector<const char*> argv;
@@ -383,3 +383,5 @@ TEST(ArgsParserUT, UnknownCommand_ReturnsUsageError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(res));
     EXPECT_EQ(std::get<ExitCode>(res), ExitCode::kInputFailure);
 }
+
+}  // namespace intel::dcap::poe::eval

@@ -8,6 +8,7 @@
 
 #include <openssl/x509.h>
 #include <openssl/asn1.h>
+#include <openssl/obj_mac.h>
 
 namespace intel::dcap::poe::shared {
 
@@ -41,6 +42,60 @@ std::optional<std::string> extract_x509_name_field(const X509_NAME* name, const 
     OPENSSL_free(utf8_buf);
 
     return result;
+}
+
+std::optional<std::string> extract_leaf_cn(const std::vector<std::vector<std::byte>>& x5chain) {
+    if (x5chain.empty()) {
+        throw std::runtime_error("extract_leaf_cn: x5chain has no leaf certificate to inspect");
+    }
+
+    const auto& leaf_der_bytes = x5chain[0];
+    if (leaf_der_bytes.empty()) {
+        throw std::runtime_error("extract_leaf_cn: leaf certificate entry is empty");
+    }
+
+    const auto* p = reinterpret_cast<const unsigned char*>(leaf_der_bytes.data());
+    X509Ptr leaf_der_ptr(d2i_X509(nullptr, &p, static_cast<long>(leaf_der_bytes.size())));
+    if (!leaf_der_ptr) {
+        throw std::runtime_error("extract_leaf_cn: leaf certificate failed to parse as DER-encoded X.509");
+    }
+
+    X509_NAME* subj = X509_get_subject_name(leaf_der_ptr.get());
+    return extract_x509_name_field(subj, NID_commonName);
+}
+
+std::vector<std::optional<std::string>> extract_subjects(const std::vector<std::vector<std::byte>>& x5chain) {
+    std::vector<std::optional<std::string>> subjects;
+
+    for (const auto& der_bytes : x5chain) {
+        if (der_bytes.empty()) {
+            subjects.emplace_back();
+            continue;
+        }
+
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(der_bytes.data());
+        X509Ptr der_ptr(d2i_X509(nullptr, &p, static_cast<long>(der_bytes.size())));
+        if (!der_ptr) {
+            subjects.emplace_back();
+            continue;
+        }
+
+        BIOPtr bio(BIO_new(BIO_s_mem()));
+        if (!bio || X509_NAME_print_ex(bio.get(), X509_get_subject_name(der_ptr.get()), 0, XN_FLAG_ONELINE) <= 0) {
+            subjects.emplace_back();
+            continue;
+        }
+
+        char* buf          = nullptr;
+        const long buf_len = BIO_get_mem_data(bio.get(), &buf);
+        if (buf_len <= 0 || buf == nullptr) {
+            subjects.emplace_back();
+            continue;
+        }
+        subjects.emplace_back(std::string(buf, static_cast<std::size_t>(buf_len)));
+    }
+
+    return subjects;
 }
 
 std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey) {

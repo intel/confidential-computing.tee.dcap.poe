@@ -64,6 +64,30 @@ using EVPKeyPtr        = std::unique_ptr<EVP_PKEY, EVPKeyDeleter>;
 [[nodiscard]] std::optional<std::string> extract_x509_name_field(const X509_NAME* name, int nid);
 
 /**
+ * Extract the leaf certificate's subject commonName (NID_commonName) from an
+ * x5chain, where `x5chain[0]` is the leaf (per RFC 9360 conventions).
+ *
+ * Returns std::nullopt if the leaf certificate parses successfully but the
+ * commonName is not present in its subject.
+ *
+ * Throws std::runtime_error if `x5chain` is empty or the leaf entry fails to
+ * parse as DER-encoded X.509 - there is no usable leaf certificate to
+ * inspect in either case, which is a data-integrity problem rather than a
+ * benign display gap.
+ */
+[[nodiscard]] std::optional<std::string> extract_leaf_cn(const std::vector<std::vector<std::byte>>& x5chain);
+
+/**
+ * Extract the one-line subject name of each certificate in an x5chain, in
+ * chain order.
+ *
+ * Each element is std::nullopt if the corresponding DER entry fails to parse
+ * as X.509. The returned vector always has the same size as `x5chain`.
+ */
+[[nodiscard]] std::vector<std::optional<std::string>>
+extract_subjects(const std::vector<std::vector<std::byte>>& x5chain);
+
+/**
  * SHA-384 of the DER-encoded SubjectPublicKeyInfo of `pkey`. Always 48 bytes.
  *
  * Used as:

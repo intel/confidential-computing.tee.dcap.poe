@@ -25,6 +25,7 @@ target_link_libraries(PoeEvalToolUtility PUBLIC
     PoeEvalLibraryStatic
     OpenSSL::SSL
     OpenSSL::Crypto
+    cbor
     cxxopts
 )
 
