@@ -670,3 +670,10 @@ TEST(CatSigParseTest, X5chainFlag_Parsed) {
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     EXPECT_EQ(std::get<ParsedOptions>(r).x5chainFile, "chain.pem");
 }
+
+TEST(CatSigParseTest, DuplicateSig_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "cat-sig",
+                       "--sig", "a.raw", "--sig", "b.raw", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

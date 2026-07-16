@@ -537,3 +537,19 @@ TEST(SubjectCommonNameTest, NotACertificate_ReturnsNullopt) {
     const std::vector<uint8_t> garbage{0x00, 0x01, 0x02, 0x03};
     EXPECT_FALSE(subject_common_name(garbage).has_value());
 }
+
+TEST(SignParseTest, DuplicateSignatureProvider_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--signature-provider", "key:a.pem",
+                       "--signature-provider", "key:b.pem", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(SignParseTest, DuplicateOut_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "sign",
+                       "--signature-provider", "key:a.pem",
+                       "--out", "a.corim", "--out", "b.corim", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

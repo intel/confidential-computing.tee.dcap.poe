@@ -329,3 +329,9 @@ TEST_F(GenkeyTest, LeafKeyMatchesLeafCertPublicKey) {
     // Reuse the sign command's binding helper to assert key/cert linkage.
     EXPECT_NO_THROW(assert_key_matches_cert(leaf_pkey.get(), chain.der[0]));
 }
+
+TEST(GenkeyParseTest, DuplicateDays_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "genkey", "--days", "30", "--days", "60"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

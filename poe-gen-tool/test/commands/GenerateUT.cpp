@@ -1220,3 +1220,25 @@ TEST_F(SignerResolutionTest, SuccessSummary_AlwaysEmittedRegardlessOfVerbose) {
     EXPECT_NE(out.find("AABBCCDDEEFF00112233445566778899"),
               std::string::npos);
 }
+
+TEST(GenerateParseTest, DuplicateConfig_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "generate",
+                       "--config", "a.yml", "--config", "b.yml",
+                       "platform_identifiers.json"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(GenerateParseTest, DuplicateStripRoot_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "generate",
+                       "--strip-root", "--strip-root",
+                       "platform_identifiers.json"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
+
+TEST(GenerateParseTest, SingleStripRoot_Parses) {
+    auto r = runParse({"poe-gen-tool", "generate",
+                       "--strip-root", "platform_identifiers.json"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+}

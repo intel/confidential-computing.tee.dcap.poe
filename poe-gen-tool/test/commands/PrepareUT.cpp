@@ -387,3 +387,10 @@ TEST_F(PrepareTest, NoIntermediateJsonLeftBehind) {
     // remove it before returning, leaving the scratch directory empty.
     EXPECT_TRUE(std::filesystem::is_empty(scratch));
 }
+
+TEST(PrepareParseTest, DuplicateSignerName_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "prepare",
+                       "--signer-name", "A", "--signer-name", "B", "manifest.bin"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

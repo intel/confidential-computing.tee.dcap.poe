@@ -425,3 +425,9 @@ TEST(PrintParseTest, PrintUnknownType_ReturnsUsageError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
+
+TEST(PrintParseTest, DuplicateJson_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "print", "--json", "--json", "f.bin"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

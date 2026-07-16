@@ -10,6 +10,7 @@
 
 #include <cxxopts.hpp>
 #include <iostream>
+#include <set>
 #include <string>
 #include <variant>
 #include <vector>
@@ -560,6 +561,17 @@ void show_extract_usage(const cxxopts::Options& options) {
                  "is rejected.\n";
 }
 
+[[nodiscard]] bool has_duplicate_option(const cxxopts::ParseResult& result) {
+    std::set<std::string> seen;
+    for (const auto& arg : result.arguments()) {
+        if (!seen.insert(arg.key()).second) {
+            std::cerr << "Error: --" << arg.key() << " specified multiple times.\n";
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 // Returns ParsedOptions on success, or the typed ExitCode on error/early-exit.
@@ -640,6 +652,11 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
+                if (has_duplicate_option(genResult)) {
+                    show_generate_usage(generateOptions);
+                    return ExitCode::Input;
+                }
+
                 if (!genResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (platform_identifiers.json)\n";
                     show_generate_usage(generateOptions);
@@ -691,6 +708,11 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
+                if (has_duplicate_option(dtResult)) {
+                    show_derive_tbs_usage(deriveTbsOptions);
+                    return ExitCode::Input;
+                }
+
                 if (!dtResult.count("input_file")) {
                     std::cerr << "Error: Missing input file (poe.ctx.cbor)\n";
                     show_derive_tbs_usage(deriveTbsOptions);
@@ -724,6 +746,11 @@ void show_extract_usage(const cxxopts::Options& options) {
                 if (csResult.count("help")) {
                     show_cat_sig_usage(catSigOptions);
                     return ExitCode::Success;
+                }
+
+                if (has_duplicate_option(csResult)) {
+                    show_cat_sig_usage(catSigOptions);
+                    return ExitCode::Input;
                 }
 
                 if (!csResult.count("input_file")) {
@@ -768,6 +795,11 @@ void show_extract_usage(const cxxopts::Options& options) {
                 if (snResult.count("help")) {
                     show_sign_usage(signOptions);
                     return ExitCode::Success;
+                }
+
+                if (has_duplicate_option(snResult)) {
+                    show_sign_usage(signOptions);
+                    return ExitCode::Input;
                 }
 
                 if (!snResult.count("input_file")) {
@@ -833,6 +865,11 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
+                if (has_duplicate_option(gkResult)) {
+                    show_genkey_usage(genkeyOptions);
+                    return ExitCode::Input;
+                }
+
                 if (gkResult.count("subject"))   opts.genkey.subject  = gkResult["subject"].as<std::string>();
                 if (gkResult.count("days"))    { opts.genkey.days     = gkResult["days"].as<int>();
                                                  opts.genkey.daysSet  = true; }
@@ -863,8 +900,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
-                if (prepResult.count("type") > 1) {
-                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                if (has_duplicate_option(prepResult)) {
                     show_prepare_usage(prepareOptions);
                     return ExitCode::Input;
                 }
@@ -925,8 +961,8 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
-                if (prResult.count("type") > 1) {
-                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                if (has_duplicate_option(prResult)) {
+                    show_print_usage(printOptions);
                     return ExitCode::Input;
                 }
 
@@ -966,8 +1002,7 @@ void show_extract_usage(const cxxopts::Options& options) {
                     return ExitCode::Success;
                 }
 
-                if (issueResult.count("type") > 1) {
-                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                if (has_duplicate_option(issueResult)) {
                     show_issue_usage(issueOptions);
                     return ExitCode::Input;
                 }
@@ -1050,8 +1085,8 @@ void show_extract_usage(const cxxopts::Options& options) {
                 auto extractResult =
                     extractOptions.parse(static_cast<int>(subArgv.size()), subArgv.data());
 
-                if (extractResult.count("type") > 1) {
-                    std::cerr << "Error: --type/-t specified multiple times.\n";
+                if (has_duplicate_option(extractResult)) {
+                    show_extract_usage(extractOptions);
                     return ExitCode::Input;
                 }
 

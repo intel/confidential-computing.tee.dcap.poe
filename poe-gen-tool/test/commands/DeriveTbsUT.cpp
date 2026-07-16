@@ -467,3 +467,10 @@ TEST(DeriveTbsParseTest, InputFileWithExplicitOut_Parsed) {
     EXPECT_EQ(opts.fileName, "poe.ctx.cbor");
     EXPECT_EQ(opts.outFile,  "custom.tbs");
 }
+
+TEST(DeriveTbsParseTest, DuplicateOut_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "derive-tbs",
+                       "--out", "a.tbs", "--out", "b.tbs", "poe.ctx.cbor"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}

@@ -586,3 +586,10 @@ TEST_F(DetectInputTypeTest, Parser_TypeOverridesAutodetect)
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     EXPECT_EQ(std::get<ParsedOptions>(r).inputType, InputType::kPM);
 }
+
+TEST(ExtractParseTest, DuplicateType_ReturnsError) {
+    auto r = runParse({"poe-gen-tool", "extract",
+                       "--type", "pm", "--type", "quote", "file.hex"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
+}
