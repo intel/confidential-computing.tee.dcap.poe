@@ -8,6 +8,7 @@ Homepage: https://github.com/intel/confidential-computing.tee.dcap.poe
 
 Package: intel-tee-poe-gen-tool
 Provides: poe-gen-tool
+Recommends: intel-tee-poe-eval-tool
 Architecture: amd64
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Description: Intel(R) Platform Ownership Endorsement(POE) Tool 

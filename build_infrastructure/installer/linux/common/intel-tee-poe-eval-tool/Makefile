@@ -1,0 +1,30 @@
+#
+#  Copyright(c) 2025-2026 Intel Corporation
+#  SPDX-License-Identifier: BSD-3-Clause
+#
+#
+
+include installConfig
+
+PACKAGE_ROOT_FOLDER=pkgroot
+PACKAGES=$(notdir $(wildcard $(PACKAGE_ROOT_FOLDER)/*))
+
+INSTALL_BASE=$(DESTDIR)$(POE_EVAL_TOOL_PACKAGE_PATH)/$(POE_EVAL_TOOL_PACKAGE_NAME)
+ETC_BASE=$(DESTDIR)/etc$(POE_EVAL_TOOL_PACKAGE_PATH)/$(POE_EVAL_TOOL_PACKAGE_NAME)
+
+.PHONY: default install
+
+default:
+
+install: $(PACKAGES)
+
+$(PACKAGES):
+	install -d $(shell readlink -m $(INSTALL_BASE))
+	cp -r $(PACKAGE_ROOT_FOLDER)/$@/* $(INSTALL_BASE)
+	@# Restrict permissions: binary executable 0755, regular files 0644, directories 0755
+	find $(INSTALL_BASE) -type f -name 'poe-eval-tool' -exec chmod 0755 {} +
+	find $(INSTALL_BASE) -type f ! -name 'poe-eval-tool' -exec chmod 0644 {} +
+	find $(INSTALL_BASE) -type d -exec chmod 0755 {} +
+	@# Install the default config as a conffile under /etc/opt (packaged path).
+	install -d $(shell readlink -m $(ETC_BASE))
+	install -m 0644 $(PACKAGE_ROOT_FOLDER)/$@/poe-eval-tool.cfg.sample $(ETC_BASE)/poe-eval-tool.cfg

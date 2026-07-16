@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/intel/confidential-computing.tee.dcap.poe/poe-eval-tool/schemas/poe-eval-id-owner.schema.json",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/success"
+    },
+    {
+      "$ref": "#/$defs/error"
+    }
+  ],
+  "$defs": {
+    "success": {
+      "type": "object",
+      "required": [
+        "status",
+        "ownerName",
+        "signerName",
+        "platformInstanceId",
+        "endorsementNotBefore",
+        "endorsementNotAfter",
+        "effectiveNotBefore",
+        "effectiveNotAfter",
+        "certChainAnchored"
+      ],
+      "properties": {
+        "status": {
+          "const": "ok"
+        },
+        "ownerName": {
+          "type": "string"
+        },
+        "signerName": {
+          "type": "string"
+        },
+        "refreshUri": {
+          "type": "string"
+        },
+        "platformInstanceId": {
+          "type": "string",
+          "pattern": "^[0-9A-F]{32}([0-9A-F]{32})?$"
+        },
+        "endorsementNotBefore": {
+          "type": "string"
+        },
+        "endorsementNotAfter": {
+          "type": "string"
+        },
+        "effectiveNotBefore": {
+          "type": "string"
+        },
+        "effectiveNotAfter": {
+          "type": "string"
+        },
+        "certChainAnchored": {
+          "type": "boolean"
+        },
+        "signingCertChainPem": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "status",
+        "error",
+        "errorCode",
+        "errorClass",
+        "message"
+      ],
+      "properties": {
+        "status": {
+          "const": "error"
+        },
+        "error": {
+          "enum": [
+            "ERROR_INVALID_ARGUMENT",
+            "ERROR_CORIM_PARSE_FAILED",
+            "ERROR_QUOTE_PARSE_FAILED",
+            "ERROR_UNSUPPORTED_QUOTE_VERSION",
+            "ERROR_UNSUPPORTED_PLATFORM",
+            "ERROR_SIGNATURE_INVALID",
+            "ERROR_CERT_CHAIN_INVALID",
+            "ERROR_PIID_MISMATCH",
+            "ERROR_PIID_MISSING_IN_CORIM",
+            "ERROR_VALIDITY_INCONSISTENT",
+            "ERROR_OUT_OF_MEMORY",
+            "ERROR_INTERNAL",
+            "ERROR_POE_NOT_VALID_AT_TIMESTAMP",
+            "ERROR_POE_CERT_CHAIN_NOT_ANCHORED",
+            "ERROR_OUTPUT_WRITE_FAILED"
+          ]
+        },
+        "errorCode": {
+          "type": "integer"
+        },
+        "errorClass": {
+          "enum": [
+            "input",
+            "operational",
+            "policy",
+            "internal"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

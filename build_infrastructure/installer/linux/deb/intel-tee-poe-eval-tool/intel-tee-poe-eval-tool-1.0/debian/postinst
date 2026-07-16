@@ -1,0 +1,15 @@
+#!/bin/sh
+
+# Exit on error
+set -e
+
+case "$1" in
+    configure)
+        if [ ! -f @pkg_path@/poe-eval-tool ]; then
+            echo "ERROR: @pkg_path@/poe-eval-tool not found." >&2
+            exit 1
+        fi
+
+        ln -s -f @pkg_path@/poe-eval-tool /usr/local/bin/poe-eval-tool
+        ;;
+esac

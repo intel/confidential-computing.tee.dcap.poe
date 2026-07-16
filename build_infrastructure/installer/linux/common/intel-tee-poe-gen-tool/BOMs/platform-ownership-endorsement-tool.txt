@@ -3,3 +3,4 @@ DeliveryName	InstallName	FileCheckSum	FileFeature	FileOwner
 <deliverydir>/../../poe-gen-tool/schemas/extract-output.schema.json	<installdir>/schemas/extract-output.schema.json	0	main	STP
 <deliverydir>/../../poe-gen-tool/README.md	<installdir>/README.md	0	main	STP
 <deliverydir>/../../License.txt	<installdir>/License.txt	0	main	STP
+<deliverydir>/../../poe-gen-tool/poe-gen-tool.cfg.sample	<installdir>/poe-gen-tool.cfg.sample	0	main	STP

@@ -52,7 +52,9 @@ update_spec() {
     sed -i "s#@install_path@#${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_PATH}/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
     sed -i "s#@date@#$(date +'%a %b %d %Y')#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
     if [ "${min_version}" != "${cur_version}" ]; then
-        sed -i "s/^Recommends:/Requires:  /" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
+        # rpm < 4.12 has no weak-dependency support; drop the optional cross-tool
+        # Recommends rather than promoting it to a hard Requires.
+        sed -i "/^Recommends:/d" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
     fi
     popd
 }

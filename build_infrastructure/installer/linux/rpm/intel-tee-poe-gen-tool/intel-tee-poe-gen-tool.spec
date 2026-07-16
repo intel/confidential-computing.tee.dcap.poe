@@ -12,7 +12,7 @@ Version:        @version@
 Release:        1%{?dist}
 Summary:        Intel(R) Platform Ownership Endorsement(POE) Tool 
 Group:          Development/System
-#Recommends:    
+Recommends:     intel-tee-poe-eval-tool
 
 License:        BSD License
 URL:            https://github.com/intel/confidential-computing.tee.dcap.poe
@@ -28,12 +28,15 @@ This tool is used to collect the platform instance ID, then to generate the plat
 %install
 make DESTDIR=%{buildroot} install
 
-# filelist
-find %{buildroot} -type f -o -type l | sed "s#^%{buildroot}##" > filelist
+# filelist (exclude the /etc conffile; listed explicitly as %config below)
+find %{buildroot} -type f -o -type l | sed "s#^%{buildroot}##" | grep -v '^/etc/' > filelist
 # add directories you explicitly own (esp. /opt/intel/...)
 echo "%dir %{_install_path}" >> filelist
 
 %files -f filelist
+%dir %{_sysconfdir}/opt/intel
+%dir %{_sysconfdir}/opt/intel/intel-tee-poe-gen-tool
+%config(noreplace) %{_sysconfdir}/opt/intel/intel-tee-poe-gen-tool/poe-gen-tool.cfg
 
 %define debug_package %{nil}
 

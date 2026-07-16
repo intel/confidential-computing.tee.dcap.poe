@@ -98,7 +98,7 @@ rename_tarball() {
 build_deb_package() {
     pushd ${SCRIPT_DIR}/${DEB_BUILD_FOLDER} >/dev/null || { echo "Failed to enter build dir"; exit 1; }
 
-    SOURCE_DATE_EPOCH="$(date +%s)"  dpkg-buildpackage -us -uc -b
+    SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}"  dpkg-buildpackage -us -uc -b
     popd >/dev/null
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# postrm script for libsgx-dcap-ql
+# postrm script for intel-tee-poe-gen-tool
 #
 # see: dh_installdeb(1)
 
