@@ -12,7 +12,7 @@
 #include <fstream>
 #include <random>
 
-using namespace intel::tools::poe;
+using namespace intel::dcap::poe::gen;
 
 // ── extract command — CLI parsing tests ───────────────────────────────────────
 

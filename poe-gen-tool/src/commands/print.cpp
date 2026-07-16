@@ -28,7 +28,7 @@
 #include <string_view>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -44,7 +44,7 @@ std::string hex_upper(std::string_view hex) {
     return bytes_to_hex(hex_to_bytes(hex), /*upper=*/true);
 }
 
-// Timestamps are formatted via the shared intel::tools::poe::iso_utc() from
+// Timestamps are formatted via the shared intel::dcap::poe::gen::iso_utc() from
 // inc/utility.h (reachable here by unqualified lookup), so every mode formats
 // them identically and the POSIX-only gmtime_r stays behind one portable wrapper.
 
@@ -601,4 +601,4 @@ ExitCode run_print(const PrintParams& params) {
     return ExitCode::Success;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

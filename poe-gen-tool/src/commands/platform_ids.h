@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // ─── Spec-derived constants ───────────────────────────────────────────────────
 
@@ -56,4 +56,4 @@ std::vector<uint8_t> decode_kid(const std::string& kid_hex);
 // Throws std::runtime_error on any parse / validation error.
 PlatformIdentifiers parse_platform_identifiers(const std::string& path);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -11,7 +11,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 enum class InputType {
     kNone,
@@ -35,4 +35,4 @@ std::optional<InputType> detect_input_type(const std::string& fileName);
                                    bool verbose, const std::string& outFile,
                                    bool includeDeviceIds);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

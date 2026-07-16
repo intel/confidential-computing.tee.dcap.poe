@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 ExitCode run_cat_sig(const CatSigParams& params) {
     // load + validate inputs
@@ -107,4 +107,4 @@ ExitCode run_cat_sig(const CatSigParams& params) {
     return ExitCode::Success;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

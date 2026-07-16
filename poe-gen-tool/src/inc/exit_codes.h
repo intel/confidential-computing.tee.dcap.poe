@@ -7,7 +7,7 @@
 
 #include <ostream>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // Process exit codes shared across every command of this tool.
 //
@@ -45,4 +45,4 @@ inline std::ostream& operator<<(std::ostream& os, ExitCode code) {
     return os << "ExitCode(" << static_cast<int>(code) << ")";
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

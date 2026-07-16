@@ -38,7 +38,7 @@
 #include <string>
 #include <utility>  //for std::exchange
 #include <vector>
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 using namespace intel::dcap::poe::shared;
 // const value in hex string encoding
@@ -510,4 +510,4 @@ std::string iso_utc(std::time_t t) {
     return buf;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

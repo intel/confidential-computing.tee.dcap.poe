@@ -20,7 +20,7 @@
 #define POE_DEFAULT_CONFIG ""
 #endif
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -258,4 +258,4 @@ std::string resolve_config_path() {
     return std::string{};
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -10,9 +10,9 @@
 #include <array>
 #include <stdexcept>
 
-using intel::tools::poe::cbor_helpers::cbor_tstr;
-using intel::tools::poe::cbor_helpers::cbor_u;
-using intel::tools::poe::cbor_helpers::sha384_truncated_uuidv8;
+using intel::dcap::poe::gen::cbor_helpers::cbor_tstr;
+using intel::dcap::poe::gen::cbor_helpers::cbor_u;
+using intel::dcap::poe::gen::cbor_helpers::sha384_truncated_uuidv8;
 
 TEST(Sha384TruncatedUuidv8, NullItem_Throws) {
     EXPECT_THROW((void)sha384_truncated_uuidv8(nullptr), std::invalid_argument);

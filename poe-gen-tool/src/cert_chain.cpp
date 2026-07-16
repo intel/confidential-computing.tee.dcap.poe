@@ -27,7 +27,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -344,4 +344,4 @@ CertChain resolve_shipping_chain(
     return supplied;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * Build the COSE protected header map (not yet serialized to bstr).
@@ -44,4 +44,4 @@ cbor_helpers::CborItem build_tagged_corim(std::time_t issue_ts, std::time_t exp_
                                            const std::vector<uint8_t>& piid,
                                            const std::string& owner);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

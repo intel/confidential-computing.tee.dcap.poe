@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -187,4 +187,4 @@ CborItem build_tagged_corim(std::time_t issue_ts, std::time_t exp_ts,
     return cbor_tag(501, build_corim_map(&corim_id));
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

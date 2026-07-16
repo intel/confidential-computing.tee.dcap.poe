@@ -14,7 +14,7 @@
 #include "commands/print.h"
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 enum class Command {
     kNone,
@@ -111,9 +111,9 @@ struct ParsedOptions {
     } print;
 };
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen
 
 // Defined in POETool.cpp; declared here so test TUs can call it
 // without re-including the whole translation unit.
-[[nodiscard]] std::variant<intel::tools::poe::ParsedOptions, intel::tools::poe::ExitCode>
+[[nodiscard]] std::variant<intel::dcap::poe::gen::ParsedOptions, intel::dcap::poe::gen::ExitCode>
 parse_arg(int argc, const char* argv[]);

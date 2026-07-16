@@ -10,7 +10,7 @@
 #include <iostream>
 #include <string_view>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // Convenience helper for the repeated "[ERROR]: <msg>\n; return <code>" pattern
 // used by command-mode entry points. Prints msg to std::cerr with the standard
@@ -21,4 +21,4 @@ namespace intel::tools::poe {
     return code;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

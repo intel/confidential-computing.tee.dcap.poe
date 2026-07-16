@@ -18,7 +18,7 @@
 #include <memory>
 #include <stdexcept>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 using namespace intel::dcap::poe::shared;
 
@@ -115,4 +115,4 @@ std::vector<uint8_t> compute_kid_from_cert_der(
     return derive_kid(pkey.get(), source_path);
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

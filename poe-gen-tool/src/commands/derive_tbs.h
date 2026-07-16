@@ -9,7 +9,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 struct DeriveTbsParams {
     std::string inputFile;   // poe.ctx.cbor from 'generate'
@@ -20,4 +20,4 @@ struct DeriveTbsParams {
 // Read ctx envelope and write TBS bytes (default outFile: <inputFile>.tbs).
 [[nodiscard]] ExitCode run_derive_tbs(const DeriveTbsParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

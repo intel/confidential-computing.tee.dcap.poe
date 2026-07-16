@@ -10,7 +10,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // SAS POE Tools "genkey" defaults. Kept here so the CLI dispatcher and the
 // command implementation share a single source of truth.
@@ -32,4 +32,4 @@ struct GenkeyParams {
 // leaf private key is persisted.
 [[nodiscard]] ExitCode run_genkey(const GenkeyParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

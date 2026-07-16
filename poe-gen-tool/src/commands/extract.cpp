@@ -19,7 +19,7 @@
 
 #include "utility.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -191,4 +191,4 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
     }
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

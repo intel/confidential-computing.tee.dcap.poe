@@ -18,7 +18,7 @@
 #include "commands/generate.h"
 #include "constants.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 ExitCode run_prepare(const PrepareParams& params) {
     const auto log = [&](const std::string& msg) {
@@ -154,4 +154,4 @@ ExitCode run_prepare(const PrepareParams& params) {
     return rc;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

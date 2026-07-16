@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 [[nodiscard]] std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
                                                                      bool includeDeviceIds = true);
@@ -48,4 +48,4 @@ namespace intel::tools::poe {
 
 [[nodiscard]] std::string iso_utc(std::time_t t);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

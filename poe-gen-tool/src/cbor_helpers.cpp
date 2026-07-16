@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace intel::tools::poe::cbor_helpers {
+namespace intel::dcap::poe::gen::cbor_helpers {
 
 void CFreeDeleter::operator()(unsigned char* p) const noexcept {
     std::free(p);
@@ -217,4 +217,4 @@ int64_t read_alg(cbor_item_t* it) {
     throw std::runtime_error("COSE alg label is not an integer");
 }
 
-}  // namespace intel::tools::poe::cbor_helpers
+}  // namespace intel::dcap::poe::gen::cbor_helpers

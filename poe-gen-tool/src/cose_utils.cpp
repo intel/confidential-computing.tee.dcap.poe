@@ -42,7 +42,7 @@
 #include <utility>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -662,4 +662,4 @@ std::vector<uint8_t> sign_ecdsa_es384_raw(EVP_PKEY* pkey,
     return ecdsa_der_to_raw(der);
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

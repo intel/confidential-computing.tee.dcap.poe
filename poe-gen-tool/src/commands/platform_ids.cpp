@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
     if (hex.size() % 2 != 0)
@@ -103,4 +103,4 @@ PlatformIdentifiers parse_platform_identifiers(const std::string& path) {
     return PlatformIdentifiers{std::move(piid)};
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

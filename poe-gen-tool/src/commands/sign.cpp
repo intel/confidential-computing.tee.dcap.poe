@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -113,4 +113,4 @@ ExitCode run_sign(const SignParams& params) {
     return ExitCode::Success;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

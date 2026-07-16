@@ -17,7 +17,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -128,4 +128,4 @@ void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& 
     }
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

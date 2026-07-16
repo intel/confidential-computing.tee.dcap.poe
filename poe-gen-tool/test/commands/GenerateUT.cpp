@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-using namespace intel::tools::poe;
+using namespace intel::dcap::poe::gen;
 
 static constexpr const char* kValidKidHex =
     "000102030405060708090a0b0c0d0e0f"
@@ -737,7 +737,7 @@ TEST_F(GenerateTest, OutputCleansUpTempOnFailure) {
 }
 
 namespace {
-namespace th = intel::tools::poe::test_helpers;
+namespace th = intel::dcap::poe::gen::test_helpers;
 }  // namespace
 
 class SignerResolutionTest : public ::testing::Test {

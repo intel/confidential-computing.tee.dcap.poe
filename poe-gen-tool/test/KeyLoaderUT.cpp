@@ -16,12 +16,12 @@
 #include <string>
 #include <system_error>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 namespace fs  = std::filesystem;
-namespace th  = intel::tools::poe::test_helpers;
+namespace th  = intel::dcap::poe::gen::test_helpers;
 
 class KeyLoaderTest : public ::testing::Test {
 protected:
@@ -167,4 +167,4 @@ TEST_F(KeyLoaderTest, KidFromCertDer_MatchesThumbprintVector) {
     EXPECT_EQ(bytes_to_hex(kid, /*upper=*/false), kExpectedThumbprintHex);
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace intel::tools::poe::constants {
+namespace intel::dcap::poe::gen::constants {
 
 /// Default config file basename looked up next to the executable in a
 /// portable install when neither --config nor $POE_GEN_TOOL_CONFIG is set.
@@ -69,4 +69,4 @@ static_assert(kDefaultLifetimeDays > 0 &&
                   kDefaultLifetimeDays <= kMaxValidityDays,
               "kDefaultLifetimeDays must be a valid lifetime-days value");
 
-}  // namespace intel::tools::poe::constants
+}  // namespace intel::dcap::poe::gen::constants

@@ -10,7 +10,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // Closed enum of artefact families the `print` command understands. kAuto means
 // "sniff the input" (JSON-vs-CBOR + top-level shape / CBOR tag); every other
@@ -63,4 +63,4 @@ struct PrintParams {
 // input or a --type mismatch, or Internal(4) on a renderer error.
 [[nodiscard]] ExitCode run_print(const PrintParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

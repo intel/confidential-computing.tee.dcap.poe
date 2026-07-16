@@ -18,7 +18,7 @@
 #include <string_view>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 // ---- RAII owners ------------------------------------------------------------
 
@@ -176,4 +176,4 @@ void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_de
 [[nodiscard]] std::vector<uint8_t> sign_ecdsa_es384_raw(
     EVP_PKEY* pkey, const std::vector<uint8_t>& tbs);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

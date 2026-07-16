@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe::test_helpers {
+namespace intel::dcap::poe::gen::test_helpers {
 
 namespace fs = std::filesystem;
 
@@ -115,4 +115,4 @@ inline std::size_t x5chain_count(const std::vector<uint8_t>& sign1_bytes) {
     return 0;
 }
 
-}  // namespace intel::tools::poe::test_helpers
+}  // namespace intel::dcap::poe::gen::test_helpers

@@ -10,7 +10,7 @@
 #include "commands/extract.h"  // InputType
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * Parameters for the `issue` meta-command.
@@ -73,4 +73,4 @@ struct IssueParams {
  */
 [[nodiscard]] ExitCode run_issue(const IssueParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

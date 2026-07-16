@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * Information about a signing identity derived from a PEM file.
@@ -55,4 +55,4 @@ DerivedSignerInfo derive_signer_info_from_pem(const std::string& pem_path);
 std::vector<uint8_t> compute_kid_from_cert_der(
     const std::vector<uint8_t>& cert_der, const std::string& source_path);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

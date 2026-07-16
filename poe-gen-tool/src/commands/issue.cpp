@@ -19,7 +19,7 @@
 #include "commands/sign.h"
 #include "constants.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 ExitCode run_issue(const IssueParams& params) {
     const auto log = [&](const std::string& msg) {
@@ -131,4 +131,4 @@ ExitCode run_issue(const IssueParams& params) {
     return rc;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -14,8 +14,8 @@
 #include <set>
 #include <string>
 
-using namespace intel::tools::poe;
-using namespace intel::tools::poe::test_helpers;
+using namespace intel::dcap::poe::gen;
+using namespace intel::dcap::poe::gen::test_helpers;
 
 namespace {
 

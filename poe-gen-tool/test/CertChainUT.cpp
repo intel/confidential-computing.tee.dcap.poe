@@ -17,12 +17,12 @@
 #include <system_error>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 namespace fs = std::filesystem;
-namespace th = intel::tools::poe::test_helpers;
+namespace th = intel::dcap::poe::gen::test_helpers;
 
 // Thin aliases over the shared PEM helpers, kept so this file's test bodies
 // stay readable and short.
@@ -277,4 +277,4 @@ TEST_F(CertChainTest, StripRoot_SingleCertChain_NoOp) {
     EXPECT_EQ(chain.der.size(), 1u);  // never empty out the chain
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

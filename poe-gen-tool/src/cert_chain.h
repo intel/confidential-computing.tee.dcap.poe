@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * An ordered X.509 certificate chain, leaf first, root last.
@@ -102,4 +102,4 @@ CertChain resolve_shipping_chain(
     const std::string& x5chain_path,
     const std::string& command_name);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

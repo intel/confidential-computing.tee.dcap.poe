@@ -28,7 +28,7 @@
 #include "constants.h"
 #include "utility.h"
 
-using namespace intel::tools::poe;
+using namespace intel::dcap::poe::gen;
 
 constexpr std::string_view VER_PRODUCTNAME_STR = "poe-gen-tool";
 

@@ -12,7 +12,7 @@
 
 #include <sys/types.h>  // mode_t
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * Atomically write `bytes` to `out_path`.
@@ -43,4 +43,4 @@ namespace intel::tools::poe {
 void atomic_write_file(const std::string& out_path, const std::vector<uint8_t>& bytes,
                        std::optional<mode_t> force_mode = std::nullopt);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

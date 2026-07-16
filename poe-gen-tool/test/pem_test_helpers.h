@@ -28,15 +28,15 @@
 #include <vector>
 #include <unistd.h>
 
-namespace intel::tools::poe::test_helpers {
+namespace intel::dcap::poe::gen::test_helpers {
 
 namespace shared = intel::dcap::poe::shared;
 namespace fs = std::filesystem;
 
 // Re-use the public RAII owners from cose_utils.h to avoid type-ambiguity in
 // tests that pull in both namespaces via `using namespace`.
-using PkeyPtr = ::intel::tools::poe::EvpPkeyPtr;
-using X509Ptr = ::intel::tools::poe::X509Ptr;
+using PkeyPtr = ::intel::dcap::poe::gen::EvpPkeyPtr;
+using X509Ptr = ::intel::dcap::poe::gen::X509Ptr;
 
 // BIO is test-only; keep a local deleter for it.
 template <typename T, void (*Free)(T*)>
@@ -203,4 +203,4 @@ inline ChainBundle write_chain_pem(const fs::path&    path,
     return ChainBundle{std::move(leaf_key), cert_to_der(leaf.get()), cert_to_der(root.get())};
 }
 
-}  // namespace intel::tools::poe::test_helpers
+}  // namespace intel::dcap::poe::gen::test_helpers

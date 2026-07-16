@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /// `script:` sub-section shared by the `sign` and `verify-prids` sections.
 /// `timeoutSeconds` is left unset here so each consumer can apply its own
@@ -73,4 +73,4 @@ PoeConfig load_poe_config(const std::string& path);
 /// the first candidate that exists, or an empty string when none do.
 std::string resolve_config_path();
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

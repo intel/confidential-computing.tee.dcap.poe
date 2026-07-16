@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace intel::tools::poe::cbor_helpers {
+namespace intel::dcap::poe::gen::cbor_helpers {
 
 // ─── RAII wrappers ────────────────────────────────────────────────────────────
 
@@ -125,4 +125,4 @@ cbor_item_t* unwrap_tag(cbor_item_t* it, uint64_t tag, std::string_view what);
 // COSE algorithm label (a possibly-negative integer) -> int64_t.
 [[nodiscard]] int64_t read_alg(cbor_item_t* it);
 
-}  // namespace intel::tools::poe::cbor_helpers
+}  // namespace intel::dcap::poe::gen::cbor_helpers

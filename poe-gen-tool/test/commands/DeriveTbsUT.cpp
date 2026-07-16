@@ -25,17 +25,17 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
-using namespace intel::tools::poe;
-using intel::tools::poe::test_helpers::build_ctx;
-using intel::tools::poe::test_helpers::build_ctx_x5chain_deferred;
-using intel::tools::poe::test_helpers::cert_to_der;
-using intel::tools::poe::test_helpers::kPay;
-using intel::tools::poe::test_helpers::kProt;
-using intel::tools::poe::test_helpers::make_cert;
-using intel::tools::poe::test_helpers::make_ec_key;
-using intel::tools::poe::test_helpers::make_ephemeral_cert;
-using intel::tools::poe::test_helpers::read_all;
-using intel::tools::poe::test_helpers::write_all;
+using namespace intel::dcap::poe::gen;
+using intel::dcap::poe::gen::test_helpers::build_ctx;
+using intel::dcap::poe::gen::test_helpers::build_ctx_x5chain_deferred;
+using intel::dcap::poe::gen::test_helpers::cert_to_der;
+using intel::dcap::poe::gen::test_helpers::kPay;
+using intel::dcap::poe::gen::test_helpers::kProt;
+using intel::dcap::poe::gen::test_helpers::make_cert;
+using intel::dcap::poe::gen::test_helpers::make_ec_key;
+using intel::dcap::poe::gen::test_helpers::make_ephemeral_cert;
+using intel::dcap::poe::gen::test_helpers::read_all;
+using intel::dcap::poe::gen::test_helpers::write_all;
 
 namespace {
 

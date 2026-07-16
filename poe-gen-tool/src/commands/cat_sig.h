@@ -9,7 +9,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 struct CatSigParams {
     std::string inputFile;       // poe.ctx.cbor from 'generate'
@@ -26,4 +26,4 @@ struct CatSigParams {
 // Verifies the signature with the leaf cert (x5chain[0]) BEFORE writing.
 [[nodiscard]] ExitCode run_cat_sig(const CatSigParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

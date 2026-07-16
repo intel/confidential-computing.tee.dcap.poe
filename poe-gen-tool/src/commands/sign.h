@@ -9,7 +9,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 struct SignParams {
     std::string inputFile;   // poe.ctx.cbor from 'generate'
@@ -25,4 +25,4 @@ struct SignParams {
 // The key MUST match the public key in x5chain[0] (verified before signing).
 [[nodiscard]] ExitCode run_sign(const SignParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

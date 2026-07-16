@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace {
 // Default TBS path: strip the ctx envelope's ".ctx.cbor" suffix and append
@@ -93,4 +93,4 @@ ExitCode run_derive_tbs(const DeriveTbsParams& params) {
     return ExitCode::Success;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

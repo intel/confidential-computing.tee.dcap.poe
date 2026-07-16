@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-using namespace intel::tools::poe;
+using namespace intel::dcap::poe::gen;
 
 namespace {
 

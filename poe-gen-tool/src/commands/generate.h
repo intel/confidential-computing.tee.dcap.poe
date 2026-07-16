@@ -9,7 +9,7 @@
 
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 struct GenerateParams {
     std::string inputFile;
@@ -33,4 +33,4 @@ struct GenerateParams {
 
 [[nodiscard]] ExitCode run_generate(const GenerateParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

@@ -146,10 +146,9 @@ poe-ctx = {
 A formal CDDL schema is provided at [`schemas/poe-ctx.cddl`](schemas/poe-ctx.cddl).
 
 This file is the **pre-signing artifact**. The `derive-tbs` sub-command
-(or the development helper `scripts/assemble_corim.py`) consumes this
-envelope to derive the COSE `Sig_structure` bytes that an external signer
-must sign. The `cat-sig` sub-command then folds the resulting raw
-signature back into a final `COSE_Sign1`-tagged CoRIM.
+consumes this envelope to derive the COSE `Sig_structure` bytes that an
+external signer must sign. The `cat-sig` sub-command then folds the
+resulting raw signature back into a final `COSE_Sign1`-tagged CoRIM.
 
 #### Configuration File Format
 

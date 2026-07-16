@@ -19,26 +19,6 @@ system-level development packages are required:
 
 Supported architectures: x86_64, aarch64.
 
-### Optional: Python helper script
-
-The development helper `scripts/assemble_corim.py` (used to turn the
-unsigned `poe.ctx.cbor` envelope into a signed CoRIM during local testing)
-requires Python 3.8+ and two PyPI packages:
-
-| Package        | Version  | Purpose                                     |
-|----------------|----------|---------------------------------------------|
-| `cbor2`        | >= 5.4   | Parse / re-emit CBOR                        |
-| `cryptography` | >= 41.0  | ES384 signing, X.509 parsing                |
-
-Install with:
-
-```sh
-python3 -m pip install "cbor2>=5.4" "cryptography>=41.0"
-```
-
-These dependencies are required only for running the helper script; the
-C++ `poe-gen-tool` binary itself has no Python dependency.
-
 ## How to build this tool
 
 Each build method has a different working directory requirement:

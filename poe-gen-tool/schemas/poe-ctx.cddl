@@ -1,7 +1,6 @@
 ; CDDL schema for `poe.ctx.cbor` — the unsigned PoE context envelope
 ; produced by `poe-gen-tool generate` and consumed by the `derive-tbs`,
-; `cat-sig`, and `sign` sub-commands (or, during development, by
-; `scripts/assemble_corim.py`).
+; `cat-sig`, and `sign` sub-commands.
 ;
 ; The envelope carries the pieces a downstream signer needs in order
 ; to construct the COSE `Sig_structure` and assemble the final

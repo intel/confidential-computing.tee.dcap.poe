@@ -13,7 +13,7 @@
 #include <random>
 #include <string>
 
-namespace poe = intel::tools::poe;
+namespace poe = intel::dcap::poe::gen;
 
 class FileIOTest : public ::testing::Test
 {

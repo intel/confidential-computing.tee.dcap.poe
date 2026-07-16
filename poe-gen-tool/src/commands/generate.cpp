@@ -27,7 +27,7 @@
 #include <string>
 #include <string_view>
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 namespace shared = intel::dcap::poe::shared;
 
@@ -481,4 +481,4 @@ ExitCode run_generate(const GenerateParams& params) {
     return ExitCode::Success;
 }
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen

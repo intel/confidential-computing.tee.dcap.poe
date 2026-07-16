@@ -10,7 +10,7 @@
 #include "commands/extract.h"  // InputType
 #include "inc/exit_codes.h"
 
-namespace intel::tools::poe {
+namespace intel::dcap::poe::gen {
 
 /**
  * Parameters for the `prepare` meta-command.
@@ -71,4 +71,4 @@ struct PrepareParams {
  */
 [[nodiscard]] ExitCode run_prepare(const PrepareParams& params);
 
-}  // namespace intel::tools::poe
+}  // namespace intel::dcap::poe::gen
