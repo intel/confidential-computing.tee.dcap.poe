@@ -36,6 +36,7 @@ target_link_libraries(PoeEvalToolUtility PUBLIC
     OpenSSL::Crypto
     cbor
     cxxopts
+    yaml-cpp
 )
 
 # ----- Main executable -----

@@ -60,7 +60,7 @@ void show_id_owner_usage(std::ostream& os) {
        << "  -h, --help                       Show this help message\n\n"
        << "Notes:\n"
        << "  --cert-out and --no-chain-out are mutually exclusive.\n"
-       << "  --no-chain-out is only valid when --poe-trust-anchor is explicitly supplied.\n";
+       << "  --no-chain-out requires a trust anchor to be in effect (via --poe-trust-anchor or the config file).\n";
 }
 
 [[nodiscard]] std::variant<ExitCode, IdOwnerArgs> parse_id_owner_args(std::vector<const char*> args) {
@@ -99,11 +99,9 @@ void show_id_owner_usage(std::ostream& os) {
         return ExitCode::kInputFailure;
     }
 
-    if (has_option(result, "no-chain-out") && !has_option(result, "poe-trust-anchor")) {
-        poe_error("--no-chain-out is only valid when --poe-trust-anchor is explicitly supplied.");
-        show_id_owner_usage(std::cerr);
-        return ExitCode::kInputFailure;
-    }
+    // The --no-chain-out precondition (a trust anchor must be in effect) is NOT checked here:
+    // a trust anchor can also come from the config file, so CLI-only visibility here isn't enough
+    // to decide it. That check is deferred to once the config file has been loaded and merged.
 
     opts.poe                   = *get_option<std::string>(result, "poe");
     opts.referenceQuote        = *get_option<std::string>(result, "reference-quote");

@@ -308,12 +308,6 @@ TEST(ArgsParserUT, IdOwnerCommand_CertOutAndNoChainOut_ReturnsUsageError) {
     EXPECT_EQ(std::get<ExitCode>(res), ExitCode::kInputFailure);
 }
 
-TEST(ArgsParserUT, IdOwnerCommand_NoChainOutWithoutTrustAnchor_ReturnsUsageError) {
-    const auto res = run_parse({"poe-eval-tool", "id-owner", "-p", "p.bin", "-r", "q.bin", "--no-chain-out"});
-    ASSERT_TRUE(std::holds_alternative<ExitCode>(res));
-    EXPECT_EQ(std::get<ExitCode>(res), ExitCode::kInputFailure);
-}
-
 TEST(ArgsParserUT, MissingPrintInputFile_ReturnsUsageError) {
     const auto res = run_parse({"poe-eval-tool", "print"});
     ASSERT_TRUE(std::holds_alternative<ExitCode>(res));

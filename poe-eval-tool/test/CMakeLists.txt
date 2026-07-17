@@ -13,13 +13,9 @@ add_executable(PoeEvalToolTests
     ${POE_EVAL_TOOL_TEST_SOURCES}
 )
 
-# TODO: Temporary workaround, we need a better way to handle this
-target_include_directories(PoeEvalToolTests PRIVATE
-    ${CMAKE_SOURCE_DIR}/poe-shared/test
-)
-
 target_link_libraries(PoeEvalToolTests PRIVATE
     PoeEvalToolUtility
+    PoeTestUtils
     GTest::gtest
     GTest::gtest_main
 )

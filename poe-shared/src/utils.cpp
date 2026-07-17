@@ -6,6 +6,7 @@
 
 #include "utils.h"
 
+#include <span>
 #include <stdexcept>
 #include <time.h>  // strptime, timegm (POSIX, not in <ctime>)
 

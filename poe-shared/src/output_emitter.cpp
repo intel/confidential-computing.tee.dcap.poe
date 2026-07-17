@@ -13,8 +13,8 @@
 
 namespace intel::dcap::poe::shared {
 
-ColorScheme::ColorScheme(const std::string& mode, bool is_err_tty) {
-    if (mode == "always" || (mode == "auto" && is_err_tty)) {
+ColorScheme::ColorScheme(AnsiColourMode mode, bool is_err_tty) {
+    if (mode == AnsiColourMode::kAlways || (mode == AnsiColourMode::kAuto && is_err_tty)) {
         green  = "\033[32m";
         red    = "\033[31m";
         yellow = "\033[33m";
@@ -78,8 +78,7 @@ void pretty_print_object(std::ostream& out, const nlohmann::ordered_json& object
             int prefix_len = indent_level + static_cast<int>(key.length()) + 1;
             int pad_len    = 25 - prefix_len;
             if (pad_len > 0) {
-                out << indent << key << ":" << std::string(static_cast<size_t>(pad_len), ' ') << val_str
-                    << "\n";
+                out << indent << key << ":" << std::string(static_cast<size_t>(pad_len), ' ') << val_str << "\n";
                 continue;
             }
 

@@ -21,9 +21,10 @@ namespace shared = intel::dcap::poe::shared;
 
 namespace {
 
-[[nodiscard]] eval::ExitCode dispatch_run_id_owner(const eval::IdOwnerArgs& opts) {
+[[nodiscard]] eval::ExitCode dispatch_run_id_owner(const eval::IdOwnerArgs& opts, bool cli_verbosity_explicit) {
     return eval::run_id_owner(opts.poe, opts.referenceQuote, opts.poeTrustAnchor, opts.verificationTimestamp,
-                              opts.certOut, opts.noChainOut, opts.json, opts.config, opts.noCheckKid);
+                              opts.certOut, opts.noChainOut, opts.json, opts.config, opts.noCheckKid,
+                              cli_verbosity_explicit);
 }
 
 [[nodiscard]] eval::ExitCode dispatch_run_print(const eval::PrintArgs& opts) {
@@ -39,7 +40,7 @@ namespace {
             return eval::ExitCode::kSuccess;
 
         case eval::Command::kIdOwner:
-            return dispatch_run_id_owner(opts.idOwner);
+            return dispatch_run_id_owner(opts.idOwner, opts.verbosityLevel > 0);
 
         case eval::Command::kPrint:
             return dispatch_run_print(opts.print);

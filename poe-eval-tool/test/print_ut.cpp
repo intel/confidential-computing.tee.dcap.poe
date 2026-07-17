@@ -13,6 +13,8 @@
 
 #include <gtest/gtest.h>
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -52,7 +54,10 @@ protected:
     std::filesystem::path tmp_dir;
 
     void SetUp() override {
-        tmp_dir = std::filesystem::temp_directory_path() / "poe_print_ut";
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        tmp_dir          = std::filesystem::temp_directory_path() /
+                  ("poe_print_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
+        std::filesystem::remove_all(tmp_dir);
         std::filesystem::create_directories(tmp_dir);
         // poe_error()/log_message() are gated by a global verbosity level (default kNone in
         // unit-test binaries), so raise it here to make error diagnostics observable on stderr.

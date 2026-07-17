@@ -6,6 +6,7 @@
 
 #include "signature_verifier.h"
 #include "utility.h"
+#include "openssl_utils.h"
 
 #include <openssl/bio.h>
 #include <openssl/ec.h>
@@ -25,40 +26,23 @@ namespace intel::dcap::poe::eval_lib {
 
 namespace {
 
-// ── RAII wrappers for OpenSSL types ──────────────────────────────────────────
-// Single typed-deleter template: zero-overhead, no separate structs needed.
-template <typename T, void (*DeleteFn)(T*)>
-struct Deleter {
-    void operator()(T* p) const noexcept { DeleteFn(p); }
-};
-
-using UniqueX509      = std::unique_ptr<X509, Deleter<X509, X509_free>>;
-using UniqueEVPKey    = std::unique_ptr<EVP_PKEY, Deleter<EVP_PKEY, EVP_PKEY_free>>;
-using UniqueEVPMDCtx  = std::unique_ptr<EVP_MD_CTX, Deleter<EVP_MD_CTX, EVP_MD_CTX_free>>;
-using UniqueECDSASig  = std::unique_ptr<ECDSA_SIG, Deleter<ECDSA_SIG, ECDSA_SIG_free>>;
-using UniqueBIO       = std::unique_ptr<BIO, Deleter<BIO, BIO_free_all>>;
-using UniqueX509Store = std::unique_ptr<X509_STORE, Deleter<X509_STORE, X509_STORE_free>>;
-using UniqueX509SCtx  = std::unique_ptr<X509_STORE_CTX, Deleter<X509_STORE_CTX, X509_STORE_CTX_free>>;
-using UniqueBN        = std::unique_ptr<BIGNUM, decltype(&BN_free)>;
-// STACK_OF(X509) is a C macro; use a lambda-deleter unique_ptr at point of use.
-
 // ── Parse a single DER-encoded certificate ───────────────────────────────────
-UniqueX509 parse_der_cert(const std::vector<std::byte>& der) {
+shared::X509Ptr parse_der_cert(const std::vector<std::byte>& der) {
     const auto* begin = reinterpret_cast<const unsigned char*>(der.data());
     const auto* p     = begin;
-    UniqueX509 cert(d2i_X509(nullptr, &p, static_cast<long>(der.size())));
+    shared::X509Ptr cert(d2i_X509(nullptr, &p, static_cast<long>(der.size())));
     // d2i_X509 advances p to the first byte after the parsed certificate.
     // Reject any DER buffer that has trailing bytes past the certificate end —
     // a conformant DER certificate must consume the entire input.
     if (cert && p != begin + der.size()) {
-        return UniqueX509{nullptr};
+        return shared::X509Ptr{nullptr};
     }
     return cert;
 }
 
 // ── Convert a certificate to PEM string ─────────────────────────────────────
-std::string cert_to_pem(const UniqueX509& cert) {
-    UniqueBIO bio(BIO_new(BIO_s_mem()));
+std::string cert_to_pem(const shared::X509Ptr& cert) {
+    shared::BIOPtr bio(BIO_new(BIO_s_mem()));
     if (!bio || PEM_write_bio_X509(bio.get(), cert.get()) != 1) {
         return {};
     }
@@ -74,7 +58,7 @@ std::string cert_to_pem(const UniqueX509& cert) {
 // OpenSSL EVP_DigestVerify expects a DER-encoded ECDSA_SIG when the key is EC.
 // expected_coord_len: the expected byte length of each coordinate (r or s).
 //   P-256 → 32, P-384 → 48, P-521 → 66.  Pass 0 to skip the length check.
-UniqueECDSASig cose_ecdsa_to_der(const std::vector<std::byte>& cose_sig, std::size_t expected_coord_len) {
+shared::ECDSASigPtr cose_ecdsa_to_der(const std::vector<std::byte>& cose_sig, std::size_t expected_coord_len) {
     const std::size_t total_len = cose_sig.size();
     if (total_len == 0 || total_len % 2 != 0) {
         return nullptr;
@@ -99,13 +83,13 @@ UniqueECDSASig cose_ecdsa_to_der(const std::vector<std::byte>& cose_sig, std::si
 
     const auto* raw = reinterpret_cast<const unsigned char*>(cose_sig.data());
 
-    UniqueECDSASig sig(ECDSA_SIG_new());
+    shared::ECDSASigPtr sig(ECDSA_SIG_new());
     if (!sig) {
         return nullptr;
     }
 
-    UniqueBN r(BN_bin2bn(raw, static_cast<int>(half_len), nullptr), BN_free);
-    UniqueBN s(BN_bin2bn(raw + half_len, static_cast<int>(half_len), nullptr), BN_free);
+    shared::BIGNUMPtr r(BN_bin2bn(raw, static_cast<int>(half_len), nullptr));
+    shared::BIGNUMPtr s(BN_bin2bn(raw + half_len, static_cast<int>(half_len), nullptr));
     if (!r || !s || ECDSA_SIG_set0(sig.get(), r.get(), s.get()) != 1) {
         return nullptr;
     }
@@ -116,7 +100,7 @@ UniqueECDSASig cose_ecdsa_to_der(const std::vector<std::byte>& cose_sig, std::si
 }
 
 // ── Serialize ECDSA_SIG to DER bytes ─────────────────────────────────────────
-std::vector<unsigned char> ecdsa_sig_to_der(const UniqueECDSASig& sig) {
+std::vector<unsigned char> ecdsa_sig_to_der(const shared::ECDSASigPtr& sig) {
     const int der_len = i2d_ECDSA_SIG(sig.get(), nullptr);
     if (der_len <= 0) {
         return {};
@@ -130,7 +114,7 @@ std::vector<unsigned char> ecdsa_sig_to_der(const UniqueECDSASig& sig) {
 }
 
 // ── Choose EVP_MD based on the key's curve ───────────────────────────────────
-const EVP_MD* evp_md_for_key(const UniqueEVPKey& pkey) {
+const EVP_MD* evp_md_for_key(const shared::EVPKeyPtr& pkey) {
     // Use EVP_PKEY_get_bits() (OpenSSL 3.0+) to avoid deprecated EC_KEY APIs.
     // For EC keys, the returned bit-size matches the curve's field degree:
     //   P-256 → 256, P-384 → 384, P-521 → 521.
@@ -160,7 +144,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
     }
 
     // ── 2. Decode each DER certificate ───────────────────────────────────────
-    std::vector<UniqueX509> certs;
+    std::vector<shared::X509Ptr> certs;
     certs.reserve(corim_data.x5chain.size());
     for (const auto& der : corim_data.x5chain) {
         auto cert = parse_der_cert(der);
@@ -181,7 +165,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
 
     // TODO: Maybe this information should land in README.md
     // ── 4. Build an X.509 store with ONLY the embedded root as trust anchor ──
-    UniqueX509Store store(X509_STORE_new());
+    shared::X509StorePtr store(X509_STORE_new());
     if (!store) {
         return PoeStatus::ERROR_INTERNAL;
     }
@@ -192,8 +176,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
     }
 
     // Build an untrusted stack for intermediate certificates (certs[1]..certs[n-2]).
-    auto stack_deleter = [](STACK_OF(X509) * s) { sk_X509_free(s); };
-    std::unique_ptr<STACK_OF(X509), decltype(stack_deleter)> untrusted_chain(nullptr, stack_deleter);
+    shared::X509StackPtr untrusted_chain(nullptr);
     if (certs.size() > 2) {
         untrusted_chain.reset(sk_X509_new_null());
         if (!untrusted_chain) {
@@ -206,7 +189,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
         }
     }
 
-    UniqueX509SCtx store_ctx(X509_STORE_CTX_new());
+    shared::X509StoreCtxPtr store_ctx(X509_STORE_CTX_new());
     if (!store_ctx || X509_STORE_CTX_init(store_ctx.get(), store.get(), certs[0].get(), untrusted_chain.get()) != 1) {
         return PoeStatus::ERROR_INTERNAL;
     }
@@ -222,7 +205,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
     }
 
     // ── 5. Extract the leaf certificate's public key ─────────────────────────
-    UniqueEVPKey pub_key(X509_get_pubkey(certs[0].get()));
+    shared::EVPKeyPtr pub_key(X509_get_pubkey(certs[0].get()));
     if (!pub_key) {
         return PoeStatus::ERROR_CERT_CHAIN_INVALID;
     }
@@ -266,7 +249,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
         return PoeStatus::ERROR_SIGNATURE_INVALID;
     }
 
-    UniqueEVPMDCtx md_ctx(EVP_MD_CTX_new());
+    shared::EVPMDCtxPtr md_ctx(EVP_MD_CTX_new());
     if (!md_ctx) {
         return PoeStatus::ERROR_INTERNAL;
     }

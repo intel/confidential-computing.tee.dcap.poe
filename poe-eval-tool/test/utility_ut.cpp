@@ -14,6 +14,8 @@
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
 
+#include <unistd.h>
+
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -30,7 +32,10 @@ protected:
     std::filesystem::path tmp_dir;
 
     void SetUp() override {
-        tmp_dir = std::filesystem::temp_directory_path() / "poe_tool_ut";
+        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+        tmp_dir          = std::filesystem::temp_directory_path() /
+                  ("poe_tool_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
+        std::filesystem::remove_all(tmp_dir);
         std::filesystem::create_directories(tmp_dir);
     }
 
@@ -84,26 +89,6 @@ TEST_F(FileIOTest, ReadFile_ValidBinaryContentRoundTrips) {
     for (std::size_t i = 0; i < raw_bytes.size(); ++i) {
         EXPECT_EQ(result[i], static_cast<std::byte>(raw_bytes[i])) << "Mismatch at byte " << i;
     }
-}
-
-// --- bytes_to_hex ---
-TEST(UtilityTest, BytesToHex_EmptyInputReturnsEmptyString) {
-    const std::array<std::byte, 0> bytes{};
-
-    EXPECT_EQ(intel::dcap::poe::shared::bytes_to_hex(bytes), "");
-    EXPECT_EQ(intel::dcap::poe::shared::bytes_to_hex(bytes, true), "");
-}
-
-TEST(UtilityTest, BytesToHex_FormatsLowercaseAndUppercase) {
-    const std::array<std::byte, 4> bytes{
-        std::byte{0x00},
-        std::byte{0x0F},
-        std::byte{0xA5},
-        std::byte{0xFF},
-    };
-
-    EXPECT_EQ(intel::dcap::poe::shared::bytes_to_hex(bytes), "000fa5ff");
-    EXPECT_EQ(intel::dcap::poe::shared::bytes_to_hex(bytes, true), "000FA5FF");
 }
 
 }  // namespace intel::dcap::poe::eval

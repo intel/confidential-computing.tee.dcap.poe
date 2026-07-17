@@ -17,6 +17,7 @@ namespace intel::dcap::poe::eval {
                                     const std::optional<std::string>& poe_trust_anchor,
                                     const std::optional<std::string>& verification_timestamp,
                                     const std::optional<std::string>& cert_out, bool no_chain_out, bool json,
-                                    const std::optional<std::string>& config, bool no_check_kid);
+                                    const std::optional<std::string>& config, bool no_check_kid,
+                                    bool cli_verbosity_explicit);
 
 }  // namespace intel::dcap::poe::eval

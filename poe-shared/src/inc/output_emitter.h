@@ -14,6 +14,8 @@
 
 namespace intel::dcap::poe::shared {
 
+enum class AnsiColourMode { kAuto, kAlways, kNever };
+
 struct ColorScheme {
     const char* green  = "";
     const char* red    = "";
@@ -22,7 +24,7 @@ struct ColorScheme {
     const char* bold   = "";
     const char* reset  = "";
 
-    ColorScheme(const std::string& mode, bool is_err_tty);
+    ColorScheme(AnsiColourMode mode, bool is_err_tty);
 };
 
 void emit_output_json(const nlohmann::ordered_json& data, std::ostream& out = std::cout);

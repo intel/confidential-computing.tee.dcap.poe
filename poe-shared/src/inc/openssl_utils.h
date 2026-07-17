@@ -8,8 +8,11 @@
 
 #include <openssl/bio.h>
 #include <openssl/x509.h>
+#include <openssl/x509_vfy.h>
 #include <openssl/asn1.h>
 #include <openssl/evp.h>
+#include <openssl/ecdsa.h>
+#include <openssl/bn.h>
 
 #include <cstdint>
 #include <memory>
@@ -46,10 +49,46 @@ struct EVPKeyDeleter {
         if (p) EVP_PKEY_free(p);
     }
 };
+struct X509StackDeleter {
+    void operator()(STACK_OF(X509) * p) const noexcept {
+        if (p) sk_X509_free(p);
+    }
+};
+struct EVPMDCtxDeleter {
+    void operator()(EVP_MD_CTX* p) const noexcept {
+        if (p) EVP_MD_CTX_free(p);
+    }
+};
+struct ECDSASigDeleter {
+    void operator()(ECDSA_SIG* p) const noexcept {
+        if (p) ECDSA_SIG_free(p);
+    }
+};
+struct X509StoreDeleter {
+    void operator()(X509_STORE* p) const noexcept {
+        if (p) X509_STORE_free(p);
+    }
+};
+struct X509StoreCtxDeleter {
+    void operator()(X509_STORE_CTX* p) const noexcept {
+        if (p) X509_STORE_CTX_free(p);
+    }
+};
+struct BIGNUMDeleter {
+    void operator()(BIGNUM* p) const noexcept {
+        if (p) BN_free(p);
+    }
+};
 
 // Smart pointer aliases
 using BIOPtr           = std::unique_ptr<BIO, BIODeleter>;
 using X509Ptr          = std::unique_ptr<X509, X509Deleter>;
+using X509StackPtr     = std::unique_ptr<STACK_OF(X509), X509StackDeleter>;
+using EVPMDCtxPtr      = std::unique_ptr<EVP_MD_CTX, EVPMDCtxDeleter>;
+using ECDSASigPtr      = std::unique_ptr<ECDSA_SIG, ECDSASigDeleter>;
+using X509StorePtr     = std::unique_ptr<X509_STORE, X509StoreDeleter>;
+using X509StoreCtxPtr  = std::unique_ptr<X509_STORE_CTX, X509StoreCtxDeleter>;
+using BIGNUMPtr        = std::unique_ptr<BIGNUM, BIGNUMDeleter>;
 using ASN1ObjectPtr    = std::unique_ptr<ASN1_OBJECT, ASN1ObjDeleter>;
 using ASN1TypeStackPtr = std::unique_ptr<STACK_OF(ASN1_TYPE), ASN1StackDeleter>;
 using EVPKeyPtr        = std::unique_ptr<EVP_PKEY, EVPKeyDeleter>;

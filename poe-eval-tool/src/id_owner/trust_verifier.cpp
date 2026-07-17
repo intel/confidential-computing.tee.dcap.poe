@@ -1,0 +1,133 @@
+/*
+ * Copyright (C) 2026 Intel Corporation. All rights reserved.
+ *
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#include "id_owner/trust_verifier.h"
+
+#include "openssl_utils.h"
+#include "utils.h"
+#include "logging.h"
+
+#include <openssl/bio.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+#include <openssl/x509v3.h>
+
+#include <algorithm>
+#include <cctype>
+#include <stdexcept>
+#include <ctime>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace intel::dcap::poe::eval {
+
+namespace {
+
+[[nodiscard]] std::string canonicalize_fingerprint(const std::string& input) {
+    std::string canonical;
+    for (char c : input) {
+        if (c != ':' && c != ' ' && c != '\t' && c != '\n' && c != '\r') {
+            canonical.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        }
+    }
+    return canonical;
+}
+
+[[nodiscard]] std::string get_cert_sha256_fingerprint(X509* cert) {
+    unsigned char md[EVP_MAX_MD_SIZE];
+    unsigned int md_len = 0;
+    if (X509_digest(cert, EVP_sha256(), md, &md_len) != 1) {
+        throw std::runtime_error("Failed to compute SHA-256 fingerprint of certificate");
+    }
+    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len), true);
+}
+
+}  // namespace
+
+void verify_trust_anchor(const std::string& pem_chain, const std::string& anchor_str, std::time_t verification_time) {
+    poe_debug("verify_trust_anchor: verifying PEM chain against trust anchor '{}'", anchor_str);
+
+    std::vector<shared::X509Ptr> chain;
+    shared::BIOPtr bio(BIO_new_mem_buf(pem_chain.data(), static_cast<int>(pem_chain.size())));
+    if (!bio) {
+        throw std::runtime_error("Failed to create memory BIO for certificate chain");
+    }
+    while (true) {
+        X509* cert = PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr);
+        if (!cert) {
+            break;
+        }
+        chain.emplace_back(cert);
+    }
+
+    if (chain.empty()) {
+        throw std::runtime_error("Parsed 0 certificates from PEM chain");
+    }
+
+    poe_debug("verify_trust_anchor: parsed " + std::to_string(chain.size()) + " certificates from PEM chain");
+
+    std::error_code ec;
+    const bool anchor_exists = std::filesystem::exists(anchor_str, ec);
+    if (!anchor_exists) {
+        const std::string canonical = canonicalize_fingerprint(anchor_str);
+        if (canonical.length() == 64 &&
+            std::all_of(canonical.begin(), canonical.end(), [](unsigned char c) { return std::isxdigit(c) != 0; })) {
+            const std::string root_fp = get_cert_sha256_fingerprint(chain.back().get());
+            poe_debug("verify_trust_anchor: matching SHA256 fingerprints. Root={} vs Anchor={}", root_fp, canonical);
+            if (root_fp != canonical) {
+                throw std::runtime_error("Root certificate fingerprint mismatch: " + root_fp + " vs " + canonical);
+            }
+            return;
+        }
+    }
+
+    shared::X509StorePtr store(X509_STORE_new());
+    if (!store) {
+        throw std::runtime_error("Failed to create X509 store");
+    }
+
+    const bool is_dir   = std::filesystem::is_directory(anchor_str, ec);
+    const char* ca_file = is_dir ? nullptr : anchor_str.c_str();
+    const char* ca_path = is_dir ? anchor_str.c_str() : nullptr;
+    if (X509_STORE_load_locations(store.get(), ca_file, ca_path) != 1) {
+        throw std::runtime_error("Failed to load trust anchor from location: " + anchor_str);
+    }
+
+    shared::X509StoreCtxPtr ctx(X509_STORE_CTX_new());
+    if (!ctx) {
+        throw std::runtime_error("Failed to create X509 store context");
+    }
+
+    shared::X509StackPtr untrusted(sk_X509_new_null());
+    if (!untrusted) {
+        throw std::runtime_error("Failed to allocate untrusted certificate stack");
+    }
+    for (std::size_t i = 1; i < chain.size(); ++i) {
+        if (sk_X509_push(untrusted.get(), chain[i].get()) <= 0) {
+            throw std::runtime_error("Failed to add certificate to untrusted stack");
+        }
+    }
+
+    if (X509_STORE_CTX_init(ctx.get(), store.get(), chain[0].get(), untrusted.get()) != 1) {
+        throw std::runtime_error("Failed to initialize X509 store context");
+    }
+
+    X509_STORE_CTX_set_time(ctx.get(), 0, verification_time);
+
+    poe_debug("verify_trust_anchor: invoking OpenSSL X509_verify_cert...");
+    const int res = X509_verify_cert(ctx.get());
+    int err       = X509_STORE_CTX_get_error(ctx.get());
+    poe_debug("verify_trust_anchor: X509_verify_cert returned code={}, error={}", res, err);
+    if (res != 1) {
+        const char* err_str = X509_verify_cert_error_string(err);
+        throw std::runtime_error(std::string("Certificate chain verification failed: ") +
+                                 (err_str ? err_str : "unknown error"));
+    }
+}
+
+}  // namespace intel::dcap::poe::eval

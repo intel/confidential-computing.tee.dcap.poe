@@ -5,6 +5,7 @@
 
 #include "poe_config.h"
 
+#include "config_path.h"
 #include "constants.h"
 
 #include <yaml-cpp/yaml.h>
@@ -238,24 +239,8 @@ PoeConfig load_poe_config(const std::string& path) {
 }
 
 std::string resolve_config_path() {
-    if (const char* env = std::getenv("POE_GEN_TOOL_CONFIG"); env && *env) {
-        if (fs::exists(env)) return env;
-    }
-
-    const std::string packaged = POE_DEFAULT_CONFIG;
-    if (!packaged.empty()) {
-        if (fs::exists(packaged)) return packaged;
-        return std::string{};
-    }
-
-    std::error_code ec;
-    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
-    if (!ec) {
-        const fs::path candidate =
-            exe.parent_path() / std::string(constants::kDefaultConfigFileName);
-        if (fs::exists(candidate)) return candidate.string();
-    }
-    return std::string{};
+    return intel::dcap::poe::shared::resolve_config_path(
+        "POE_GEN_TOOL_CONFIG", POE_DEFAULT_CONFIG, std::string(constants::kDefaultConfigFileName));
 }
 
 }  // namespace intel::dcap::poe::gen
