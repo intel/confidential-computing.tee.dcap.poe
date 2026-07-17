@@ -399,7 +399,8 @@ std::string sanitize_for_terminal(std::string_view value) {
     static constexpr char kHex[] = "0123456789abcdef";
     std::string out;
     out.reserve(value.size());
-    for (const unsigned char c : value) {
+    for (const char ch : value) {
+        const unsigned char c = static_cast<unsigned char>(ch);
         if (c < 0x20 || c == 0x7F) {
             out += "\\x";
             out.push_back(kHex[(c >> 4) & 0xF]);

@@ -49,6 +49,15 @@ if(NOT DEFINED POE_VERSION)
 endif()
 message(STATUS "POE Version: ${POE_VERSION}")
 
+# CET (-fcf-protection) is x86-only and needs GNU>=8 or Clang>=7.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64|i[3-6]86" AND
+   ((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "8") OR
+    (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "7")))
+    set(POE_ENABLE_CET TRUE)
+else()
+    set(POE_ENABLE_CET FALSE)
+endif()
+
 # ----- Centralized Compiler and Hardening Settings -----
 add_library(poe_compiler_settings INTERFACE)
 target_compile_features(poe_compiler_settings INTERFACE cxx_std_20)
@@ -73,7 +82,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         target_compile_options(poe_compiler_settings INTERFACE -O2 -UDEBUG -DNDEBUG -D_FORTIFY_SOURCE=2)
     endif()
 
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "8")
+    if(POE_ENABLE_CET)
         target_compile_options(poe_compiler_settings INTERFACE -fcf-protection)
     endif()
 
@@ -155,6 +164,13 @@ set(TEMP_CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -w")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -w")
+
+    # Third-party static libs also need CET, or the linker's AND-merge of GNU_PROPERTY
+    # notes drops it from the final binary.
+    if(POE_ENABLE_CET)
+        set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fcf-protection")
+        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fcf-protection")
+    endif()
 endif()
 
 FetchContent_MakeAvailable(nlohmann_json)
@@ -173,6 +189,17 @@ set(CMAKE_CXX_FLAGS "${TEMP_CMAKE_CXX_FLAGS}")
 target_include_directories(cbor PUBLIC
     ${cbor_BINARY_DIR}
 )
+
+# Mark fetched third-party headers as SYSTEM so their warnings aren't attributed
+# to poe_compiler_settings' -Werror in consumers.
+foreach(_dep_target IN ITEMS nlohmann_json yaml-cpp cxxopts cbor)
+    if(TARGET ${_dep_target})
+        get_target_property(_dep_includes ${_dep_target} INTERFACE_INCLUDE_DIRECTORIES)
+        if(_dep_includes)
+            set_target_properties(${_dep_target} PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_dep_includes}")
+        endif()
+    endif()
+endforeach()
 
 # OpenSSL
 if(USE_STATIC_OPENSSL)

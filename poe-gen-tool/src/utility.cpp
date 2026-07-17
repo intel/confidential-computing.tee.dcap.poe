@@ -109,7 +109,8 @@ std::string extractLowerHexField(std::string_view buf,
             std::to_string(buf.size()));
     }
     const std::string_view field = buf.substr(hexOffset, hexLength);
-    for (const unsigned char c : field) {
+    for (const char ch : field) {
+        const unsigned char c = static_cast<unsigned char>(ch);
         if (!std::isxdigit(c)) {
             throw std::invalid_argument("non-hex character in hex field");
         }
@@ -122,7 +123,7 @@ size_t findIgnoreCase(std::string_view str, std::string_view sub) {
     auto it = std::search(str.begin(), str.end(), sub.begin(), sub.end(), caseInsensitiveCompare);
 
     if (it != str.end()) {
-        return it - str.begin();
+        return static_cast<std::size_t>(it - str.begin());
     }
     return std::string::npos;
 }

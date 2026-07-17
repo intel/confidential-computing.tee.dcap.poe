@@ -68,8 +68,8 @@ ParsedSequence parse_sequence_of_pairs(const STACK_OF(ASN1_TYPE) * stack) {
     ParsedSequence result;
 
     const int num_entries = sk_ASN1_TYPE_num(stack);
-    result.pairs.reserve(num_entries);
-    result.keptAliveStacks.reserve(num_entries);
+    result.pairs.reserve(static_cast<std::size_t>(num_entries));
+    result.keptAliveStacks.reserve(static_cast<std::size_t>(num_entries));
 
     for (int i = 0; i < num_entries; ++i) {
         const ASN1_TYPE* tuple = sk_ASN1_TYPE_value(stack, i);

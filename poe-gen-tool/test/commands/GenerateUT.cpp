@@ -20,6 +20,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -540,7 +541,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     const auto sz = static_cast<size_t>(ifs.tellg());
     ifs.seekg(0);
     std::vector<uint8_t> buf(sz);
-    ifs.read(reinterpret_cast<char*>(buf.data()), sz);
+    ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
 
     cbor_load_result lr{};
     CborLoaded outer(cbor_load(buf.data(), sz, &lr));
@@ -689,10 +690,13 @@ TEST_F(GenerateTest, OutputCbor_TagIdIsDeterministic) {
         gp.notAfter   = "2027-01-01";
         EXPECT_EQ(run_generate(gp), ExitCode::Success);
         std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
+        if (!ifs.good()) {
+            throw std::runtime_error("run_once: failed to open " + out_path);
+        }
         const auto sz = static_cast<size_t>(ifs.tellg());
         ifs.seekg(0);
         std::vector<uint8_t> buf(sz);
-        ifs.read(reinterpret_cast<char*>(buf.data()), sz);
+        ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
         return buf;
     };
     auto a = run_once((tmpDir / "a.cbor").string());
@@ -792,10 +796,13 @@ protected:
 
     CborLoaded load_ctx(const std::string& path) const {
         std::ifstream ifs(path, std::ios::binary | std::ios::ate);
+        if (!ifs.good()) {
+            throw std::runtime_error("load_ctx: failed to open " + path);
+        }
         const auto sz = static_cast<size_t>(ifs.tellg());
         ifs.seekg(0);
         std::vector<uint8_t> buf(sz);
-        ifs.read(reinterpret_cast<char*>(buf.data()), sz);
+        ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
         cbor_load_result lr{};
         return CborLoaded(cbor_load(buf.data(), sz, &lr));
     }

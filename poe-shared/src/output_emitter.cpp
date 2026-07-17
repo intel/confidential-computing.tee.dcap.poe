@@ -47,7 +47,7 @@ std::string format_value(const nlohmann::ordered_json& val) {
 }
 
 void pretty_print_object(std::ostream& out, const nlohmann::ordered_json& object, int indent_level) {
-    std::string indent(indent_level, ' ');
+    std::string indent(static_cast<std::size_t>(indent_level), ' ');
 
     if (object.is_object()) {
         for (auto it = object.begin(); it != object.end(); ++it) {

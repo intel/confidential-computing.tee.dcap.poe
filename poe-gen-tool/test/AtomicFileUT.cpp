@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -34,10 +35,13 @@ protected:
 
     static std::vector<uint8_t> read_file(const std::string& p) {
         std::ifstream f(p, std::ios::binary | std::ios::ate);
+        if (!f.good()) {
+            throw std::runtime_error("read_file: failed to open " + p);
+        }
         const auto sz = static_cast<size_t>(f.tellg());
         f.seekg(0);
         std::vector<uint8_t> buf(sz);
-        f.read(reinterpret_cast<char*>(buf.data()), sz);
+        f.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
         return buf;
     }
     static mode_t mode_of(const std::string& p) {

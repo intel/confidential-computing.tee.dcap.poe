@@ -61,7 +61,8 @@ bool looks_like_absolute_uri(std::string_view uri) {
         const unsigned char c = static_cast<unsigned char>(uri[i]);
         if (!std::isalnum(c) && c != '+' && c != '-' && c != '.') return false;
     }
-    for (unsigned char c : uri) {
+    for (const char ch : uri) {
+        const unsigned char c = static_cast<unsigned char>(ch);
         if (c <= 0x20 || c == 0x7F) return false;
     }
     return true;
