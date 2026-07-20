@@ -170,7 +170,7 @@ SgxExtensions parse_sgx_extensions(X509* cert) {
                 poe_throw_error<SgxExtensionMalformedException>(
                     "Platform Instance ID length must be exactly 16 or 32 bytes");
             }
-            out_exts.platformInstanceId = extract_octet_string_as_hex(val_entry, "Platform Instance ID", true);
+            out_exts.platformInstanceId = extract_octet_string_as_hex(val_entry, "Platform Instance ID");
         } else if (OBJ_cmp(entry_obj, pce_id_oid.get()) == 0) {
             out_exts.pceId = extract_octet_string_as_hex(val_entry, "PCE ID");
         } else if (OBJ_cmp(entry_obj, sgx_type_oid.get()) == 0) {

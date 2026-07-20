@@ -84,7 +84,7 @@ TEST_F(PrintTest, AutodetectQuoteSucceeds) {
     EXPECT_TRUE(has_key_value(out, "teeType", "SGX"));
     EXPECT_TRUE(has_key_value(out, "quoteVersion", "3"));
     EXPECT_TRUE(has_key_value(out, "pckLeafSubject", "POE Test PCK"));
-    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090A0B0C0D0E0F10"));
+    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090a0b0c0d0e0f10"));
     EXPECT_TRUE(err.empty());
 }
 
@@ -104,7 +104,7 @@ TEST_F(PrintTest, AutodetectCorimSucceeds) {
     EXPECT_TRUE(has_key_value(out, "signer-name", "Intel POE Test Signer"));
     EXPECT_TRUE(has_key_value(out, "leaf-CN", "POE Test Leaf"));
     EXPECT_TRUE(has_key_value(out, "ownerName", "Intel POE Test Owner"));
-    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090A0B0C0D0E0F10"));
+    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090a0b0c0d0e0f10"));
     EXPECT_TRUE(err.empty());
 }
 
@@ -121,7 +121,7 @@ TEST_F(PrintTest, MatchingTypeQuoteSucceeds) {
     EXPECT_EQ(code, ExitCode::kSuccess);
     EXPECT_TRUE(has_key_value(out, "teeType", "SGX"));
     EXPECT_TRUE(has_key_value(out, "quoteVersion", "3"));
-    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090A0B0C0D0E0F10"));
+    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090a0b0c0d0e0f10"));
     EXPECT_TRUE(err.empty());
 }
 
@@ -138,7 +138,7 @@ TEST_F(PrintTest, MatchingTypePoeSucceeds) {
     EXPECT_EQ(code, ExitCode::kSuccess);
     EXPECT_TRUE(has_key_value(out, "kid", "01"));
     EXPECT_TRUE(has_key_value(out, "leaf-CN", "POE Test Leaf"));
-    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090A0B0C0D0E0F10"));
+    EXPECT_TRUE(has_key_value(out, "platformInstanceId", "0102030405060708090a0b0c0d0e0f10"));
     EXPECT_TRUE(err.empty());
 }
 

@@ -32,7 +32,7 @@ TEST(BytesToPiidTest, SequentialBytesFormatsCorrectly) {
 
     std::string piid = eval_lib::bytes_to_piid(std::span(piid_bytes));
 
-    EXPECT_EQ(piid, "0102030405060708090A0B0C0D0E0F10");
+    EXPECT_EQ(piid, "0102030405060708090a0b0c0d0e0f10");
 }
 
 TEST(BytesToPiidTest, MaxByteValueProducesFF) {
@@ -40,7 +40,7 @@ TEST(BytesToPiidTest, MaxByteValueProducesFF) {
 
     std::string piid = eval_lib::bytes_to_piid(std::span(piid_bytes));
 
-    EXPECT_EQ(piid, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF");
+    EXPECT_EQ(piid, "ffffffffffffffffffffffffffffffff");
 }
 
 // ----- asn1TimeToTimePoint -----
