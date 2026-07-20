@@ -21,7 +21,7 @@
         "endorsementNotAfter",
         "effectiveNotBefore",
         "effectiveNotAfter",
-        "certChainAnchored"
+        "certChainAnchorVerified"
       ],
       "properties": {
         "status": {
@@ -52,7 +52,7 @@
         "effectiveNotAfter": {
           "type": "string"
         },
-        "certChainAnchored": {
+        "certChainAnchorVerified": {
           "type": "boolean"
         },
         "signingCertChainPem": {

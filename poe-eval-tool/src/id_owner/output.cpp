@@ -26,7 +26,7 @@ void emit_json(const PoeOutput& output, bool cert_chain_anchored, bool no_chain_
         {"endorsementNotAfter", shared::format_utc_timestamp(output.endorsementNotAfter)},
         {"effectiveNotBefore", shared::format_utc_timestamp(output.effectiveNotBefore)},
         {"effectiveNotAfter", shared::format_utc_timestamp(output.effectiveNotAfter)},
-        {"certChainAnchored", cert_chain_anchored}};
+        {"certChainAnchorVerified", cert_chain_anchored}};
 
     if (output.refreshUri.has_value()) {
         verification_output["refreshUri"] = *output.refreshUri;
