@@ -6,12 +6,15 @@
 
 include(GoogleTest)
 
-# Test-support library
-add_library(PoeTestUtils STATIC
-    test_data_loader.cpp
+file(GLOB_RECURSE POE_TEST_UTILS_SOURCES
+    CONFIGURE_DEPENDS
+    "utils/*.cpp"
 )
 
-target_include_directories(PoeTestUtils PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# Test-support library
+add_library(PoeTestUtils STATIC ${POE_TEST_UTILS_SOURCES})
+
+target_include_directories(PoeTestUtils PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/utils/inc)
 
 target_compile_definitions(PoeTestUtils PUBLIC
     POE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"

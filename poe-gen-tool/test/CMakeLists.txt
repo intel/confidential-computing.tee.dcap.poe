@@ -33,6 +33,7 @@ add_executable(PoeGenToolTests
 
 target_link_libraries(PoeGenToolTests PRIVATE
     PoeGenToolUtility
+    PoeTestUtils
     cxxopts
     yaml-cpp
     GTest::gtest

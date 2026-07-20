@@ -5,6 +5,7 @@
  */
 
 #include "id_owner/trust_verifier.h"
+#include "temp_dir.h"
 #include "utils.h"
 
 #include <gtest/gtest.h>
@@ -15,8 +16,6 @@
 #include <openssl/pem.h>
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
-
-#include <unistd.h>
 
 #include <cstdio>
 #include <filesystem>
@@ -116,20 +115,7 @@ std::string get_fingerprint(X509* cert) {
 
 class TrustVerifierUT : public ::testing::Test {
 protected:
-    std::filesystem::path tmp_dir;
-
-    void SetUp() override {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tmp_dir =
-            std::filesystem::temp_directory_path() /
-            ("poe_eval_tool_trust_verifier_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmp_dir);
-        std::filesystem::create_directories(tmp_dir);
-    }
-
-    void TearDown() override { std::filesystem::remove_all(tmp_dir); }
-
-    std::filesystem::path path(const std::string& name) const { return tmp_dir / name; }
+    test::TempDir tmp_dir;
 };
 
 }  // namespace
@@ -166,7 +152,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_ChainVerificationSuccess_Succeeds) {
     std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
     std::string ca_pem    = cert_to_pem(ca_cert.get());
 
-    auto anchor_path = path("ca.pem");
+    auto anchor_path = tmp_dir / "ca.pem";
     std::ofstream out(anchor_path);
     out << ca_pem;
     out.close();
@@ -184,7 +170,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_ChainVerificationExpired_Throws) {
     std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
     std::string ca_pem    = cert_to_pem(ca_cert.get());
 
-    auto anchor_path = path("ca.pem");
+    auto anchor_path = tmp_dir / "ca.pem";
     std::ofstream out(anchor_path);
     out << ca_pem;
     out.close();

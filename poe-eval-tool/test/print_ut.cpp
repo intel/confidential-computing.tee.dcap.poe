@@ -8,12 +8,11 @@
 #include "exit_code.h"
 #include "logging.h"
 #include "poe_corim_parser.h"
+#include "temp_dir.h"
 
 #include "test_data_loader.h"
 
 #include <gtest/gtest.h>
-
-#include <unistd.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -51,23 +50,15 @@ namespace {
 
 class PrintTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmp_dir;
+    test::TempDir tmp_dir;
 
     void SetUp() override {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tmp_dir          = std::filesystem::temp_directory_path() /
-                  ("poe_print_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmp_dir);
-        std::filesystem::create_directories(tmp_dir);
         // poe_error()/log_message() are gated by a global verbosity level (default kNone in
         // unit-test binaries), so raise it here to make error diagnostics observable on stderr.
         shared::set_verbosity_level(shared::LogLevel::kError);
     }
 
-    void TearDown() override {
-        std::filesystem::remove_all(tmp_dir);
-        shared::set_verbosity_level(shared::LogLevel::kNone);
-    }
+    void TearDown() override { shared::set_verbosity_level(shared::LogLevel::kNone); }
 
     [[nodiscard]] std::string write_file(const std::string& name, const std::vector<std::byte>& bytes) const {
         const std::string file_path = (tmp_dir / name).string();

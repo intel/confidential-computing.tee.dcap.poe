@@ -5,10 +5,9 @@
  */
 
 #include "id_owner/config.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
-
-#include <unistd.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -21,19 +20,7 @@ namespace {
 
 class TempDirConfigTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmp_dir;
-
-    void SetUp() override {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tmp_dir          = std::filesystem::temp_directory_path() /
-                  ("poe_eval_tool_config_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmp_dir);
-        std::filesystem::create_directories(tmp_dir);
-    }
-
-    void TearDown() override { std::filesystem::remove_all(tmp_dir); }
-
-    std::filesystem::path path(const std::string& name) const { return tmp_dir / name; }
+    test::TempDir tmp_dir;
 };
 
 }  // namespace
@@ -47,7 +34,7 @@ logging:
   verbosity: "debug"
   ansi-colour: "always"
 )";
-    auto cfg_path              = path("valid_config.yml");
+    auto cfg_path              = tmp_dir / "valid_config.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -66,7 +53,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_Defaults_Succeeds) {
     std::string config_content = R"(
 config-schema-version: 1
 )";
-    auto cfg_path              = path("defaults_config.yml");
+    auto cfg_path              = tmp_dir / "defaults_config.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -86,7 +73,7 @@ config-schema-version: 1
 logging:
   verbosity: "invalid_level"
 )";
-    auto cfg_path              = path("invalid_verbosity.yml");
+    auto cfg_path              = tmp_dir / "invalid_verbosity.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -105,7 +92,7 @@ config-schema-version: 1
 logging:
   ansi-colour: "sometimes"
 )";
-    auto cfg_path              = path("invalid_colour.yml");
+    auto cfg_path              = tmp_dir / "invalid_colour.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -122,7 +109,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_SchemaVersionNotOne_ThrowsRuntimeErr
     std::string config_content = R"(
 config-schema-version: 2
 )";
-    auto cfg_path              = path("schema_version_2.yml");
+    auto cfg_path              = tmp_dir / "schema_version_2.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -140,7 +127,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_SchemaVersionMissing_ThrowsRuntimeEr
 logging:
   verbosity: "info"
 )";
-    auto cfg_path              = path("schema_version_missing.yml");
+    auto cfg_path              = tmp_dir / "schema_version_missing.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -154,13 +141,13 @@ logging:
 }
 
 TEST_F(TempDirConfigTest, LoadIdOwnerConfig_NonExistentFile_ThrowsRuntimeError) {
-    auto cfg_path = path("does_not_exist.yml");
+    auto cfg_path = tmp_dir / "does_not_exist.yml";
     EXPECT_THROW({ load_id_owner_config(cfg_path.string()); }, std::runtime_error);
 }
 
 TEST_F(TempDirConfigTest, LoadIdOwnerConfig_InvalidYaml_ThrowsRuntimeError) {
     std::string invalid_yaml = "{invalid_yaml";
-    auto cfg_path            = path("invalid.yml");
+    auto cfg_path            = tmp_dir / "invalid.yml";
     std::ofstream out(cfg_path);
     out << invalid_yaml;
     out.close();
@@ -173,7 +160,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_TrustNotMap_ThrowsRuntimeError) {
 config-schema-version: 1
 trust: "not a map"
 )";
-    auto cfg_path              = path("trust_not_map.yml");
+    auto cfg_path              = tmp_dir / "trust_not_map.yml";
     std::ofstream out(cfg_path);
     out << invalid_config;
     out.close();
@@ -191,7 +178,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_UnknownTopLevelKey_ThrowsRuntimeErro
 config-schema-version: 1
 unknown-key: "value"
 )";
-    auto cfg_path              = path("unknown_top.yml");
+    auto cfg_path              = tmp_dir / "unknown_top.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -211,7 +198,7 @@ trust:
   poe-trust-anchor: "anchor.pem"
   unknown-trust-key: "value"
 )";
-    auto cfg_path              = path("unknown_trust.yml");
+    auto cfg_path              = tmp_dir / "unknown_trust.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -231,7 +218,7 @@ logging:
   verbosity: "info"
   unknown-logging-key: "value"
 )";
-    auto cfg_path              = path("unknown_logging.yml");
+    auto cfg_path              = tmp_dir / "unknown_logging.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -255,7 +242,7 @@ logging:
   verbosity: "info"
   unknown-logging-key: "value"
 )";
-    auto cfg_path              = path("unknown_multiple.yml");
+    auto cfg_path              = tmp_dir / "unknown_multiple.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -282,7 +269,7 @@ logging:
   verbosity: "invalid_level"
   ansi-colour: 123
 )";
-    auto cfg_path              = path("mixed_violations.yml");
+    auto cfg_path              = tmp_dir / "mixed_violations.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -308,7 +295,7 @@ unknown-top-key: "value"
 ? [a, b]
 : "value"
 )";
-    auto cfg_path              = path("non_scalar_key.yml");
+    auto cfg_path              = tmp_dir / "non_scalar_key.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -327,7 +314,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_SchemaVersionStringType_ThrowsRuntim
     std::string config_content = R"(
 config-schema-version: "1"
 )";
-    auto cfg_path              = path("schema_string.yml");
+    auto cfg_path              = tmp_dir / "schema_string.yml";
     std::ofstream out(cfg_path);
     out << config_content;
     out.close();
@@ -341,7 +328,7 @@ config-schema-version: "1"
 }
 
 TEST_F(TempDirConfigTest, ResolveConfigPath_EnvOverrideWins) {
-    auto cfg_path = path("id_owner_env.cfg");
+    auto cfg_path = tmp_dir / "id_owner_env.cfg";
     std::ofstream(cfg_path) << "config-schema-version: 1\n";
     ::setenv("POE_EVAL_TOOL_CONFIG", cfg_path.string().c_str(), /*overwrite=*/1);
 
@@ -351,7 +338,7 @@ TEST_F(TempDirConfigTest, ResolveConfigPath_EnvOverrideWins) {
 }
 
 TEST_F(TempDirConfigTest, ResolveConfigPath_NoneFound_ReturnsEmpty) {
-    ::setenv("POE_EVAL_TOOL_CONFIG", path("does-not-exist.cfg").string().c_str(), /*overwrite=*/1);
+    ::setenv("POE_EVAL_TOOL_CONFIG", (tmp_dir / "does-not-exist.cfg").string().c_str(), /*overwrite=*/1);
 
     EXPECT_TRUE(resolve_config_path().empty());
 

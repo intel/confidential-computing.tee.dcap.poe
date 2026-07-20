@@ -18,7 +18,6 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
-#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -26,7 +25,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <unistd.h>
 
 namespace intel::dcap::poe::gen::test_helpers {
 
@@ -172,16 +170,6 @@ inline std::vector<uint8_t> cert_to_der(X509* cert) {
     std::vector<uint8_t> out(p, p + len);
     OPENSSL_free(p);
     return out;
-}
-
-// Unique per-process, per-call directory under the system temp dir.
-inline fs::path make_tmp_dir(const std::string& prefix) {
-    static std::atomic<int> counter{0};
-    const auto dir = fs::temp_directory_path() /
-        (prefix + "_" + std::to_string(::getpid()) + "_" +
-         std::to_string(counter.fetch_add(1)));
-    fs::create_directories(dir);
-    return dir;
 }
 
 // A properly-linked leaf<-root chain written to disk as a PEM bundle

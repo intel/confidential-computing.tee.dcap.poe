@@ -6,10 +6,9 @@
 
 #include "constants.h"
 #include "poe_config.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
-
-#include <unistd.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -23,23 +22,8 @@ namespace {
 
 class PoeConfigTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
+    intel::dcap::poe::test::TempDir tmpDir;
 
-    void SetUp() override {
-        // Use a directory unique to this process and test so concurrent or
-        // sharded runs cannot collide or observe each other's leftover state.
-        const auto* info =
-            ::testing::UnitTest::GetInstance()->current_test_info();
-        tmpDir = std::filesystem::temp_directory_path() /
-                 ("poe_cfg_ut_" + std::to_string(::getpid()) + "_" +
-                  (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmpDir);
-        std::filesystem::create_directories(tmpDir);
-    }
-    void TearDown() override {
-        std::error_code ec;
-        std::filesystem::remove_all(tmpDir, ec);
-    }
     std::string write(const std::string& content,
                       const std::string& name = "poe-gen-tool.cfg") {
         const auto path = (tmpDir / name).string();

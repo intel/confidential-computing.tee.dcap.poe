@@ -5,10 +5,9 @@
  */
 
 #include "config_path.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
-
-#include <unistd.h>
 
 #include <cstdlib>
 #include <filesystem>
@@ -21,22 +20,10 @@ namespace {
 
 class ResolveConfigPathTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmp_dir;
+    test::TempDir tmp_dir;
     static constexpr const char* K_ENV_VAR = "POE_CONFIG_PATH_UT_TEST_ENV";
 
-    void SetUp() override {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tmp_dir          = std::filesystem::temp_directory_path() /
-                 ("poe_config_path_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmp_dir);
-        std::filesystem::create_directories(tmp_dir);
-    }
-
-    void TearDown() override {
-        ::unsetenv(K_ENV_VAR);
-        std::error_code ec;
-        std::filesystem::remove_all(tmp_dir, ec);
-    }
+    void TearDown() override { ::unsetenv(K_ENV_VAR); }
 
     std::string write(const std::string& name) {
         const auto path = (tmp_dir / name).string();

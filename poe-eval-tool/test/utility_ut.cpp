@@ -5,6 +5,7 @@
  */
 
 #include "utility.h"
+#include "temp_dir.h"
 #include "utils.h"
 
 #include <gtest/gtest.h>
@@ -13,8 +14,6 @@
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
 #include <openssl/x509.h>
-
-#include <unistd.h>
 
 #include <array>
 #include <cstddef>
@@ -29,25 +28,13 @@ namespace intel::dcap::poe::eval {
 // --- FileIOTest fixture ---
 class FileIOTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmp_dir;
-
-    void SetUp() override {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        tmp_dir          = std::filesystem::temp_directory_path() /
-                  ("poe_tool_ut_" + std::to_string(::getpid()) + "_" + (info ? info->name() : "test"));
-        std::filesystem::remove_all(tmp_dir);
-        std::filesystem::create_directories(tmp_dir);
-    }
-
-    void TearDown() override { std::filesystem::remove_all(tmp_dir); }
-
-    [[nodiscard]] std::string path(const std::string& name) const { return (tmp_dir / name).string(); }
+    test::TempDir tmp_dir;
 };
 
 // --- read_file ---
 TEST_F(FileIOTest, ReadFile_NonExistentPathThrows) {
     try {
-        (void)read_file(path("no_such_file.bin"));
+        (void)read_file((tmp_dir / "no_such_file.bin").string());
         FAIL() << "Expected std::runtime_error";
     } catch (const std::runtime_error& ex) {
         EXPECT_NE(std::string(ex.what()).find("File not found"), std::string::npos);
@@ -56,7 +43,7 @@ TEST_F(FileIOTest, ReadFile_NonExistentPathThrows) {
 
 TEST_F(FileIOTest, ReadFile_DirectoryThrows) {
     try {
-        (void)read_file(tmp_dir.string());
+        (void)read_file(tmp_dir.path().string());
         FAIL() << "Expected std::runtime_error";
     } catch (const std::runtime_error& ex) {
         EXPECT_NE(std::string(ex.what()).find("Not a regular file"), std::string::npos);
@@ -64,7 +51,7 @@ TEST_F(FileIOTest, ReadFile_DirectoryThrows) {
 }
 
 TEST_F(FileIOTest, ReadFile_EmptyFileThrows) {
-    const std::string empty_path = path("empty.bin");
+    const std::string empty_path = (tmp_dir / "empty.bin").string();
     std::ofstream(empty_path).close();  // create empty file
 
     try {
@@ -76,7 +63,7 @@ TEST_F(FileIOTest, ReadFile_EmptyFileThrows) {
 }
 
 TEST_F(FileIOTest, ReadFile_ValidBinaryContentRoundTrips) {
-    const std::string file_path                  = path("data.bin");
+    const std::string file_path                  = (tmp_dir / "data.bin").string();
     const std::array<unsigned char, 8> raw_bytes = {0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02, 0x03, 0x04};
 
     {

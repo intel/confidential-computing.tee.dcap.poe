@@ -7,14 +7,12 @@
 #include "../poe_tool_test_helpers.h"
 #include "constants.h"
 #include "prepare.h"
+#include "temp_dir.h"
 
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <string>
-
-#include <unistd.h>
 
 using namespace intel::dcap::poe::gen;
 
@@ -169,26 +167,14 @@ TEST(PrepareParseTest, OutCtxOutTbs_Parsed) {
 
 class PrepareTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
+    intel::dcap::poe::test::TempDir tmpDir;
 
     void SetUp() override {
-        const auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        std::uniform_int_distribution<unsigned long long> dist;
-        bool created = false;
-        for (int i = 0; i < 16 && !created; ++i) {
-            tmpDir = base / ("poe_prepare_ut_" + std::to_string(dist(gen)));
-            created = std::filesystem::create_directories(tmpDir);
-        }
-        ASSERT_TRUE(created) << "Could not create temp directory";
         // Suppress the extract PRID warning so test logs stay clean.
         ::setenv("POE_NO_BACKWARD_COMPAT_WARNINGS", "1", /*overwrite=*/1);
     }
     void TearDown() override {
         ::unsetenv("POE_NO_BACKWARD_COMPAT_WARNINGS");
-        std::error_code ec;
-        std::filesystem::remove_all(tmpDir, ec);
     }
 
     std::string write(const std::string& name, const std::string& contents) const {
@@ -280,7 +266,7 @@ TEST_F(PrepareTest, DefaultOutputNames_UsedWhenUnset) {
 
     // Run from inside tmpDir so the default relative names land there. The RAII
     // guard restores the previous CWD even if an assertion below throws.
-    const CurrentPathGuard cwd_guard(tmpDir);
+    const CurrentPathGuard cwd_guard(tmpDir.path());
     std::ostringstream sink;
     {
         StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));

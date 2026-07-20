@@ -13,6 +13,7 @@
 #include "constants.h"
 #include "cose_utils.h"
 #include "key_loader.h"
+#include "temp_dir.h"
 
 #include <cbor.h>
 #include <openssl/bn.h>
@@ -60,9 +61,7 @@ std::vector<uint8_t> sign_raw_es384(EVP_PKEY* pkey, const std::vector<uint8_t>& 
 
 class CatSigTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-    void SetUp() override    { tmpDir = make_tmp_dir("poe_cat_sig_test"); }
-    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+    intel::dcap::poe::test::TempDir tmpDir;
 };
 
 }  // namespace

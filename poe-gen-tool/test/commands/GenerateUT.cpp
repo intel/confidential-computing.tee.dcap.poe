@@ -12,6 +12,7 @@
 #include "key_loader.h"
 #include "platform_ids.h"
 #include "poe_config.h"
+#include "temp_dir.h"
 
 #include <cbor.h>
 
@@ -117,15 +118,7 @@ TEST(GenerateParseTest, LifetimeDaysFlag_NotSet_DiscriminatorFalse) {
 
 class GenerateTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-
-    void SetUp() override {
-        tmpDir = std::filesystem::temp_directory_path() / "poe_generate_test";
-        std::filesystem::create_directories(tmpDir);
-    }
-    void TearDown() override {
-        std::filesystem::remove_all(tmpDir);
-    }
+    intel::dcap::poe::test::TempDir tmpDir;
 
     std::string write_platform_ids(const std::string& piid = "aabbccddeeff00112233445566778899") {
         const auto path = (tmpDir / "platform_ids.json").string();
@@ -233,7 +226,7 @@ TEST_F(GenerateTest, OutputToDirectory_ReturnsError) {
     GenerateParams gp;
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
-    gp.outFile    = tmpDir.string();  // a directory, not a file
+    gp.outFile    = tmpDir.path().string();  // a directory, not a file
 
     EXPECT_EQ(run_generate(gp), ExitCode::Operational);
 }
@@ -746,19 +739,14 @@ namespace th = intel::dcap::poe::gen::test_helpers;
 
 class SignerResolutionTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
+    intel::dcap::poe::test::TempDir tmpDir;
     std::string idsPath;
 
     void SetUp() override {
-        tmpDir = th::make_tmp_dir("poe_signer_res_ut");
         idsPath = (tmpDir / "ids.json").string();
         std::ofstream f(idsPath);
         f << R"({"syntaxVersion":1,"platformInstanceId":"aabbccddeeff00112233445566778899"})"
           << "\n";
-    }
-    void TearDown() override {
-        std::error_code ec;
-        std::filesystem::remove_all(tmpDir, ec);
     }
 
     std::string write_pubkey(const std::string& fname, th::PkeyPtr& outKey) {

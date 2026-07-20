@@ -7,6 +7,7 @@
 #include "ctx_test_helpers.h"
 #include "pem_test_helpers.h"
 #include "cose_utils.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -25,17 +26,7 @@ namespace {
 
 class CoseUtilsTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-    void SetUp() override {
-        tmpDir = std::filesystem::temp_directory_path() /
-                 ("poe_cose_utils_ut_" +
-                  std::to_string(reinterpret_cast<std::uintptr_t>(this)));
-        std::filesystem::create_directories(tmpDir);
-    }
-    void TearDown() override {
-        std::error_code ec;
-        std::filesystem::remove_all(tmpDir, ec);
-    }
+    intel::dcap::poe::test::TempDir tmpDir;
 };
 
 }  // namespace

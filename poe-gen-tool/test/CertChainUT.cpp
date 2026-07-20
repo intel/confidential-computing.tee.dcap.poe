@@ -6,6 +6,7 @@
 #include "cert_chain.h"
 #include "inc/constants.h"
 #include "pem_test_helpers.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -32,12 +33,7 @@ using th::append_cert_pem;
 
 class CertChainTest : public ::testing::Test {
 protected:
-    fs::path workDir;
-    void SetUp() override { workDir = th::make_tmp_dir("poe_cc_ut"); }
-    void TearDown() override {
-        std::error_code ec;
-        fs::remove_all(workDir, ec);
-    }
+    intel::dcap::poe::test::TempDir workDir;
 };
 
 }  // namespace

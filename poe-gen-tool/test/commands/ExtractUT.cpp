@@ -5,12 +5,12 @@
  */
 
 #include "../poe_tool_test_helpers.h"
+#include "temp_dir.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <random>
 
 using namespace intel::dcap::poe::gen;
 
@@ -152,9 +152,8 @@ TEST(ExtractParseTest, ExtractDeviceIds_QuoteType_Rejected)
 
 TEST(ExtractParseTest, ExtractDeviceIds_AutodetectedPckCert_Rejected)
 {
-    std::random_device rd;
-    const auto file = std::filesystem::temp_directory_path() /
-                      ("poe_autodetect_deviceids_" + std::to_string(rd()) + ".pem");
+    const intel::dcap::poe::test::TempDir tmpDir;
+    const auto file = tmpDir / "poe_autodetect_deviceids.pem";
     {
         std::ofstream f(file, std::ios::binary);
         ASSERT_TRUE(f.is_open());
@@ -163,7 +162,6 @@ TEST(ExtractParseTest, ExtractDeviceIds_AutodetectedPckCert_Rejected)
 
     const std::string file_arg = file.string();
     auto r = runParse({"poe-gen-tool", "extract", "--deviceids", file_arg.c_str()});
-    std::filesystem::remove(file);
 
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
@@ -208,28 +206,12 @@ struct ScopedEnvVar
 class RunExtractTest : public ::testing::Test
 {
 protected:
-    std::filesystem::path tmpDir;
+    intel::dcap::poe::test::TempDir tmpDir;
 
     void SetUp() override
     {
-        const auto base = std::filesystem::temp_directory_path();
-        std::random_device rd;
-        std::mt19937_64 gen(rd());
-        std::uniform_int_distribution<unsigned long long> dist;
-        bool created = false;
-        for (int i = 0; i < 16 && !created; ++i) {
-            tmpDir = base / ("poe_extract_ut_" + std::to_string(dist(gen)));
-            created = std::filesystem::create_directories(tmpDir);
-        }
-        ASSERT_TRUE(created) << "Could not create temp directory";
-
         // Ensure tests start from a clean baseline w.r.t. the warning-suppression env var.
         ::unsetenv(kSuppressWarningsEnv);
-    }
-
-    void TearDown() override
-    {
-        std::filesystem::remove_all(tmpDir);
     }
 
     std::filesystem::path path(const std::string& name) const { return tmpDir / name; }
@@ -307,7 +289,7 @@ TEST_F(RunExtractTest, PM_OutPathIsDirectory_ReturnsOne)
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
 
     const ExitCode rc = run_extract(InputType::kPM, inFile.string(), /*verbose=*/false,
-                                    tmpDir.string(), /*includeDeviceIds=*/false);
+                                    tmpDir.path().string(), /*includeDeviceIds=*/false);
     EXPECT_EQ(rc, ExitCode::Operational);
 }
 

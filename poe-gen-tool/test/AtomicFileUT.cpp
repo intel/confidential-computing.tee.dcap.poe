@@ -5,6 +5,7 @@
  */
 
 #include "atomic_file.h"
+#include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
@@ -23,15 +24,7 @@ namespace {
 
 class AtomicFileTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-    void SetUp() override {
-        tmpDir = std::filesystem::temp_directory_path() / "poe_atomic_file_test";
-        std::filesystem::remove_all(tmpDir);
-        std::filesystem::create_directories(tmpDir);
-    }
-    void TearDown() override {
-        std::filesystem::remove_all(tmpDir);
-    }
+    intel::dcap::poe::test::TempDir tmpDir;
 
     static std::vector<uint8_t> read_file(const std::string& p) {
         std::ifstream f(p, std::ios::binary | std::ios::ate);
@@ -101,7 +94,7 @@ TEST_F(AtomicFileTest, ExistingFile_PreservesUnusualMode) {
 }
 
 TEST_F(AtomicFileTest, OutputPathIsDirectory_Throws) {
-    EXPECT_THROW(atomic_write_file(tmpDir.string(), {0x00}), std::runtime_error);
+    EXPECT_THROW(atomic_write_file(tmpDir.path().string(), {0x00}), std::runtime_error);
 }
 
 TEST_F(AtomicFileTest, OpenFailsInNonexistentDir_MessageMentionsPath) {

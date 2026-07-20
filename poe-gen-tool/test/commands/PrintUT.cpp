@@ -11,6 +11,7 @@
 #include "commands/print.h"
 #include "cbor_helpers.h"
 #include "cose_utils.h"
+#include "temp_dir.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
@@ -60,9 +61,7 @@ std::vector<uint8_t> make_payload_bytes() {
 
 class PrintTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-    void SetUp() override    { tmpDir = make_tmp_dir("poe_print_test"); }
-    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+    intel::dcap::poe::test::TempDir tmpDir;
 
     std::filesystem::path write_json(const std::string& name, const std::string& body) {
         const auto p = tmpDir / name;

@@ -10,6 +10,7 @@
 #include "cli_types.h"
 #include "cose_utils.h"
 #include "sign.h"
+#include "temp_dir.h"
 
 #include <cbor.h>
 #include <openssl/evp.h>
@@ -43,9 +44,7 @@ void write_encrypted_privkey_pem(EVP_PKEY* pkey, const std::filesystem::path& pa
 
 class SignTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-    void SetUp() override    { tmpDir = make_tmp_dir("poe_sign_test"); }
-    void TearDown() override { std::error_code ec; std::filesystem::remove_all(tmpDir, ec); }
+    intel::dcap::poe::test::TempDir tmpDir;
 };
 
 }  // namespace

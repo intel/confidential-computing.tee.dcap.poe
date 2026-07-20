@@ -8,10 +8,11 @@
 #include "../poe_tool_test_helpers.h"
 #include "constants.h"
 #include "issue.h"
+#include "temp_dir.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <set>
 #include <string>
 
 using namespace intel::dcap::poe::gen;
@@ -160,12 +161,11 @@ TEST(IssueParseTest, PubkeyAndX5chain_BothAcceptedAtParse) {
 
 class IssueTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
+    intel::dcap::poe::test::TempDir tmpDir;
     std::string keyPath;
     std::string certPath;
 
     void SetUp() override {
-        tmpDir = make_tmp_dir("poe_issue_ut");
         // A self-signed P-384 leaf; its key signs the CoRIM and its cert is
         // embedded as x5chain[0]. Passing --x5chain lets generate derive a
         // --kid that matches the leaf, which run_sign then verifies against
@@ -179,11 +179,7 @@ protected:
         // Suppress the extract PRID warning so test logs stay clean.
         ::setenv("POE_NO_BACKWARD_COMPAT_WARNINGS", "1", /*overwrite=*/1);
     }
-    void TearDown() override {
-        ::unsetenv("POE_NO_BACKWARD_COMPAT_WARNINGS");
-        std::error_code ec;
-        std::filesystem::remove_all(tmpDir, ec);
-    }
+    void TearDown() override { ::unsetenv("POE_NO_BACKWARD_COMPAT_WARNINGS"); }
 
     std::string write(const std::string& name, const std::string& contents) const {
         const auto path = (tmpDir / name).string();
@@ -249,7 +245,7 @@ TEST_F(IssueTest, DefaultOutputName_UsedWhenUnset) {
     p.outFile.clear();  // -> default relative name
 
     const auto prev = std::filesystem::current_path();
-    std::filesystem::current_path(tmpDir);
+    std::filesystem::current_path(tmpDir.path());
     std::ostringstream sink;
     {
         StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
@@ -304,32 +300,33 @@ TEST_F(IssueTest, NoIntermediateFilesLeftBehind) {
     const auto pm = write("manifest.hex", buildMinimalValidPM());
     const auto p  = baseParams(pm);
 
-    // Snapshot pre-existing poe-issue-* temp entries so the assertion covers
-    // only what THIS run creates. run_issue stages its intermediates inside a
-    // private mkdtemp directory (poe-issue-XXXXXX) with unpredictable names, so
-    // a whole-dir prefix scan cannot key on PID; the before/after diff stays
-    // deterministic even if another process or a prior crashed run left a
-    // same-prefixed entry.
-    const auto tmp = std::filesystem::temp_directory_path();
-    const auto snapshot = [&tmp]() {
-        std::set<std::string> names;
-        std::error_code ec;
-        for (const auto& e : std::filesystem::directory_iterator(tmp, ec)) {
-            const auto name = e.path().filename().string();
-            if (name.rfind("poe-issue-", 0) == 0) names.insert(name);
-        }
-        return names;
-    };
-    const std::set<std::string> before = snapshot();
+    // Point the temp directory used by run_issue at a dedicated, initially
+    // empty directory so cleanup can be observed deterministically, rather than
+    // scanning the shared system temp dir (which is racy under parallel runs and
+    // couples the test to the internal mkdtemp naming). The output files are
+    // absolute paths under tmpDir, so only the private intermediate lands here.
+    const auto scratch = tmpDir / "tmproot";
+    std::filesystem::create_directories(scratch);
+    const char* const prev_tmpdir = ::getenv("TMPDIR");
+    const std::string saved_tmpdir = prev_tmpdir ? prev_tmpdir : "";
+    ::setenv("TMPDIR", scratch.c_str(), /*overwrite=*/1);
 
     std::ostringstream sink;
-    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
-    ASSERT_EQ(run_issue(p), ExitCode::Success);
-
-    // The private directory is removed before returning: no new poe-issue-*
-    // entry may survive this run.
-    for (const auto& name : snapshot()) {
-        EXPECT_GT(before.count(name), 0u)
-            << "leftover temp entry from this run: " << name;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+        rc = run_issue(p);
     }
+
+    // Restore TMPDIR before asserting so a failure cannot leak env state.
+    if (prev_tmpdir) {
+        ::setenv("TMPDIR", saved_tmpdir.c_str(), /*overwrite=*/1);
+    } else {
+        ::unsetenv("TMPDIR");
+    }
+
+    ASSERT_EQ(rc, ExitCode::Success);
+    // run_issue created its private working directory under TMPDIR and must
+    // remove it before returning, leaving the scratch directory empty.
+    EXPECT_TRUE(std::filesystem::is_empty(scratch));
 }

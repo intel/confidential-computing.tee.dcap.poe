@@ -8,6 +8,7 @@
 #include "cert_chain.h"
 #include "cose_utils.h"
 #include "commands/genkey.h"
+#include "temp_dir.h"
 
 #include "openssl_utils.h"
 
@@ -18,7 +19,6 @@
 #include <openssl/x509v3.h>
 
 #include <sys/stat.h>
-#include <unistd.h>
 
 #include <array>
 #include <cstdio>
@@ -59,17 +59,7 @@ X509Ptr parse_der_cert(const std::vector<std::uint8_t>& der) {
 
 class GenkeyTest : public ::testing::Test {
 protected:
-    fs::path workDir;
-    void SetUp() override {
-        workDir = fs::temp_directory_path() /
-                  ("poe_genkey_ut_" + std::to_string(::getpid()) + "_" +
-                   std::to_string(reinterpret_cast<std::uintptr_t>(this)));
-        fs::create_directories(workDir);
-    }
-    void TearDown() override {
-        std::error_code ec;
-        fs::remove_all(workDir, ec);
-    }
+    intel::dcap::poe::test::TempDir workDir;
 
     GenkeyParams sample_params(const std::string& tag = "ok") const {
         GenkeyParams p;

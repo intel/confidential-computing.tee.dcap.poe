@@ -10,6 +10,7 @@
 #include "constants.h"
 #include "cose_utils.h"
 #include "derive_tbs.h"
+#include "temp_dir.h"
 #include "utility.h"
 
 #include <cbor.h>
@@ -52,19 +53,7 @@ std::vector<uint8_t> prot_with_kid(const std::vector<uint8_t>& kid) {
 
 class DeriveTbsTest : public ::testing::Test {
 protected:
-    std::filesystem::path tmpDir;
-
-    void SetUp() override {
-        tmpDir = std::filesystem::temp_directory_path() /
-                 ("poe_derive_tbs_test_" + std::to_string(::testing::UnitTest::GetInstance()
-                                                              ->random_seed()) +
-                  "_" + std::to_string(reinterpret_cast<std::uintptr_t>(this)));
-        std::filesystem::create_directories(tmpDir);
-    }
-    void TearDown() override {
-        std::error_code ec{};
-        std::filesystem::remove_all(tmpDir, ec);
-    }
+    intel::dcap::poe::test::TempDir tmpDir;
 };
 
 }  // namespace
