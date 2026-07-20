@@ -7,7 +7,6 @@
 #include "id_owner/kid_check.h"
 
 #include "test_data_loader.h"
-#include "test_vectors.h"
 
 #include <gtest/gtest.h>
 
@@ -17,7 +16,7 @@
 namespace intel::dcap::poe::eval {
 
 TEST(KidCheckTest, MatchedKidReturnsTrueWithThumbprint) {
-    const std::vector<std::byte> corim = test::load_test_data("corim_matched_kid_signed.cbor");
+    const std::vector<std::byte> corim = test::load_test_data("corim.matched_kid.signed.cbor");
 
     const KidCheckResult result = perform_kid_check(corim);
 
@@ -27,8 +26,7 @@ TEST(KidCheckTest, MatchedKidReturnsTrueWithThumbprint) {
 }
 
 TEST(KidCheckTest, MismatchedKidReturnsFalseWithBothValuesPopulated) {
-    const KidCheckResult result = perform_kid_check(
-        std::vector<std::byte>(test::WELL_FORMED_CORIM_SIGNED.begin(), test::WELL_FORMED_CORIM_SIGNED.end()));
+    const KidCheckResult result = perform_kid_check(test::load_test_data("corim.well_formed.signed.cbor"));
 
     EXPECT_FALSE(result.matched);
     EXPECT_NE(result.kid, result.thumbprint);
@@ -43,13 +41,13 @@ TEST(KidCheckTest, UnparseableCorimBytesThrows) {
 }
 
 TEST(KidCheckTest, MissingX5ChainThrows) {
-    const std::vector<std::byte> corim = test::load_test_data("corim_no_x5chain_signed.cbor");
+    const std::vector<std::byte> corim = test::load_test_data("corim.no_x5chain.signed.cbor");
 
     EXPECT_THROW(perform_kid_check(corim), std::runtime_error);
 }
 
 TEST(KidCheckTest, MalformedLeafCertificateThrows) {
-    const std::vector<std::byte> corim = test::load_test_data("corim_bad_leaf_cert_signed.cbor");
+    const std::vector<std::byte> corim = test::load_test_data("corim.bad_leaf_cert.signed.cbor");
 
     EXPECT_THROW(perform_kid_check(corim), std::runtime_error);
 }

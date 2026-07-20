@@ -13,12 +13,9 @@ file(GLOB POE_EVAL_LIB_UT_SOURCES
 
 add_executable(PoeEvalLibraryTests ${POE_EVAL_LIB_UT_SOURCES})
 
-target_include_directories(PoeEvalLibraryTests PRIVATE
-    "${CMAKE_SOURCE_DIR}/poe-shared/test"
-)
-
 target_link_libraries(PoeEvalLibraryTests PRIVATE
     PoeEvalLibraryStatic
+    PoeTestUtils
     GTest::gtest
     GTest::gtest_main
     OpenSSL::SSL

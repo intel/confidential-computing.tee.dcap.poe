@@ -5,9 +5,12 @@
  */
 
 #include "poe_corim_parser.h"
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
+
+#include <cstddef>
+#include <vector>
 
 using namespace intel::dcap::poe;
 using namespace intel::dcap::poe::eval_lib;
@@ -18,20 +21,18 @@ class CorimParserTest : public ::testing::Test {
 protected:
     CorimParser parser{};
 
-    std::vector<std::byte> empty_bytes{};
-    std::vector<std::byte> truncated_bytes{std::byte{0xD2}, std::byte{0x84}};  // partial COSE_Sign1
-    const std::vector<std::byte>& well_formed_corim_bytes = test::WELL_FORMED_CORIM;
-    // CORIM_MATCHING_PIID is built without an x5chain (include_x5chain=False by
-    // default in gen_test_vectors.py) so it exercises the no-x5chain code path.
-    const std::vector<std::byte>& corim_missing_x5chain_bytes = test::CORIM_MATCHING_PIID;
-    const std::vector<std::byte>& corim_missing_piid_bytes    = test::CORIM_NO_PIID;
+    const std::vector<std::byte> empty_bytes{};
+    const std::vector<std::byte> truncated_bytes{std::byte{0xD2}, std::byte{0x84}};  // partial COSE_Sign1
+    const std::vector<std::byte> well_formed_corim_bytes     = test::load_test_data("corim.well_formed.cbor");
+    const std::vector<std::byte> corim_missing_x5chain_bytes = test::load_test_data("corim.no_x5chain.cbor");
+    const std::vector<std::byte> corim_missing_piid_bytes    = test::load_test_data("corim.no_piid.cbor");
 };
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
 
 TEST_F(CorimParserTest, EmptyInputReturnsInvalidArgument) {
     CorimData out{};
-    const auto status = parser.parse(std::span<std::byte>{empty_bytes}, out);
+    const auto status = parser.parse(std::span{empty_bytes}, out);
     EXPECT_EQ(status, PoeStatus::ERROR_INVALID_ARGUMENT);
 }
 
@@ -66,18 +67,22 @@ TEST_F(CorimParserTest, MissingPiidReturnsPiidMissingInCorim) {
 }
 
 TEST_F(CorimParserTest, MismatchedProfileMajorVersionReturnsParseFailed) {
+    const std::vector<std::byte> corim_invalid_major_version = test::load_test_data("corim.invalid_major_version.cbor");
     CorimData out{};
-    EXPECT_EQ(parser.parse(std::span{test::CORIM_INVALID_MAJOR_VERSION}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
+    EXPECT_EQ(parser.parse(std::span{corim_invalid_major_version}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
 }
 
 TEST_F(CorimParserTest, DifferentProfileMinorVersionSucceeds) {
+    const std::vector<std::byte> corim_different_minor_version =
+        test::load_test_data("corim.different_minor_version.cbor");
     CorimData out{};
-    EXPECT_EQ(parser.parse(std::span{test::CORIM_DIFFERENT_MINOR_VERSION}, out), PoeStatus::OK);
+    EXPECT_EQ(parser.parse(std::span{corim_different_minor_version}, out), PoeStatus::OK);
 }
 
 TEST_F(CorimParserTest, MalformedProfileIdentifierReturnsParseFailed) {
+    const std::vector<std::byte> corim_invalid_profile = test::load_test_data("corim.invalid_profile.cbor");
     CorimData out{};
-    EXPECT_EQ(parser.parse(std::span{test::CORIM_INVALID_PROFILE}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
+    EXPECT_EQ(parser.parse(std::span{corim_invalid_profile}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
 }
 
 TEST_F(CorimParserTest, MismatchedContentTypeReturnsParseFailed) {

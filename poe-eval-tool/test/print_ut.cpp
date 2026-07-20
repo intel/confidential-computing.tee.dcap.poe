@@ -9,7 +9,7 @@
 #include "logging.h"
 #include "poe_corim_parser.h"
 
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
 
@@ -80,7 +80,8 @@ protected:
 }  // namespace
 
 TEST_F(PrintTest, AutodetectQuoteSucceeds) {
-    const std::string file_path = write_file("quote.bin", test::SGX_V3_QUOTE);
+    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
+    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -97,7 +98,8 @@ TEST_F(PrintTest, AutodetectQuoteSucceeds) {
 }
 
 TEST_F(PrintTest, AutodetectCorimSucceeds) {
-    const std::string file_path = write_file("corim.cbor", test::WELL_FORMED_CORIM_SIGNED);
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -116,7 +118,8 @@ TEST_F(PrintTest, AutodetectCorimSucceeds) {
 }
 
 TEST_F(PrintTest, MatchingTypeQuoteSucceeds) {
-    const std::string file_path = write_file("quote.bin", test::SGX_V3_QUOTE);
+    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
+    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -132,7 +135,8 @@ TEST_F(PrintTest, MatchingTypeQuoteSucceeds) {
 }
 
 TEST_F(PrintTest, MatchingTypePoeSucceeds) {
-    const std::string file_path = write_file("corim.cbor", test::WELL_FORMED_CORIM_SIGNED);
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -148,7 +152,8 @@ TEST_F(PrintTest, MatchingTypePoeSucceeds) {
 }
 
 TEST_F(PrintTest, TypePoeOnQuoteBytesFailsWithMismatch) {
-    const std::string file_path = write_file("quote.bin", test::SGX_V3_QUOTE);
+    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
+    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -164,7 +169,8 @@ TEST_F(PrintTest, TypePoeOnQuoteBytesFailsWithMismatch) {
 }
 
 TEST_F(PrintTest, TypeQuoteOnCorimBytesFailsWithMismatch) {
-    const std::string file_path = write_file("corim.cbor", test::WELL_FORMED_CORIM_SIGNED);
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -180,7 +186,8 @@ TEST_F(PrintTest, TypeQuoteOnCorimBytesFailsWithMismatch) {
 }
 
 TEST_F(PrintTest, InvalidTypeValueFails) {
-    const std::string file_path = write_file("quote.bin", test::SGX_V3_QUOTE);
+    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
+    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
@@ -212,16 +219,17 @@ TEST_F(PrintTest, CorimWithMalformedLeafCertFails) {
     // bytes within the file, then corrupt that byte range in a copy of the file so
     // it can no longer parse as X.509. `print` must fail loudly instead of emitting
     // a "successful" summary with leafCN: "N/A".
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+
     eval_lib::CorimParser parser;
     eval_lib::CorimData cd;
-    ASSERT_EQ(parser.parse(std::span<const std::byte>(test::WELL_FORMED_CORIM_SIGNED.data(),
-                                                      test::WELL_FORMED_CORIM_SIGNED.size()),
-                           cd),
-              PoeStatus::OK);
+    ASSERT_EQ(
+        parser.parse(std::span<const std::byte>(well_formed_corim_signed.data(), well_formed_corim_signed.size()), cd),
+        PoeStatus::OK);
     ASSERT_FALSE(cd.x5chain.empty());
     const std::vector<std::byte>& leaf_der = cd.x5chain[0];
 
-    std::vector<std::byte> corim_bytes = test::WELL_FORMED_CORIM_SIGNED;
+    std::vector<std::byte> corim_bytes = well_formed_corim_signed;
     const auto match = std::search(corim_bytes.begin(), corim_bytes.end(), leaf_der.begin(), leaf_der.end());
     ASSERT_NE(match, corim_bytes.end());
 

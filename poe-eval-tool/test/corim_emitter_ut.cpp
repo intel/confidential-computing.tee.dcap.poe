@@ -8,23 +8,25 @@
 #include "print/corim_emitter.h"
 #include "utility.h"
 
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
 
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace intel::dcap::poe::eval {
 
 TEST(CorimEmitterTest, EmitsJsonAndHumanReadableVariants) {
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+
     eval_lib::CorimParser parser;
     eval_lib::CorimData cd;
-    ASSERT_EQ(parser.parse(std::span<const std::byte>(test::WELL_FORMED_CORIM_SIGNED.data(),
-                                                      test::WELL_FORMED_CORIM_SIGNED.size()),
-                           cd),
-              PoeStatus::OK);
+    ASSERT_EQ(
+        parser.parse(std::span<const std::byte>(well_formed_corim_signed.data(), well_formed_corim_signed.size()), cd),
+        PoeStatus::OK);
 
     testing::internal::CaptureStdout();
     emit_corim_json(cd);
@@ -41,12 +43,13 @@ TEST(CorimEmitterTest, EmitsJsonAndHumanReadableVariants) {
 }
 
 TEST(CorimEmitterTest, MalformedLeafCertThrowsInsteadOfEmittingNA) {
+    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
+
     eval_lib::CorimParser parser;
     eval_lib::CorimData cd;
-    ASSERT_EQ(parser.parse(std::span<const std::byte>(test::WELL_FORMED_CORIM_SIGNED.data(),
-                                                      test::WELL_FORMED_CORIM_SIGNED.size()),
-                           cd),
-              PoeStatus::OK);
+    ASSERT_EQ(
+        parser.parse(std::span<const std::byte>(well_formed_corim_signed.data(), well_formed_corim_signed.size()), cd),
+        PoeStatus::OK);
 
     // Corrupt the leaf certificate DER bytes so it can no longer parse as X.509 -
     // this must surface as a hard failure.

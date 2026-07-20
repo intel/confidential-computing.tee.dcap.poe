@@ -5,7 +5,7 @@
  */
 
 #include "quote_parser/quote_parser.h"
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
 #include <vector>
@@ -20,11 +20,12 @@ protected:
     std::vector<std::byte> empty_bytes{};
     std::vector<std::byte> truncated_bytes{std::byte{0x03}, std::byte{0x00}};  // only 2-byte version
 
-    std::string expected_piid                           = "0102030405060708090A0B0C0D0E0F10";
-    const std::vector<std::byte>& sgx_v3_quote_bytes    = intel::dcap::poe::test::SGX_V3_QUOTE;
-    const std::vector<std::byte>& tdx_v4_quote_bytes    = intel::dcap::poe::test::TDX_V4_QUOTE;
-    const std::vector<std::byte>& tdx_v5_quote_bytes    = intel::dcap::poe::test::TDX_V5_QUOTE;
-    const std::vector<std::byte>& unknown_version_bytes = intel::dcap::poe::test::UNKNOWN_VERSION_QUOTE;
+    std::string expected_piid                       = "0102030405060708090A0B0C0D0E0F10";
+    const std::vector<std::byte> sgx_v3_quote_bytes = intel::dcap::poe::test::load_test_data("quote.sgx_v3.dat");
+    const std::vector<std::byte> tdx_v4_quote_bytes = intel::dcap::poe::test::load_test_data("quote.tdx_v4.dat");
+    const std::vector<std::byte> tdx_v5_quote_bytes = intel::dcap::poe::test::load_test_data("quote.tdx_v5.dat");
+    const std::vector<std::byte> unknown_version_bytes =
+        intel::dcap::poe::test::load_test_data("quote.unknown_version.dat");
 };
 
 // ─── Tests ────────────────────────────────────────────────────────────────────

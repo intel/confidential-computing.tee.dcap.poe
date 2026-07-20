@@ -20,11 +20,12 @@
  */
 
 #include "intel_dcap_poe.hpp"
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <vector>
 
 using namespace intel::dcap::poe;
 
@@ -32,16 +33,17 @@ using namespace intel::dcap::poe;
 
 class IdentifyPlatformOwnerTest : public ::testing::Test {
 protected:
-    // Pre-built vectors from TestVectors.h.
-    // *_SIGNED variants carry a real ECDSA P-384 signature and a two-cert
+    // Pre-built fixtures loaded from poe-shared/test/data/.
+    // *.signed variants carry a real ECDSA P-384 signature and a two-cert
     // (leaf→root) x5chain so that end-to-end tests exercise full crypto.
-    const std::vector<std::byte>& valid_corim_bytes                = test::WELL_FORMED_CORIM_SIGNED;
-    const std::vector<std::byte>& valid_sgx_v3_quote_bytes         = test::SGX_V3_QUOTE;
-    const std::vector<std::byte>& valid_tdx_v4_quote_bytes         = test::TDX_V4_QUOTE;
-    const std::vector<std::byte>& valid_tdx_v5_quote_bytes         = test::TDX_V5_QUOTE;
-    const std::vector<std::byte>& corim_with_mismatched_piid_bytes = test::CORIM_MISMATCH_PIID_SIGNED;
-    const std::vector<std::byte>& corim_with_invalid_sig_bytes     = test::CORIM_INVALID_SIG;
-    const std::vector<std::byte>& unsupported_version_quote_bytes  = test::UNKNOWN_VERSION_QUOTE;
+    const std::vector<std::byte> valid_corim_bytes        = test::load_test_data("corim.well_formed.signed.cbor");
+    const std::vector<std::byte> valid_sgx_v3_quote_bytes = test::load_test_data("quote.sgx_v3.dat");
+    const std::vector<std::byte> valid_tdx_v4_quote_bytes = test::load_test_data("quote.tdx_v4.dat");
+    const std::vector<std::byte> valid_tdx_v5_quote_bytes = test::load_test_data("quote.tdx_v5.dat");
+    const std::vector<std::byte> corim_with_mismatched_piid_bytes =
+        test::load_test_data("corim.mismatch_piid.signed.cbor");
+    const std::vector<std::byte> corim_with_invalid_sig_bytes = test::load_test_data("corim.invalid_sig.signed.cbor");
+    const std::vector<std::byte> unsupported_version_quote_bytes = test::load_test_data("quote.unknown_version.dat");
 };
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -95,8 +97,6 @@ TEST_F(IdentifyPlatformOwnerTest, PiidMismatchReturnsError) {
 }
 
 TEST_F(IdentifyPlatformOwnerTest, InvalidSignatureReturnsError) {
-    // CORIM_INVALID_SIG carries a real ECDSA P-384 signature produced by a
-    // different key than the leaf certificate in the x5chain.
     PoeInput input{std::span{corim_with_invalid_sig_bytes}, std::span{valid_sgx_v3_quote_bytes}};
     PoeOutput output{};
     EXPECT_EQ(IdentifyPlatformOwner(input, output), PoeStatus::ERROR_SIGNATURE_INVALID);

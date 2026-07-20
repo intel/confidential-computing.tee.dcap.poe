@@ -8,17 +8,21 @@
 #include "print/quote_emitter.h"
 #include "utility.h"
 
-#include "test_vectors.h"
+#include "test_data_loader.h"
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace intel::dcap::poe::eval {
 
 TEST(QuoteEmitterTest, EmitsJsonAndHumanReadableVariants) {
+    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
+
     shared::Quote quote;
-    EXPECT_NO_THROW({ quote = shared::parse_quote(test::SGX_V3_QUOTE); });
+    EXPECT_NO_THROW({ quote = shared::parse_quote(sgx_v3_quote); });
 
     testing::internal::CaptureStdout();
     emit_quote_json(quote);
