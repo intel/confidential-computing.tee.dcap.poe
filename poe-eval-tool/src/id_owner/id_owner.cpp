@@ -25,17 +25,32 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <span>
 #include <unistd.h>
 
 namespace intel::dcap::poe::eval {
 
 namespace {
+
+constexpr const char* SUPPRESS_TRUST_VERIFICATION_WARNINGS_ENV = "POE_NO_TRUST_VERIFICATION_WARNINGS";
+
+// Emits `msg` (with a "disable this warning via env var" suffix appended) via poe_warn, unless
+// POE_NO_TRUST_VERIFICATION_WARNINGS=1 is set, in which case logging is skipped entirely.
+void verification_warning(std::string_view msg) {
+    const char* env_value = std::getenv(SUPPRESS_TRUST_VERIFICATION_WARNINGS_ENV);
+    if (env_value != nullptr && std::string_view(env_value) == "1") {
+        return;
+    }
+    poe_warn("{} To disable this warning, set the {}=1 environment variable.", msg,
+             SUPPRESS_TRUST_VERIFICATION_WARNINGS_ENV);
+}
 
 // Carries the ToolStatus (and, when relevant, extra JSON fields) needed to emit a failure,
 // letting run_id_owner remain the only place that knows about is_json / output formatting.
@@ -174,12 +189,15 @@ void verify_and_check_timestamp(const PoeOutput& output, const std::optional<std
         try {
             verify_trust_anchor(output.signingCertChainPem, *trust_anchor, v_time);
             poe_info("Certificate chain successfully anchored in {}", *trust_anchor);
+            verification_warning("The certificate chain was validated without checking certificate revocation "
+                                 "status. For complete trust verification, use the standalone X.509 toolset to "
+                                 "verify the chain.");
         } catch (const std::exception& e) {
             throw IdOwnerError(ToolStatus::kErrorPoeCertChainNotAnchored,
                                std::string("Certificate chain not anchored: ") + e.what());
         }
     } else {
-        poe_warn("cert chain not anchored -- supply --poe-trust-anchor or anchor externally");
+        verification_warning("cert chain not anchored. Supply --poe-trust-anchor or anchor externally.");
     }
 
     if (verification_timestamp_tp < output.effectiveNotBefore ||
