@@ -1283,5 +1283,8 @@ int main(int argc, const char* argv[]) {
     } catch (const std::exception& e) {
         std::cerr << "[ERROR]: Unexpected exception: " << e.what() << '\n';
         return static_cast<int>(ExitCode::Internal);
+    } catch (...) {
+        std::cerr << "[ERROR]: Unknown unexpected exception.\n";
+        return static_cast<int>(ExitCode::Internal);
     }
 }
