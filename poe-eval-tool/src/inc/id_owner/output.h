@@ -25,10 +25,11 @@ void emit_failure_json(ToolStatus status, const std::string& msg,
 void emit_failure_human_readable(ToolStatus status, const std::string& msg,
                                  const std::optional<nlohmann::json>& extra_fields = std::nullopt);
 
-void emit_json(const PoeOutput& output, bool cert_chain_anchored, bool no_chain_out);
+void emit_json(const PoeOutput& output, std::chrono::system_clock::time_point verification_timestamp,
+               bool cert_chain_anchored, bool no_chain_out);
 
-void emit_human_readable(const PoeOutput& output, bool cert_chain_anchored, bool no_chain_out,
-                         const ColorScheme& colors);
+void emit_human_readable(const PoeOutput& output, std::chrono::system_clock::time_point verification_timestamp,
+                         bool cert_chain_anchored, bool no_chain_out, const ColorScheme& colors);
 
 // Emits a failure in the requested format and returns the ExitCode that corresponds to `status`,
 // so callers can simply `return emit_failure(...);` instead of an if/else + separate return.
@@ -36,7 +37,8 @@ void emit_human_readable(const PoeOutput& output, bool cert_chain_anchored, bool
                                     const std::optional<nlohmann::json>& extra_fields = std::nullopt);
 
 // Mirrors emit_failure() for the success path.
-[[nodiscard]] ExitCode emit_success(bool is_json, const PoeOutput& output, bool cert_chain_anchored, bool no_chain_out,
-                                    const ColorScheme& colors);
+[[nodiscard]] ExitCode emit_success(bool is_json, const PoeOutput& output,
+                                    std::chrono::system_clock::time_point verification_timestamp,
+                                    bool cert_chain_anchored, bool no_chain_out, const ColorScheme& colors);
 
 }  // namespace intel::dcap::poe::eval

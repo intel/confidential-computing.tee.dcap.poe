@@ -172,8 +172,10 @@ void read_input_files(const std::string& poe, const std::string& reference_quote
 // Resolves the verification timestamp (defaults to "now" when no --verification-timestamp is
 // supplied), anchors the signing cert chain against the trust anchor (if supplied), and checks
 // that the verification timestamp falls within the POE's effective validity window.
-void verify_and_check_timestamp(const PoeOutput& output, const std::optional<std::string>& trust_anchor,
-                                const std::optional<std::string>& verification_timestamp) {
+// Returns the resolved verification timestamp.
+std::chrono::system_clock::time_point
+verify_and_check_timestamp(const PoeOutput& output, const std::optional<std::string>& trust_anchor,
+                           const std::optional<std::string>& verification_timestamp) {
     std::chrono::system_clock::time_point verification_timestamp_tp = std::chrono::system_clock::now();
     if (verification_timestamp.has_value()) {
         try {
@@ -209,6 +211,8 @@ void verify_and_check_timestamp(const PoeOutput& output, const std::optional<std
         throw IdOwnerError(ToolStatus::kErrorPoeNotValidAtTimestamp, "POE not valid at verification timestamp",
                            extra_fields);
     }
+
+    return verification_timestamp_tp;
 }
 
 void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
@@ -264,13 +268,14 @@ void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
             }
         }
 
-        verify_and_check_timestamp(output, cfg.trustAnchor, verification_timestamp);
+        const std::chrono::system_clock::time_point verification_timestamp_tp =
+            verify_and_check_timestamp(output, cfg.trustAnchor, verification_timestamp);
 
         if (cert_out.has_value()) {
             write_cert_out(*cert_out, output);
         }
 
-        return emit_success(json, output, cfg.trustAnchor.has_value(), no_chain_out, colors);
+        return emit_success(json, output, verification_timestamp_tp, cfg.trustAnchor.has_value(), no_chain_out, colors);
     } catch (const IdOwnerError& e) {
         return emit_failure(json, e.status, e.what(), e.extraFields);
     } catch (const std::exception& e) {

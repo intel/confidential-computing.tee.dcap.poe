@@ -9,9 +9,27 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <string>
 
 namespace intel::dcap::poe::eval {
+
+namespace {
+
+PoeOutput make_test_output() {
+    PoeOutput output{};
+    output.signingCertChainPem  = "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----\n";
+    output.platformInstanceId   = "ABCDEF0123456789ABCDEF0123456789";
+    output.ownerName            = "Acme Corp";
+    output.signerName           = "Acme Signing Authority";
+    output.endorsementNotBefore = std::chrono::system_clock::from_time_t(1700000000);
+    output.endorsementNotAfter  = std::chrono::system_clock::from_time_t(1800000000);
+    output.effectiveNotBefore   = std::chrono::system_clock::from_time_t(1700000000);
+    output.effectiveNotAfter    = std::chrono::system_clock::from_time_t(1800000000);
+    return output;
+}
+
+}  // namespace
 
 TEST(IdOwnerOutputTest, EmitFailureHumanReadableGoesToStderrNotStdout) {
     testing::internal::CaptureStdout();
@@ -59,6 +77,32 @@ TEST(IdOwnerOutputTest, EmitFailureDispatchesJsonToStdout) {
     EXPECT_EQ(code, to_exit_code(ToolStatus::kErrorInvalidArgument));
     EXPECT_TRUE(err.empty());
     EXPECT_NE(out.find("bad input"), std::string::npos);
+}
+
+TEST(IdOwnerOutputTest, EmitJsonIncludesVerificationTimestampInSuccessEnvelope) {
+    const PoeOutput output = make_test_output();
+    const std::chrono::system_clock::time_point verification_timestamp =
+        std::chrono::system_clock::from_time_t(1750000000);
+
+    testing::internal::CaptureStdout();
+    emit_json(output, verification_timestamp, /*cert_chain_anchored=*/true, /*no_chain_out=*/true);
+    std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_NE(out.find("\"verificationTimestamp\": \"2025-06-15T15:06:40Z\""), std::string::npos);
+}
+
+TEST(IdOwnerOutputTest, EmitHumanReadableIncludesEvaluatedAtInSuccessReport) {
+    const PoeOutput output = make_test_output();
+    const std::chrono::system_clock::time_point verification_timestamp =
+        std::chrono::system_clock::from_time_t(1750000000);
+
+    testing::internal::CaptureStdout();
+    emit_human_readable(output, verification_timestamp, /*cert_chain_anchored=*/true, /*no_chain_out=*/true,
+                        ColorScheme(shared::AnsiColourMode::kNever, /*stdout_is_tty=*/false));
+    std::string out = testing::internal::GetCapturedStdout();
+
+    EXPECT_NE(out.find("Evaluated at"), std::string::npos);
+    EXPECT_NE(out.find("2025-06-15T15:06:40Z"), std::string::npos);
 }
 
 }  // namespace intel::dcap::poe::eval
