@@ -15,10 +15,16 @@
 #include "utility.h"
 #include "quote_parser/quote_parser.h"
 #include "utils.h"
+#include "openssl_utils.h"
 
 #include "logging.h"
 
 #include "id_owner/kid_check.h"
+
+#include <openssl/bio.h>
+#include <openssl/obj_mac.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
 
 #include <nlohmann/json.hpp>
 
@@ -85,6 +91,31 @@ struct PiidDebug {
     }
 
     return debug;
+}
+
+[[nodiscard]] std::optional<std::string> extract_leaf_cn_from_pem_chain(const std::string& signing_cert_chain_pem) {
+    shared::BIOPtr bio(BIO_new_mem_buf(signing_cert_chain_pem.data(), static_cast<int>(signing_cert_chain_pem.size())));
+    if (!bio) {
+        throw std::runtime_error("Failed to create memory BIO for signing certificate chain");
+    }
+
+    shared::X509Ptr leaf(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
+    if (!leaf) {
+        throw std::runtime_error("Failed to parse leaf certificate from signing certificate chain");
+    }
+
+    return shared::extract_x509_name_field(X509_get_subject_name(leaf.get()), NID_commonName);
+}
+
+// The POE Verifier MUST refuse a POE whose leaf signing-cert CN begins with "[DEBUG]"
+void refuse_debug_signed_poe(const PoeOutput& output) {
+    const std::optional<std::string> leaf_cn = extract_leaf_cn_from_pem_chain(output.signingCertChainPem);
+
+    if (leaf_cn.has_value() && leaf_cn->starts_with("[DEBUG]")) {
+        throw IdOwnerError(ToolStatus::kErrorDebugSignerRefused,
+                           status_description(ToolStatus::kErrorDebugSignerRefused),
+                           nlohmann::json{{"leafCN", *leaf_cn}});
+    }
 }
 
 void verify_platform_owner(const std::vector<std::byte>& poe_bytes, const std::vector<std::byte>& quote_bytes,
@@ -252,6 +283,8 @@ void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
 
         poe_debug("run_id_owner: IdentifyPlatformOwner succeeded. Owner={}, Signer={}, PIID={}", output.ownerName,
                   output.signerName, output.platformInstanceId);
+
+        refuse_debug_signed_poe(output);
 
         if (!no_check_kid) {
             try {

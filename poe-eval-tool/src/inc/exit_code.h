@@ -29,14 +29,15 @@ enum class ToolStatus : int {
     kErrorUnsupportedPlatform     = -5,
     kErrorSignatureInvalid        = -10,
     kErrorCertChainInvalid        = -11,
+    kErrorPoeCertChainNotAnchored = -12,
+    kErrorDebugSignerRefused      = -13,
     kErrorPiidMismatch            = -20,
     kErrorPiidMissingInCorim      = -21,
     kErrorValidityInconsistent    = -30,
+    kErrorPoeNotValidAtTimestamp  = -31,
     kErrorOutOfMemory             = -40,
     kErrorInternal                = -99,
-    kErrorPoeNotValidAtTimestamp  = -31,
-    kErrorPoeCertChainNotAnchored = -12,
-    kErrorOutputWriteFailed       = -100
+    kErrorOutputWriteFailed       = -100,
 };
 
 [[nodiscard]] ToolStatus to_tool_status(PoeStatus status) noexcept;

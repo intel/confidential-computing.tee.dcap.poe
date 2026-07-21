@@ -90,7 +90,8 @@
             "ERROR_INTERNAL",
             "ERROR_POE_NOT_VALID_AT_TIMESTAMP",
             "ERROR_POE_CERT_CHAIN_NOT_ANCHORED",
-            "ERROR_OUTPUT_WRITE_FAILED"
+            "ERROR_OUTPUT_WRITE_FAILED",
+            "ERROR_DEBUG_SIGNER_REFUSED"
           ]
         },
         "errorCode": {

@@ -59,6 +59,7 @@ ExitCode to_exit_code(ToolStatus status) noexcept {
         case ToolStatus::kErrorValidityInconsistent:
         case ToolStatus::kErrorPoeNotValidAtTimestamp:
         case ToolStatus::kErrorPoeCertChainNotAnchored:
+        case ToolStatus::kErrorDebugSignerRefused:
             return ExitCode::kPolicyFailure;
 
         case ToolStatus::kErrorOutOfMemory:
@@ -123,6 +124,8 @@ std::string status_to_string(ToolStatus status) {
             return "ERROR_POE_CERT_CHAIN_NOT_ANCHORED";
         case ToolStatus::kErrorOutputWriteFailed:
             return "ERROR_OUTPUT_WRITE_FAILED";
+        case ToolStatus::kErrorDebugSignerRefused:
+            return "ERROR_DEBUG_SIGNER_REFUSED";
         default:
             return "UNKNOWN_ERROR(" + std::to_string(static_cast<int>(status)) + ")";
     }
@@ -162,6 +165,8 @@ std::string status_description(ToolStatus status) {
             return "Certificate chain path validation failed against trust anchor.";
         case ToolStatus::kErrorOutputWriteFailed:
             return "Failed to write output file.";
+        case ToolStatus::kErrorDebugSignerRefused:
+            return "POE was signed by a [DEBUG] identity and is refused as evidence of platform ownership.";
         default:
             return "Unknown error.";
     }
