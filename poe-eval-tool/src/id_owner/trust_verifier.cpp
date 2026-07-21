@@ -20,7 +20,6 @@
 #include <stdexcept>
 #include <ctime>
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -38,6 +37,24 @@ namespace {
     return canonical;
 }
 
+// Returns true if any bytes remain on `bio` that are not whitespace. Used to reject trust
+// anchor files that contain more than one PEM-encoded certificate or trailing garbage.
+[[nodiscard]] bool has_trailing_non_whitespace(BIO* bio) {
+    char buf[256];
+    int read = 0;
+    while ((read = BIO_read(bio, buf, sizeof(buf))) != 0) {
+        if (read < 0) {
+            throw std::runtime_error("Failed to read remaining bytes from trust anchor certificate file");
+        }
+        for (int i = 0; i < read; ++i) {
+            if (std::isspace(static_cast<unsigned char>(buf[i])) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 [[nodiscard]] std::string get_cert_sha256_fingerprint(X509* cert) {
     unsigned char md[EVP_MAX_MD_SIZE];
     unsigned int md_len = 0;
@@ -45,6 +62,44 @@ namespace {
         throw std::runtime_error("Failed to compute SHA-256 fingerprint of certificate");
     }
     return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len), true);
+}
+
+// Parses a "CAdir" trust anchor directory by reading every regular file. Non-regular
+// entries (subdirectories, sockets, etc.) are ignored; every regular file must contain
+// exactly one valid PEM-encoded certificate, or the whole anchor is rejected.
+void load_ca_directory(X509_STORE* store, const std::string& dir_path) {
+    std::size_t certs_added = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir_path)) {
+        if (!entry.is_regular_file()) {
+            continue;
+        }
+
+        const std::string file_path = entry.path().string();
+        shared::BIOPtr file_bio(BIO_new_file(file_path.c_str(), "rb"));
+        if (!file_bio) {
+            throw std::runtime_error("Failed to open trust anchor certificate file: " + file_path);
+        }
+
+        shared::X509Ptr cert(PEM_read_bio_X509(file_bio.get(), nullptr, nullptr, nullptr));
+        if (!cert) {
+            throw std::runtime_error("Trust anchor directory file is not a valid PEM certificate: " + file_path);
+        }
+
+        if (has_trailing_non_whitespace(file_bio.get())) {
+            throw std::runtime_error(
+                "Trust anchor directory file must contain exactly one certificate, found trailing data: " +
+                file_path);
+        }
+
+        if (X509_STORE_add_cert(store, cert.get()) != 1) {
+            throw std::runtime_error("Failed to add certificate to trust store from file: " + file_path);
+        }
+        ++certs_added;
+    }
+
+    if (certs_added == 0) {
+        throw std::runtime_error("Trust anchor directory contains no certificates: " + dir_path);
+    }
 }
 
 }  // namespace
@@ -91,10 +146,10 @@ void verify_trust_anchor(const std::string& pem_chain, const std::string& anchor
         throw std::runtime_error("Failed to create X509 store");
     }
 
-    const bool is_dir   = std::filesystem::is_directory(anchor_str, ec);
-    const char* ca_file = is_dir ? nullptr : anchor_str.c_str();
-    const char* ca_path = is_dir ? anchor_str.c_str() : nullptr;
-    if (X509_STORE_load_locations(store.get(), ca_file, ca_path) != 1) {
+    const bool is_dir = std::filesystem::is_directory(anchor_str, ec);
+    if (is_dir) {
+        load_ca_directory(store.get(), anchor_str);
+    } else if (X509_STORE_load_locations(store.get(), anchor_str.c_str(), nullptr) != 1) {
         throw std::runtime_error("Failed to load trust anchor from location: " + anchor_str);
     }
 

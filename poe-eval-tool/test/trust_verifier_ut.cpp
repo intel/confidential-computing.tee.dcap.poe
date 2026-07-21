@@ -194,27 +194,136 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_InvalidAnchorPath_Throws) {
         { verify_trust_anchor(pem_chain, "/nonexistent/path/to/anchor.pem", std::time(nullptr)); }, std::runtime_error);
 }
 
-TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchor_Succeeds) {
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorPlainFilename_Succeeds) {
     auto ca_key  = generate_key();
-    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCADir", "TestCADir", 10, true);
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCAPlain", "TestCAPlain", 10, true);
 
     auto leaf_key  = generate_key();
-    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafDir", "TestCADir", 5);
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafPlain", "TestCAPlain", 5);
 
     std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
     std::string ca_pem    = cert_to_pem(ca_cert.get());
 
-    auto ca_dir = tmp_dir / "ca_dir";
+    auto ca_dir = tmp_dir / "ca_dir_plain";
     std::filesystem::create_directories(ca_dir);
 
-    unsigned long hash = X509_subject_name_hash(ca_cert.get());
-    char hash_buf[32];
-    std::snprintf(hash_buf, sizeof(hash_buf), "%08lx", hash);
-
-    auto anchor_path = ca_dir / (std::string(hash_buf) + ".0");
+    auto anchor_path = ca_dir / "root-ca.pem";
     std::ofstream out(anchor_path);
     out << ca_pem;
     out.close();
+
+    EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); });
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorMultipleCertFiles_Succeeds) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCAMulti", "TestCAMulti", 10, true);
+
+    auto other_key  = generate_key();
+    auto other_cert = create_certificate(other_key.get(), nullptr, "UnrelatedCA", "UnrelatedCA", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafMulti", "TestCAMulti", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_multi";
+    std::filesystem::create_directories(ca_dir);
+
+    {
+        std::ofstream out(ca_dir / "root-ca.pem");
+        out << cert_to_pem(ca_cert.get());
+    }
+    {
+        std::ofstream out(ca_dir / "other-ca.pem");
+        out << cert_to_pem(other_cert.get());
+    }
+
+    EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); });
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_EmptyDirectoryAnchor_Throws) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCAEmpty", "TestCAEmpty", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafEmpty", "TestCAEmpty", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_empty";
+    std::filesystem::create_directories(ca_dir);
+
+    EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorGarbageFile_Throws) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCAGarbage", "TestCAGarbage", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafGarbage", "TestCAGarbage", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_garbage";
+    std::filesystem::create_directories(ca_dir);
+
+    {
+        std::ofstream out(ca_dir / "root-ca.pem");
+        out << cert_to_pem(ca_cert.get());
+    }
+    {
+        std::ofstream out(ca_dir / "README.txt");
+        out << "this is not a certificate\n";
+    }
+
+    EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorMultiCertFile_Throws) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCADual", "TestCADual", 10, true);
+
+    auto other_key  = generate_key();
+    auto other_cert = create_certificate(other_key.get(), nullptr, "UnrelatedCADual", "UnrelatedCADual", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafDual", "TestCADual", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_dual_cert_file";
+    std::filesystem::create_directories(ca_dir);
+
+    {
+        // Two concatenated certs in a single file: this should be rejected even though
+        // the first cert is the correct anchor.
+        std::ofstream out(ca_dir / "bundle.pem");
+        out << cert_to_pem(ca_cert.get()) << cert_to_pem(other_cert.get());
+    }
+
+    EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorIgnoresSubdirectory_Succeeds) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCASubdir", "TestCASubdir", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafSubdir", "TestCASubdir", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_subdir";
+    std::filesystem::create_directories(ca_dir);
+
+    {
+        std::ofstream out(ca_dir / "root-ca.pem");
+        out << cert_to_pem(ca_cert.get());
+    }
+    // A nested subdirectory should be ignored, not treated as invalid content.
+    std::filesystem::create_directories(ca_dir / "nested");
 
     EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); });
 }
