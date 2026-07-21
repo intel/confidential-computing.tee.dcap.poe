@@ -18,6 +18,7 @@
 #include "commands/generate.h"
 #include "commands/sign.h"
 #include "constants.h"
+#include "utility.h"
 
 namespace intel::dcap::poe::gen {
 
@@ -28,9 +29,9 @@ ExitCode run_issue(const IssueParams& params) {
         }
     };
 
-    // Resolve output path (default: poe.signed.corim).
+    // Resolve output path (default: <input_basename>.signed.corim.cbor).
     const std::string signed_out = params.outFile.empty()
-        ? std::string{constants::kDefaultSignedCorimFileName}
+        ? default_signed_corim_path_from_input(params.inputFile)
         : params.outFile;
 
     // Resolve the extract input type up front: run_extract requires a concrete

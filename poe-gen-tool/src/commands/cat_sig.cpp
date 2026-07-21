@@ -79,11 +79,10 @@ ExitCode run_cat_sig(const CatSigParams& params) {
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Internal);
     }
-    // Default output path is "<input>.signed.corim" -- a literal suffix
-    // append (not an extension replacement), expressed via fs::path::concat
-    // so the operation is anchored in std::filesystem types.
+    // Default output path: strip the input's extension and append
+    // ".signed.corim.cbor".
     const std::string out_path = params.outFile.empty()
-        ? std::filesystem::path{params.inputFile}.concat(".signed.corim").string()
+        ? default_signed_corim_path_from_input(params.inputFile)
         : params.outFile;
     try {
         atomic_write_file(out_path, sign1_bytes);

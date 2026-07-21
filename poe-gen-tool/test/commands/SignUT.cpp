@@ -91,7 +91,7 @@ TEST_F(SignTest, HappyPath_DefaultOutputPath) {
     p.inputFile = ctx_path.string();
     p.keyFile   = key_path.string();
     ASSERT_EQ(run_sign(p), ExitCode::Success);
-    EXPECT_TRUE(std::filesystem::exists(ctx_path.string() + ".signed.corim"));
+    EXPECT_TRUE(std::filesystem::exists(tmpDir / "x.signed.corim.cbor"));
 }
 
 TEST_F(SignTest, HappyPath_MultiCertX5chain_PreservedInOrder) {

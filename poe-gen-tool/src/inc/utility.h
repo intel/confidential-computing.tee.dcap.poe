@@ -48,4 +48,9 @@ namespace intel::dcap::poe::gen {
 
 [[nodiscard]] std::string iso_utc(std::time_t t);
 
+// Default output path for a final signed CoRIM: strip the input's extension
+// and append ".signed.corim.cbor" (e.g. poe.ctx.cbor -> poe.signed.corim.cbor).
+// Shared by cat-sig, sign, and issue.
+[[nodiscard]] std::string default_signed_corim_path_from_input(const std::string& input_file);
+
 }  // namespace intel::dcap::poe::gen

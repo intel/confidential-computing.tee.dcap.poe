@@ -251,8 +251,8 @@ TEST_F(IssueTest, DefaultOutputName_UsedWhenUnset) {
         StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
         EXPECT_EQ(run_issue(p), ExitCode::Success);
     }
-    const bool out_ok = std::filesystem::exists(
-        tmpDir / std::string(constants::kDefaultSignedCorimFileName));
+    // Default is <input_basename>.signed.corim.cbor.
+    const bool out_ok = std::filesystem::exists(tmpDir / "manifest.signed.corim.cbor");
     std::filesystem::current_path(prev);
     EXPECT_TRUE(out_ok);
 }

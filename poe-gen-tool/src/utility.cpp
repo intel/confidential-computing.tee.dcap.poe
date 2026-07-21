@@ -511,4 +511,14 @@ std::string iso_utc(std::time_t t) {
     return buf;
 }
 
+std::string default_signed_corim_path_from_input(const std::string& input_file) {
+    std::filesystem::path p(input_file);
+    p.replace_extension();
+    if (p.extension() == ".ctx") {
+        p.replace_extension();
+    }
+    p += ".signed.corim.cbor";
+    return p.string();
+}
+
 }  // namespace intel::dcap::poe::gen
