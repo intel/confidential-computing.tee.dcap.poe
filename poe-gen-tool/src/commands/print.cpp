@@ -305,9 +305,11 @@ json build_tbs_model(const std::vector<uint8_t>& bytes) {
 json build_signed_corim_model(const std::vector<uint8_t>& bytes) {
     CborItem loaded = load(bytes, "signed CoRIM");
     cbor_item_t* s1 = loaded.get();
-    // Accept the COSE_Sign1 either bare or tagged (#6.18).
-    if (cbor_isa_tag(s1) && cbor_tag_value(s1) == 18) {
-        s1 = unwrap_tag(s1, 18, "COSE_Sign1");
+    // Accept the COSE_Sign1 either bare or tagged (#6.18). This tool's writer
+    // always tags it, but RFC 9052 permits both forms and print is meant to
+    // inspect any COSE_Sign1, including ones from third-party producers.
+    if (cbor_isa_tag(s1) && cbor_tag_value(s1) == constants::kCoseSign1Tag) {
+        s1 = unwrap_tag(s1, constants::kCoseSign1Tag, "COSE_Sign1");
     }
     cbor_item_t* arr = as_array(s1, "COSE_Sign1");
     if (cbor_array_size(arr) != 4) {

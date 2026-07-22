@@ -27,9 +27,9 @@ public:
     template <typename T>
     std::unique_ptr<Corim<T>> parse_corim_base(const std::vector<uint8_t>& corim_data) {
         auto result = generic_cbor_parser_->parse(corim_data);
-        // COSE_Sign1 is an untagged array in the POE profile (per spec and CorimGenerator.py).
-        // Do NOT call asTag(COSE_Sign1) — the top-level value is the array directly.
-        const auto& cose      = result;
+        // The POE profile wraps COSE_Sign1 in the standard #6.18 tag (RFC 9052
+        // section 2, COSE_Sign1_Tagged).
+        const auto& cose      = result.as_tag(CborTagId::kCoseSign1);
         auto protected_header = generic_cbor_parser_->parse(cose[0].as_bytes());
 
         auto check_crit = [](const CborValue& header) {

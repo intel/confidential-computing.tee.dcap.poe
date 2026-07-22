@@ -70,9 +70,10 @@ TEST_F(SignTest, HappyPath_WritesValidSign1) {
     cbor_load_result lr{};
     CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
     ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
-    ASSERT_TRUE(cbor_isa_array(s1.get()));
-    ASSERT_EQ(cbor_array_size(s1.get()), 4u);
-    auto* arr = cbor_array_handle(s1.get());
+    cbor_item_t* sign1 = unwrap_cose_sign1(s1.get());
+    ASSERT_TRUE(cbor_isa_array(sign1));
+    ASSERT_EQ(cbor_array_size(sign1), 4u);
+    auto* arr = cbor_array_handle(sign1);
     EXPECT_TRUE(cbor_isa_bytestring(arr[0]));
     ASSERT_TRUE(cbor_isa_map(arr[1]));
     EXPECT_TRUE(cbor_isa_bytestring(arr[2]));
@@ -112,9 +113,10 @@ TEST_F(SignTest, HappyPath_MultiCertX5chain_PreservedInOrder) {
     const auto sign1_bytes = read_all(out_path);
     cbor_load_result lr{};
     CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
+    cbor_item_t* sign1 = unwrap_cose_sign1(s1.get());
     auto** chain = cbor_array_handle(
-        cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value);
-    ASSERT_EQ(cbor_array_size(cbor_map_handle(cbor_array_handle(s1.get())[1])[0].value), 2u);
+        cbor_map_handle(cbor_array_handle(sign1)[1])[0].value);
+    ASSERT_EQ(cbor_array_size(cbor_map_handle(cbor_array_handle(sign1)[1])[0].value), 2u);
     const std::vector<uint8_t> c0(cbor_bytestring_handle(chain[0]),
                                   cbor_bytestring_handle(chain[0]) + cbor_bytestring_length(chain[0]));
     const std::vector<uint8_t> c1(cbor_bytestring_handle(chain[1]),
@@ -161,7 +163,7 @@ TEST_F(SignTest, OutputVerifiesAgainstLeafCert) {
     cbor_load_result lr{};
     CborLoaded s1(cbor_load(sign1.data(), sign1.size(), &lr));
     ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
-    auto* arr = cbor_array_handle(s1.get());
+    auto* arr = cbor_array_handle(unwrap_cose_sign1(s1.get()));
     const auto* sp = cbor_bytestring_handle(arr[3]);
     const std::vector<uint8_t> raw_sig(sp, sp + cbor_bytestring_length(arr[3]));
     const auto tbs = compute_tbs(kProt, kPay);

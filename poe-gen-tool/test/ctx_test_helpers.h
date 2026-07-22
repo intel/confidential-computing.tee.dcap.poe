@@ -14,6 +14,7 @@
 #include "cbor_helpers.h"
 #include "constants.h"
 
+#include <gtest/gtest.h>
 #include <openssl/x509.h>
 
 #include <cstddef>
@@ -101,11 +102,23 @@ inline EphemeralCert make_ephemeral_cert(const std::string& cn  = "PoE-Test-Cert
 inline const std::vector<uint8_t> kProt = {0xA1, 0x01, 0x38, 0x22};
 inline const std::vector<uint8_t> kPay  = {0xA0};
 
+// Unwrap the outer #6.18 COSE_Sign1 tag. The writer always emits tagged
+// output, so tests assert on that invariant rather than tolerating bare
+// COSE_Sign1 arrays.
+inline cbor_item_t* unwrap_cose_sign1(cbor_item_t* loaded) {
+    if (!cbor_isa_tag(loaded) || cbor_tag_value(loaded) != constants::kCoseSign1Tag) {
+        ADD_FAILURE() << "expected COSE_Sign1 tagged with #6." << constants::kCoseSign1Tag;
+        return loaded;
+    }
+    return cbor_helpers::tag_item_view(loaded);
+}
+
 // Number of x5chain certs embedded in a serialised COSE_Sign1 blob.
 inline std::size_t x5chain_count(const std::vector<uint8_t>& sign1_bytes) {
     cbor_load_result lr{};
     CborLoaded s1(cbor_load(sign1_bytes.data(), sign1_bytes.size(), &lr));
-    cbor_item_t* unprot = cbor_array_handle(s1.get())[1];
+    cbor_item_t* sign1  = unwrap_cose_sign1(s1.get());
+    cbor_item_t* unprot = cbor_array_handle(sign1)[1];
     cbor_pair* pairs = cbor_map_handle(unprot);
     for (std::size_t i = 0, n = cbor_map_size(unprot); i < n; ++i) {
         if (cbor_isa_uint(pairs[i].key) && cbor_get_int(pairs[i].key) == 33) {

@@ -23,20 +23,25 @@
 ; have no relation to the COSE header label registry. New labels MUST
 ; be added to this schema before being emitted by the generator.
 
-poe-ctx-envelope = #6.1347372387(poe-ctx)
+poe-ctx-envelope = #6.1347372387(poe-ctx-map)
+    ; private self-assigned tag "POEc" (0x504F4563 = ASCII 'POE'+'c' for ctx)
+    ; not IANA-registered, opaque self-ID only
 
-poe-ctx = {
-    1 => uint,             ; ctx-syntax-version (currently 1)
-    2 => tstr,              ; tool-version
-    3 => bstr,              ; payload-bstr — CBOR-encoded #6.501-tagged CoRIM
-    4 => bstr,              ; protected-bstr — CBOR-encoded COSE protected header map
-    5 => x5chain-slot,      ; x5chain (always present, see below)
-  ? 6 => tstr,              ; notes (optional, human-readable diagnostics)
+poe-ctx-map = {
+    &(ctx-syntax-version: 1) => uint,           ; bumps only on incompatible shape changes
+    &(tool-version: 2)       => tstr,           ; diagnostic; semver of the emitting tool
+    &(payload: 3)            => bstr .cbor unsigned-corim-payload,  ; CoRIM payload, encoded once
+    &(protected: 4)          => bstr,           ; COSE protected header, verbatim bytes (MUST NOT be re-encoded)
+    &(x5chain: 5)            => x5chain-deferred / [+ cert-der],
+                                                 ; either the deferred marker, or 1..n certs,
+                                                 ; leaf-first. Mapped to COSE unprotected
+                                                 ; header label 33 (RFC 9360 x5chain).
+  ? &(notes: 6)              => { * tstr => any }
+                                                 ; future-proofing slot; not yet emitted by
+                                                 ; any command; downstream MUST ignore
+                                                 ; unknown keys
 }
 
-; Slot 5 is ALWAYS present, carrying either the DER chain itself or a
-; sentinel `tstr` indicating the chain will be supplied later (e.g. by
-; `cat-sig --x5chain` or a downstream signer). The downstream
-; assembler maps the DER form to COSE unprotected header label 33
-; (RFC 9360 x5chain).
-x5chain-slot = [+ bstr] / "x5chain-deferred"
+x5chain-deferred = "x5chain-deferred"  ; produced when generate was given --pubkey (not --x5chain)
+unsigned-corim-payload = bstr          ; per Appendix A; opaque to the envelope
+cert-der = bstr                        ; X.509 DER; ASN.1/DER well-formedness enforced by the tool, not CDDL

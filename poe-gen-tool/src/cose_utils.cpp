@@ -414,7 +414,8 @@ std::vector<uint8_t> build_cose_sign1(
 
     arr_push(sign1.get(), cbor_bstr(payload_bstr));
     arr_push(sign1.get(), cbor_bstr(raw_sig));
-    return serialize(std::move(sign1));
+    // Wrap in the standard COSE_Sign1_Tagged form (#6.18, RFC 9052 section 2).
+    return serialize(cbor_tag(constants::kCoseSign1Tag, std::move(sign1)));
 }
 
 namespace {

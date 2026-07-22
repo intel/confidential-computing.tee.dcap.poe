@@ -45,6 +45,11 @@ inline constexpr std::size_t kMaxX5ChainEncodedBytes = 10240;
 /// Outer CBOR tag wrapping the ctx envelope. ASCII "POEc" (big-endian).
 inline constexpr std::uint64_t kPoeCtxTag = 1347372387;
 
+/// Outer CBOR tag for the final signed CoRIM: standard COSE_Sign1_Tagged
+/// (RFC 9052 section 2). Emitted by cat-sig/sign/issue and required by
+/// poe-eval-lib's parser.
+inline constexpr std::uint64_t kCoseSign1Tag = 18;
+
 /// Current ctx envelope schema version.
 inline constexpr std::uint64_t kCtxSyntaxVersion = 1;
 
