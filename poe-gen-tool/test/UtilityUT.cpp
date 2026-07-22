@@ -77,37 +77,57 @@ TEST_F(FileIOTest, PM_WrongType_ReturnsNullopt) {
 }
 
 TEST_F(FileIOTest, PM_ValidSinglePackage_ReturnsExpectedJSON) {
-    const std::string piid      = "AABBCCDDEEFF00112233445566778899";
-    const std::string prid      = "11223344556677889900AABBCCDDEEFF";
-    const std::string piidLower = "aabbccddeeff00112233445566778899";
-    const std::string pridLower = "11223344556677889900aabbccddeeff";
-    const auto path             = tmpDir / "valid.hex";
-    writeFile(path, buildMinimalValidPM(piid, prid));
+    // Feed lowercase raw hex in the manifest file itself to prove output
+    // casing is forced to uppercase rather than merely passed through.
+    const std::string piidLowerInput = "aabbccddeeff00112233445566778899";
+    const std::string pridLowerInput = "11223344556677889900aabbccddeeff";
+    const std::string piidUpper      = "AABBCCDDEEFF00112233445566778899";
+    const std::string pridUpper      = "11223344556677889900AABBCCDDEEFF";
+    const auto path                  = tmpDir / "valid.hex";
+    writeFile(path, buildMinimalValidPM(piidLowerInput, pridLowerInput));
 
     const auto result = poe::retrievePIIDAndPRIDsFromPM(path.string());
     ASSERT_TRUE(result.has_value());
     EXPECT_NE(result->find("\"syntaxVersion\" : 1"), std::string::npos);
     EXPECT_NE(result->find("platformInstanceId"), std::string::npos);
     EXPECT_NE(result->find("deviceIds"), std::string::npos);
-    EXPECT_NE(result->find(piidLower), std::string::npos);
-    EXPECT_NE(result->find(pridLower), std::string::npos);
-    EXPECT_EQ(result->find(piid), std::string::npos);
-    EXPECT_EQ(result->find(prid), std::string::npos);
+    EXPECT_NE(result->find(piidUpper), std::string::npos);
+    EXPECT_NE(result->find(pridUpper), std::string::npos);
+    EXPECT_EQ(result->find(piidLowerInput), std::string::npos);
+    EXPECT_EQ(result->find(pridLowerInput), std::string::npos);
 }
 
 TEST_F(FileIOTest, PM_ValidSinglePackage_NoDeviceIds_OmitsDeviceIds) {
-    const std::string piid      = "AABBCCDDEEFF00112233445566778899";
-    const std::string prid      = "11223344556677889900AABBCCDDEEFF";
-    const std::string piidLower = "aabbccddeeff00112233445566778899";
-    const auto path             = tmpDir / "valid_no_deviceids.hex";
-    writeFile(path, buildMinimalValidPM(piid, prid));
+    const std::string piidLowerInput = "aabbccddeeff00112233445566778899";
+    const std::string pridLowerInput = "11223344556677889900aabbccddeeff";
+    const std::string piidUpper      = "AABBCCDDEEFF00112233445566778899";
+    const auto path                  = tmpDir / "valid_no_deviceids.hex";
+    writeFile(path, buildMinimalValidPM(piidLowerInput, pridLowerInput));
 
     const auto result = poe::retrievePIIDAndPRIDsFromPM(path.string(), /*includeDeviceIds=*/false);
     ASSERT_TRUE(result.has_value());
     EXPECT_NE(result->find("\"syntaxVersion\" : 1"), std::string::npos);
     EXPECT_NE(result->find("platformInstanceId"), std::string::npos);
-    EXPECT_NE(result->find(piidLower), std::string::npos);
+    EXPECT_NE(result->find(piidUpper), std::string::npos);
     EXPECT_EQ(result->find("deviceIds"), std::string::npos);
+}
+
+TEST_F(FileIOTest, PM_MixedCaseInput_EmitsUppercaseOutput) {
+    // Input hex parsing must accept mixed-case, and output must still be
+    // forced to canonical uppercase regardless of the source casing.
+    const std::string piidMixed = "AaBbCcDdEeFf00112233445566778899";
+    const std::string pridMixed = "11223344556677889900AaBbCcDdEeFf";
+    const std::string piidUpper = "AABBCCDDEEFF00112233445566778899";
+    const std::string pridUpper = "11223344556677889900AABBCCDDEEFF";
+    const auto path             = tmpDir / "valid_mixed_case.hex";
+    writeFile(path, buildMinimalValidPM(piidMixed, pridMixed));
+
+    const auto result = poe::retrievePIIDAndPRIDsFromPM(path.string());
+    ASSERT_TRUE(result.has_value());
+    EXPECT_NE(result->find(piidUpper), std::string::npos);
+    EXPECT_NE(result->find(pridUpper), std::string::npos);
+    EXPECT_EQ(result->find(piidMixed), std::string::npos);
+    EXPECT_EQ(result->find(pridMixed), std::string::npos);
 }
 
 TEST_F(FileIOTest, PM_NonHexVersionField_ReturnsNullopt) {
@@ -201,7 +221,7 @@ static const char kTestPCKCertPEM[] = "-----BEGIN CERTIFICATE-----\n"
                                       "-----END CERTIFICATE-----\n";
 
 // PIID embedded in kTestPCKCertPEM above.
-static const std::string kTestPIID = "0a0b0c0d0e0f101112131415161718ff";
+static const std::string kTestPIID = "0A0B0C0D0E0F101112131415161718FF";
 
 TEST_F(FileIOTest, Quote_NonExistentFile_ReturnsNullopt) {
     EXPECT_FALSE(poe::retrievePIIDFromQuote((tmpDir / "no_such.dat").string()).has_value());

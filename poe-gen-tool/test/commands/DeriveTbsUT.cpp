@@ -344,7 +344,7 @@ TEST_F(DeriveTbsTest, Locator_EmbeddedChain_EmitsKidAndCn) {
     EXPECT_EQ(rc, ExitCode::Success);
     const std::string out = err.str();
     EXPECT_NE(out.find("signing-key locator:"), std::string::npos);
-    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid, /*upper=*/false)), std::string::npos);
+    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid)), std::string::npos);
     EXPECT_NE(out.find("leaf-cn=\"PoE-Locator-Leaf\""), std::string::npos);
     // make_ephemeral_cert carries no SubjectKeyIdentifier extension.
     EXPECT_EQ(out.find("leaf-ski="), std::string::npos);
@@ -361,7 +361,7 @@ TEST_F(DeriveTbsTest, Locator_EmbeddedChainWithSki_EmitsSki) {
     const uint8_t* ski_data = ASN1_STRING_get0_data(ski);
     const auto ski_len = static_cast<std::size_t>(ASN1_STRING_length(ski));
     const std::string expected_ski =
-        bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len), /*upper=*/false);
+        bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len));
 
     const std::vector<uint8_t> kid(48, 0xCD);
     const auto prot = prot_with_kid(kid);
@@ -400,7 +400,7 @@ TEST_F(DeriveTbsTest, Locator_Deferred_EmitsSupplyChainReminder) {
     }
     EXPECT_EQ(rc, ExitCode::Success);
     const std::string out = err.str();
-    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid, /*upper=*/false)), std::string::npos);
+    EXPECT_NE(out.find("kid=" + bytes_to_hex(kid)), std::string::npos);
     EXPECT_NE(out.find("x5chain-deferred"), std::string::npos);
     EXPECT_NE(out.find("cat-sig --x5chain"), std::string::npos);
     EXPECT_EQ(out.find("leaf-cn="), std::string::npos);

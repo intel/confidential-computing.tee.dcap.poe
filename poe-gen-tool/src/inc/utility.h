@@ -10,9 +10,12 @@
  */
 
 #pragma once
+#include "utils.h"
+
 #include <cstdint>
 #include <ctime>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -44,7 +47,11 @@ namespace intel::dcap::poe::gen {
 // (missing file, wrong type, empty, too large, I/O error).
 [[nodiscard]] std::vector<uint8_t> read_file_bytes(const std::string& path);
 
-[[nodiscard]] std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper);
+// Thin adapter over poe-shared's bytes_to_hex
+[[nodiscard]] inline std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper = true) {
+    return intel::dcap::poe::shared::bytes_to_hex(
+        std::as_bytes(std::span<const uint8_t>(bytes)), upper);
+}
 
 // Default output path for a final signed CoRIM: strip the input's extension
 // and append ".signed.corim.cbor" (e.g. poe.ctx.cbor -> poe.signed.corim.cbor).

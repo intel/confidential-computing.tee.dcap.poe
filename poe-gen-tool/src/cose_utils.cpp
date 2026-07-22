@@ -335,7 +335,7 @@ SigningKeyLocator extract_signing_key_locator(const CtxEnvelope& env) {
 
     if (const std::optional<std::vector<uint8_t>> kid =
             extract_protected_header_kid(env.protected_bstr)) {
-        locator.kidHex = bytes_to_hex(*kid, /*upper=*/false);
+        locator.kidHex = bytes_to_hex(*kid);
     }
 
     const CtxX5Chain x5 = extract_x5chain(env.inner_map);
@@ -356,8 +356,7 @@ SigningKeyLocator extract_signing_key_locator(const CtxEnvelope& env) {
         const uint8_t* ski_data = ASN1_STRING_get0_data(ski);
         const auto ski_len = static_cast<std::size_t>(ASN1_STRING_length(ski));
         locator.leafSubjectKeyIdHex =
-            bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len),
-                         /*upper=*/false);
+            bytes_to_hex(std::vector<uint8_t>(ski_data, ski_data + ski_len));
     }
     return locator;
 }

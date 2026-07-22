@@ -105,7 +105,7 @@ struct PoeOutput {
     /// Platform Instance Identifier extracted and cross-validated between the
     /// CoRIM endorsement and the quote.
     ///
-    /// Represented as lowercase unseparated hex (32 chars for a 16-byte PIID,
+    /// Represented as uppercase unseparated hex (32 chars for a 16-byte PIID,
     /// 64 chars for a 32-byte PIID).
     std::string platformInstanceId;
 

@@ -42,6 +42,31 @@ TEST(CorimEmitterTest, EmitsJsonAndHumanReadableVariants) {
     EXPECT_NE(text_out.find("leaf-CN:"), std::string::npos);
 }
 
+TEST(CorimEmitterTest, EmitsUppercaseKid) {
+    // corim.matched_kid.signed.cbor carries a real multi-byte kid (unlike
+    // corim.well_formed.signed.cbor's single "01" byte, which has no hex
+    // letters to prove casing with).
+    const std::vector<std::byte> matched_kid_corim_signed = test::load_test_data("corim.matched_kid.signed.cbor");
+
+    eval_lib::CorimParser parser;
+    eval_lib::CorimData cd;
+    ASSERT_EQ(
+        parser.parse(std::span<const std::byte>(matched_kid_corim_signed.data(), matched_kid_corim_signed.size()), cd),
+        PoeStatus::OK);
+
+    testing::internal::CaptureStdout();
+    emit_corim_json(cd);
+    const std::string json_out = testing::internal::GetCapturedStdout();
+    EXPECT_NE(json_out.find("\"kid\": \"5A6E8963D6CE3C79B5AB40071A7BB98B1CAEB94806B8161E4345D77A96B2BC231E1B8F5015060ECBB36CC87E1D0FE7E4\""),
+              std::string::npos);
+
+    testing::internal::CaptureStdout();
+    emit_corim_human_readable(cd);
+    const std::string text_out = testing::internal::GetCapturedStdout();
+    EXPECT_NE(text_out.find("5A6E8963D6CE3C79B5AB40071A7BB98B1CAEB94806B8161E4345D77A96B2BC231E1B8F5015060ECBB36CC87E1D0FE7E4"),
+              std::string::npos);
+}
+
 TEST(CorimEmitterTest, MalformedLeafCertThrowsInsteadOfEmittingNA) {
     const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
 

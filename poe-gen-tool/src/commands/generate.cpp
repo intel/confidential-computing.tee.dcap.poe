@@ -296,7 +296,7 @@ ExitCode run_generate(const GenerateParams& params) {
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
-    const std::string piid_hex_upper = bytes_to_hex(platform_ids.piid, /*upper=*/true);
+    const std::string piid_hex_upper = bytes_to_hex(platform_ids.piid);
 
     std::time_t issue_ts = 0;
     std::time_t exp_ts   = 0;
@@ -472,7 +472,7 @@ ExitCode run_generate(const GenerateParams& params) {
         << out_path << '\n'
         << "     signer-name : " << signer_name << '\n'
         << "     owner-name  : " << owner_name  << '\n'
-        << "     kid         : " << bytes_to_hex(kid_bytes, /*upper=*/false)
+        << "     kid         : " << bytes_to_hex(kid_bytes)
         << " (" << kid_bytes.size() << " B, " << kid_src_label << ")\n"
         << "     piid        : " << piid_hex_upper
         << " (" << platform_ids.piid.size() << " B)\n"

@@ -1,6 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/intel/confidential-computing.tee.dcap.poe/poe-eval-tool/schemas/poe-eval-id-owner.schema.json",
+  "title": "Intel(R) Platform Ownership Endorsement Evaluation Tool - id-owner command Output",
+  "description": "JSON output produced by the Intel(R) Platform Ownership Endorsement Evaluation Tool (poe-eval-tool) 'id-owner' command. The id-owner command verifies a signed CoRIM (Platform Ownership Endorsement) against a reference TEE quote and, optionally, a trust anchor, then reports the verified platform owner identity. The output is an envelope: a 'success' object when ownership was verified, or an 'error' object otherwise.",
   "oneOf": [
     {
       "$ref": "#/$defs/success"
@@ -12,6 +14,8 @@
   "$defs": {
     "success": {
       "type": "object",
+      "title": "Platform Ownership Verified",
+      "description": "Result of a successful id-owner evaluation: the CoRIM signature, PIID binding, and (when a trust anchor was supplied) certificate chain all validated successfully.",
       "required": [
         "status",
         "ownerName",
@@ -21,48 +25,92 @@
         "endorsementNotAfter",
         "effectiveNotBefore",
         "effectiveNotAfter",
+        "verificationTimestamp",
         "certChainAnchorVerified"
       ],
       "properties": {
         "status": {
-          "const": "ok"
+          "const": "ok",
+          "description": "Discriminator indicating the id-owner command succeeded and platform ownership was verified."
         },
         "ownerName": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable name of the platform owner, as recorded in the CoRIM endorsement."
         },
         "signerName": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable name of the entity that signed the CoRIM (the owner endorsement issuer)."
         },
         "refreshUri": {
-          "type": "string"
+          "type": "string",
+          "description": "URI at which a refreshed/renewed Platform Ownership Endorsement can be obtained once this one expires or is otherwise no longer valid. Only present when the CoRIM endorsement includes a refresh URI.",
+          "examples": [
+            "https://poe.example.com/refresh"
+          ]
         },
         "platformInstanceId": {
           "type": "string",
-          "pattern": "^[0-9a-fA-F]{32}([0-9a-fA-F]{32})?$"
+          "description": "The Platform Instance ID (PIID) of the platform whose ownership was verified. This is a 16-byte or 32-byte value encoded as a hexadecimal string (32 or 64 characters), matched between the CoRIM endorsement and the reference TEE quote.",
+          "pattern": "^[0-9a-fA-F]{32}([0-9a-fA-F]{32})?$",
+          "examples": [
+            "AABBCCDDEEFF00112233445566778899"
+          ]
         },
         "endorsementNotBefore": {
-          "type": "string"
+          "type": "string",
+          "description": "Start of the CoRIM endorsement's own validity window, as recorded by the signer (RFC 3339 timestamp).",
+          "format": "date-time",
+          "examples": [
+            "2026-01-01T00:00:00Z"
+          ]
         },
         "endorsementNotAfter": {
-          "type": "string"
+          "type": "string",
+          "description": "End of the CoRIM endorsement's own validity window, as recorded by the signer (RFC 3339 timestamp).",
+          "format": "date-time",
+          "examples": [
+            "2026-01-01T00:00:00Z"
+          ]
         },
         "effectiveNotBefore": {
-          "type": "string"
+          "type": "string",
+          "description": "Start of the effective validity window used for this evaluation: the intersection of the CoRIM endorsement's validity window and the signing certificate chain's validity window (RFC 3339 timestamp).",
+          "format": "date-time",
+          "examples": [
+            "2026-01-01T00:00:00Z"
+          ]
         },
         "effectiveNotAfter": {
-          "type": "string"
+          "type": "string",
+          "description": "End of the effective validity window used for this evaluation: the intersection of the CoRIM endorsement's validity window and the signing certificate chain's validity window (RFC 3339 timestamp).",
+          "format": "date-time",
+          "examples": [
+            "2026-01-01T00:00:00Z"
+          ]
+        },
+        "verificationTimestamp": {
+          "type": "string",
+          "description": "The timestamp at which the endorsement's effective validity window was evaluated. Defaults to the current time unless a specific verification timestamp was requested (RFC 3339 timestamp).",
+          "format": "date-time",
+          "examples": [
+            "2026-01-01T00:00:00Z"
+          ]
         },
         "certChainAnchorVerified": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "True if the CoRIM signing certificate chain was validated against a supplied trust anchor. False if no trust anchor was supplied, or if the chain could not be anchored to it."
         },
         "signingCertChainPem": {
-          "type": "string"
+          "type": "string",
+          "description": "The CoRIM signing certificate chain (from signer certificate to anchor), concatenated as PEM-encoded certificates. Omitted when the caller requested no certificate chain output."
         }
       },
       "additionalProperties": false
     },
     "error": {
       "type": "object",
+      "title": "Platform Ownership Verification Failed",
+      "description": "Result of an id-owner evaluation that did not succeed: an input, operational, policy, or internal failure occurred before ownership could be verified.",
       "required": [
         "status",
         "error",
@@ -72,9 +120,11 @@
       ],
       "properties": {
         "status": {
-          "const": "error"
+          "const": "error",
+          "description": "Discriminator indicating the id-owner command failed."
         },
         "error": {
+          "description": "Machine-readable error code identifying the specific failure reason.",
           "enum": [
             "ERROR_INVALID_ARGUMENT",
             "ERROR_CORIM_PARSE_FAILED",
@@ -95,9 +145,11 @@
           ]
         },
         "errorCode": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Numeric exit/status code corresponding to 'error', suitable for scripting. Negative for all failure cases."
         },
         "errorClass": {
+          "description": "Broad category of the failure, useful for coarse-grained handling.",
           "enum": [
             "input",
             "operational",
@@ -106,7 +158,8 @@
           ]
         },
         "message": {
-          "type": "string"
+          "type": "string",
+          "description": "Human-readable message describing the failure in more detail."
         }
       },
       "additionalProperties": true

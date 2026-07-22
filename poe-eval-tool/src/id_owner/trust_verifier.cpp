@@ -61,7 +61,7 @@ namespace {
     if (X509_digest(cert, EVP_sha256(), md, &md_len) != 1) {
         throw std::runtime_error("Failed to compute SHA-256 fingerprint of certificate");
     }
-    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len), true);
+    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len));
 }
 
 // Parses a "CAdir" trust anchor directory by reading every regular file. Non-regular

@@ -97,7 +97,7 @@ ParsedSequence parse_sequence_of_pairs(const STACK_OF(ASN1_TYPE) * stack) {
 }
 
 std::string extract_octet_string_as_hex(const ASN1_TYPE* val_entry, std::string_view field_name,
-                                        bool uppercase = false) {
+                                        bool uppercase = true) {
     if (!val_entry || val_entry->type != V_ASN1_OCTET_STRING) {
         poe_throw_error<SgxExtensionMalformedException>("{} value entry is not an OCTET STRING", field_name);
     }

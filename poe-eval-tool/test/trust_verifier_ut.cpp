@@ -17,6 +17,7 @@
 #include <openssl/x509.h>
 #include <openssl/x509v3.h>
 
+#include <cctype>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -110,7 +111,7 @@ std::string get_fingerprint(X509* cert) {
     if (X509_digest(cert, EVP_sha256(), md, &md_len) != 1) {
         throw std::runtime_error("X509_digest failed");
     }
-    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len), true);
+    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len));
 }
 
 class TrustVerifierUT : public ::testing::Test {
@@ -125,6 +126,20 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_FingerprintMatch_Succeeds) {
     auto cert       = create_certificate(key.get(), nullptr, "TestCert", "TestCert", 10);
     std::string pem = cert_to_pem(cert.get());
     std::string fp  = get_fingerprint(cert.get());
+
+    EXPECT_NO_THROW({ verify_trust_anchor(pem, fp, std::time(nullptr)); });
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_MixedCaseFingerprintMatch_Succeeds) {
+    auto key        = generate_key();
+    auto cert       = create_certificate(key.get(), nullptr, "TestCert", "TestCert", 10);
+    std::string pem = cert_to_pem(cert.get());
+    std::string fp  = get_fingerprint(cert.get());
+    // Alternate case per character (rather than lowercasing uniformly) so this
+    // actually proves mixed-case input, not just all-lowercase input.
+    for (std::size_t i = 0; i < fp.size(); ++i) {
+        fp[i] = (i % 2 == 0) ? static_cast<char>(std::tolower(static_cast<unsigned char>(fp[i]))) : fp[i];
+    }
 
     EXPECT_NO_THROW({ verify_trust_anchor(pem, fp, std::time(nullptr)); });
 }

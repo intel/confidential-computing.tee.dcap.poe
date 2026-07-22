@@ -92,13 +92,13 @@ bool caseInsensitiveCompare(char a, char b) {
     return tolower(static_cast<unsigned char>(a)) == tolower(static_cast<unsigned char>(b));
 }
 
-std::string toLowercase(std::string s) {
+std::string toUppercase(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return std::tolower(c); });
+                   [](unsigned char c) { return std::toupper(c); });
     return s;
 }
 
-std::string extractLowerHexField(std::string_view buf,
+std::string extractUpperHexField(std::string_view buf,
                                  std::size_t hexOffset,
                                  std::size_t byteLength) {
     const std::size_t hexLength = byteLength * 2;
@@ -115,7 +115,7 @@ std::string extractLowerHexField(std::string_view buf,
             throw std::invalid_argument("non-hex character in hex field");
         }
     }
-    return toLowercase(std::string(field));
+    return toUppercase(std::string(field));
 }
 
 size_t findIgnoreCase(std::string_view str, std::string_view sub) {
@@ -198,7 +198,7 @@ std::optional<std::string> getExtension(std::string_view pckCert) {
         }
 
         std::ostringstream oss;
-        oss << "{\"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ", \"platformInstanceId\" : \"" << toLowercase(sgx_exts.platformInstanceId) << "\"}";
+        oss << "{\"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ", \"platformInstanceId\" : \"" << toUppercase(sgx_exts.platformInstanceId) << "\"}";
         return oss.str();
     } catch (const SgxExtensionAbsentException&) {
         std::cerr << "ERROR: SGX Extension subtree not found.\n";
@@ -400,7 +400,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
 
     std::ostringstream oss;
     oss << "{\n  \"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ",\n  \"platformInstanceId\" : \"";
-    oss << extractLowerHexField(fileBuffer, pos + HEADER_LENGTH * 2, PIID_LENGTH)
+    oss << extractUpperHexField(fileBuffer, pos + HEADER_LENGTH * 2, PIID_LENGTH)
         << "\"";
 
     std::string numberOfPackagesString = fileBuffer.substr(
@@ -434,7 +434,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
         }
         // the first PRID
         oss << "  \"deviceIds\" : [\""
-            << extractLowerHexField(fileBuffer, pos + FIRST_PRID_OFFSET_IN_PM * 2, PRID_LENGTH)
+            << extractUpperHexField(fileBuffer, pos + FIRST_PRID_OFFSET_IN_PM * 2, PRID_LENGTH)
             << "\"";
         for (std::size_t count = 1; count < numberOfPackages; ++count) {
             if (fileBuffer.length() < pos + PRID_OFFSET_IN_PM * 2 + PRID_LENGTH * 2 * count) {
@@ -443,7 +443,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
                 return std::nullopt;
             }
             oss << ", \""
-                << extractLowerHexField(fileBuffer,
+                << extractUpperHexField(fileBuffer,
                                         pos + PRID_OFFSET_IN_PM * 2 + PRID_LENGTH * 2 * (count - 1),
                                         PRID_LENGTH)
                 << "\"";
@@ -486,19 +486,6 @@ std::vector<uint8_t> read_file_bytes(const std::string& path) {
         throw std::runtime_error("failed to read file: " + path);
     }
     return buf;
-}
-
-std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper) {
-    static constexpr char hex_upper[] = "0123456789ABCDEF";
-    static constexpr char hex_lower[] = "0123456789abcdef";
-    const char* hex = upper ? hex_upper : hex_lower;
-    std::string out;
-    out.reserve(bytes.size() * 2);
-    for (uint8_t b : bytes) {
-        out.push_back(hex[(b >> 4) & 0xF]);
-        out.push_back(hex[b & 0xF]);
-    }
-    return out;
 }
 
 std::string default_signed_corim_path_from_input(const std::string& input_file) {

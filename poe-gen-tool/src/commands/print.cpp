@@ -43,7 +43,7 @@ namespace shared = intel::dcap::poe::shared;
 
 // Re-encode a hex string as uppercase, unseparated hex (validates via bytes).
 std::string hex_upper(std::string_view hex) {
-    return bytes_to_hex(hex_to_bytes(hex), /*upper=*/true);
+    return bytes_to_hex(hex_to_bytes(hex));
 }
 
 std::string alg_name(int64_t alg) {
@@ -77,7 +77,7 @@ json decode_protected(const std::vector<uint8_t>& bytes) {
         }
     }
     if (cbor_item_t* kid = map_get(map, 4)) {
-        out["kid"] = bytes_to_hex(as_bstr(kid, "kid"), /*upper=*/false);
+        out["kid"] = bytes_to_hex(as_bstr(kid, "kid"));
     }
     if (cbor_item_t* cwt = map_get(map, 15)) {
         cbor_item_t* claims = as_map(cwt, "CWT-Claims");
@@ -121,7 +121,7 @@ json decode_corim_payload(const std::vector<uint8_t>& bytes) {
     json out = json::object();
 
     if (cbor_item_t* id = map_get(corim, 0)) {
-        out["corimId"] = bytes_to_hex(as_bstr(id, "corim-id"), /*upper=*/false);
+        out["corimId"] = bytes_to_hex(as_bstr(id, "corim-id"));
     }
     if (cbor_item_t* profile = map_get(corim, 3)) {
         out["profile"] = as_tstr(profile, "profile");
@@ -151,8 +151,7 @@ json decode_corim_payload(const std::vector<uint8_t>& bytes) {
 
         if (cbor_item_t* piid = measurement_value(triples, /* conditions */ 0, -101,
                                                   "platform-instance-id")) {
-            out["platformInstanceId"] = bytes_to_hex(as_bstr(piid, "platform-instance-id"),
-                                               /*upper=*/true);
+            out["platformInstanceId"] = bytes_to_hex(as_bstr(piid, "platform-instance-id"));
         }
         if (cbor_item_t* owner = measurement_value(triples, /* endorsements */ 1, -401,
                                                    "owner-name")) {
@@ -221,7 +220,7 @@ json build_identifiers_model(const std::vector<uint8_t>& bytes, const std::strin
             throw std::runtime_error("'" + path + "': 'syntaxVersion' must be an integer");
         out["syntaxVersion"] = sv.get<int>();
     }
-    out["platformInstanceId"] = bytes_to_hex(piid, /*upper=*/true);
+    out["platformInstanceId"] = bytes_to_hex(piid);
     if (doc.contains("deviceIds")) {
         if (!doc.at("deviceIds").is_array())
             throw std::runtime_error("'" + path + "': 'deviceIds' must be an array");

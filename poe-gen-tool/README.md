@@ -47,7 +47,7 @@ Examples:
   poe-gen-tool extract    --type pck_cert  pck_cert.pem
   poe-gen-tool extract    --type quote     quote.dat
   poe-gen-tool generate   --signer-name "Intel Corp" --owner "ACME" \
-                          --kid 000102...2e2f --out poe.ctx.cbor platform_identifiers.json
+                          --kid 000102...2E2F --out poe.ctx.cbor platform_identifiers.json
   poe-gen-tool derive-tbs --out poe.tbs.bin poe.ctx.cbor
   poe-gen-tool cat-sig    --sig poe.sig.bin --out poe.signed.corim poe.ctx.cbor
   poe-gen-tool sign       --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor
@@ -123,7 +123,7 @@ Input:
 
 Examples:
   poe-gen-tool generate --signer-name "Intel Corp" --owner "ACME" \
-                        --kid 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f \
+                        --kid 000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F \
                         --out poe.ctx.cbor platform_identifiers.json
 
   poe-gen-tool generate --config gen.yml platform_identifiers.json
@@ -158,7 +158,7 @@ following keys (all optional; any field can be overridden on the CLI):
 ```yaml
 signer_name:      "Intel Corp"
 owner:            "ACME Owner"
-kid:              "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"  # 96 hex chars (SHA-384 of the signing key)
+kid:              "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F"  # 96 hex chars (SHA-384 of the signing key)
 validity_days:    365                                # optional, in (0, 36500]; default 365
 distribution_url: "https://example.com/corim"        # optional; omitted from the COSE protected header when unset
 
@@ -467,7 +467,7 @@ Result for extraction from PCK Certificate or SGX/TD Quote:
 ```json
 {
   "syntaxVersion": 1,
-  "platformInstanceId": "0a0b0c0d0e0f101112131415161718ff"
+  "platformInstanceId": "0A0B0C0D0E0F101112131415161718FF"
 }
 ```
 
@@ -476,10 +476,10 @@ Result for extraction from Platform Manifest:
 ```json
 {
   "syntaxVersion": 1,
-  "platformInstanceId": "0a0b0c0d0e0f101112131415161718ff",
+  "platformInstanceId": "0A0B0C0D0E0F101112131415161718FF",
   "deviceIds": [
-    "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-    "b2c3d4e5f6071829304a5b6c7d8e9fa0"
+    "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+    "B2C3D4E5F6071829304A5B6C7D8E9FA0"
   ]
 }
 ```

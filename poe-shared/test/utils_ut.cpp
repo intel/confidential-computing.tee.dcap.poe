@@ -28,8 +28,8 @@ TEST(BytesToHexTest, FormatsLowercaseAndUppercase) {
         std::byte{0xFF},
     };
 
-    EXPECT_EQ(bytes_to_hex(bytes), "000fa5ff");
-    EXPECT_EQ(bytes_to_hex(bytes, true), "000FA5FF");
+    EXPECT_EQ(bytes_to_hex(bytes), "000FA5FF");
+    EXPECT_EQ(bytes_to_hex(bytes, false), "000fa5ff");
 }
 
 }  // namespace intel::dcap::poe::shared

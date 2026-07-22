@@ -15,6 +15,6 @@ namespace intel::dcap::poe::shared {
  * Conversion of a binary span to a hexadecimal string.
  * Supports uppercase or lowercase output.
  */
-[[nodiscard]] std::string bytes_to_hex(std::span<const std::byte> bytes, bool uppercase = false);
+[[nodiscard]] std::string bytes_to_hex(std::span<const std::byte> bytes, bool uppercase = true);
 
 }  // namespace intel::dcap::poe::shared
