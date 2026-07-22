@@ -16,9 +16,11 @@
 #include "poe_config.h"
 #include "utility.h"
 #include "utils.h"
+#include "rfc3339.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <iostream>
@@ -97,6 +99,11 @@ ExitCode run_generate(const GenerateParams& params) {
     using cbor_helpers::cbor_u;
     using cbor_helpers::map_add;
     using cbor_helpers::serialize;
+
+    // std::time_t -> RFC 3339 string, via the shared parser/formatter.
+    const auto to_rfc3339 = [](std::time_t t) {
+        return shared::format_rfc3339(std::chrono::system_clock::from_time_t(t));
+    };
 
 
     // Distinguish an explicit --config from the resolved default so that
@@ -299,7 +306,7 @@ ExitCode run_generate(const GenerateParams& params) {
             : cfg.endorsement.notBefore.value_or(std::string{});
         issue_ts = not_before.empty()
             ? std::time(nullptr)
-            : shared::parse_iso_date(not_before);
+            : std::chrono::system_clock::to_time_t(shared::parse_rfc3339(not_before));
 
         auto from_lifetime = [&](int days, const char* source) -> ExitCode {
             if (days <= 0 || days > constants::kMaxValidityDays) {
@@ -314,14 +321,14 @@ ExitCode run_generate(const GenerateParams& params) {
         };
 
         if (!params.notAfter.empty()) {
-            exp_ts = shared::parse_iso_date(params.notAfter);
+            exp_ts = std::chrono::system_clock::to_time_t(shared::parse_rfc3339(params.notAfter));
         } else if (params.lifetimeDaysSet) {
             if (auto rc = from_lifetime(params.lifetimeDays, "--lifetime-days");
                 rc != ExitCode::Success) {
                 return rc;
             }
         } else if (cfg.endorsement.notAfter.has_value()) {
-            exp_ts = shared::parse_iso_date(*cfg.endorsement.notAfter);
+            exp_ts = std::chrono::system_clock::to_time_t(shared::parse_rfc3339(*cfg.endorsement.notAfter));
         } else if (cfg.endorsement.lifetimeDays.has_value()) {
             if (auto rc = from_lifetime(*cfg.endorsement.lifetimeDays,
                                         "endorsement.lifetime-days");
@@ -349,10 +356,10 @@ ExitCode run_generate(const GenerateParams& params) {
             (exp_ts   < chain_window->notBefore);
         if (disjoint) {
             std::cerr << "[ERROR]: rim-validity (["
-                      << iso_utc(issue_ts) << ", " << iso_utc(exp_ts)
+                      << to_rfc3339(issue_ts) << ", " << to_rfc3339(exp_ts)
                       << "]) is entirely disjoint from chain-validity (["
-                      << iso_utc(chain_window->notBefore) << ", "
-                      << iso_utc(chain_window->notAfter)
+                      << to_rfc3339(chain_window->notBefore) << ", "
+                      << to_rfc3339(chain_window->notAfter)
                       << "]); the resulting POE would never verify\n";
             return ExitCode::Input;
         }
@@ -365,16 +372,16 @@ ExitCode run_generate(const GenerateParams& params) {
                 std::cerr << "[ERROR]: rim-validity extends past chain-validity"
                              " and --allow-validity-exceeds-chain=no is set\n";
                 if (exceeds_past_end) {
-                    std::cerr << "        notAfter " << iso_utc(exp_ts)
+                    std::cerr << "        notAfter " << to_rfc3339(exp_ts)
                               << " > chain notAfter "
-                              << iso_utc(chain_window->notAfter)
+                              << to_rfc3339(chain_window->notAfter)
                               << " (limiting cert: "
                               << chain_window->limitingNotAfterSubject << ")\n";
                 }
                 if (starts_before_chain) {
-                    std::cerr << "        notBefore " << iso_utc(issue_ts)
+                    std::cerr << "        notBefore " << to_rfc3339(issue_ts)
                               << " < chain notBefore "
-                              << iso_utc(chain_window->notBefore)
+                              << to_rfc3339(chain_window->notBefore)
                               << " (limiting cert: "
                               << chain_window->limitingNotBeforeSubject << ")\n";
                 }
@@ -469,8 +476,8 @@ ExitCode run_generate(const GenerateParams& params) {
         << " (" << kid_bytes.size() << " B, " << kid_src_label << ")\n"
         << "     piid        : " << piid_hex_upper
         << " (" << platform_ids.piid.size() << " B)\n"
-        << "     not-before  : " << iso_utc(issue_ts) << '\n'
-        << "     not-after   : " << iso_utc(exp_ts)   << '\n'
+        << "     not-before  : " << to_rfc3339(issue_ts) << '\n'
+        << "     not-after   : " << to_rfc3339(exp_ts)   << '\n'
         << "     refresh-uri : "
         << (refresh_uri.empty() ? "<none>" : refresh_uri) << '\n'
         << "     x5chain     : "

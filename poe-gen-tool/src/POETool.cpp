@@ -83,9 +83,9 @@ cxxopts::Options create_generate_options() {
          cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
-        ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
+        ("not-before",       "Endorsement start (RFC 3339, e.g. 2026-01-01T00:00:00Z; default: invocation wall-clock)",
          cxxopts::value<std::string>())
-        ("not-after",        "Endorsement end (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; XOR --lifetime-days)",
+        ("not-after",        "Endorsement end (RFC 3339, e.g. 2027-01-01T00:00:00Z; XOR --lifetime-days)",
          cxxopts::value<std::string>())
         ("lifetime-days",    "Endorsement lifetime in days from not-before (XOR --not-after)",
          cxxopts::value<int>())
@@ -425,9 +425,9 @@ cxxopts::Options create_prepare_options() {
          cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
-        ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
+        ("not-before",       "Endorsement start (RFC 3339, e.g. 2026-01-01T00:00:00Z; default: invocation wall-clock)",
          cxxopts::value<std::string>())
-        ("not-after",        "Endorsement end (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; XOR --lifetime-days)",
+        ("not-after",        "Endorsement end (RFC 3339, e.g. 2027-01-01T00:00:00Z; XOR --lifetime-days)",
          cxxopts::value<std::string>())
         ("lifetime-days",    "Endorsement lifetime in days from not-before (XOR --not-after)",
          cxxopts::value<int>())
@@ -485,9 +485,9 @@ cxxopts::Options create_issue_options() {
          cxxopts::value<bool>()->default_value("false"))
         ("strip-root",       "Drop trailing self-signed root cert from the embedded x5chain",
          cxxopts::value<bool>()->default_value("false"))
-        ("not-before",       "Endorsement start (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; default: invocation wall-clock)",
+        ("not-before",       "Endorsement start (RFC 3339, e.g. 2026-01-01T00:00:00Z; default: invocation wall-clock)",
          cxxopts::value<std::string>())
-        ("not-after",        "Endorsement end (YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ; XOR --lifetime-days)",
+        ("not-after",        "Endorsement end (RFC 3339, e.g. 2027-01-01T00:00:00Z; XOR --lifetime-days)",
          cxxopts::value<std::string>())
         ("lifetime-days",    "Endorsement lifetime in days from not-before (XOR --not-after)",
          cxxopts::value<int>())

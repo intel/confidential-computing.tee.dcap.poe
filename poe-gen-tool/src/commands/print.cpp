@@ -12,12 +12,14 @@
 #include "inc/utility.h"
 #include "openssl_utils.h"
 #include "platform_ids.h"
+#include "rfc3339.h"
 
 #include <cbor.h>
 #include <nlohmann/json.hpp>
 #include <openssl/x509.h>
 
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <ctime>
 #include <exception>
@@ -43,10 +45,6 @@ namespace shared = intel::dcap::poe::shared;
 std::string hex_upper(std::string_view hex) {
     return bytes_to_hex(hex_to_bytes(hex), /*upper=*/true);
 }
-
-// Timestamps are formatted via the shared intel::dcap::poe::gen::iso_utc() from
-// inc/utility.h (reachable here by unqualified lookup), so every mode formats
-// them identically and the POSIX-only gmtime_r stays behind one portable wrapper.
 
 std::string alg_name(int64_t alg) {
     return alg == -35 ? "ES384" : "alg(" + std::to_string(alg) + ")";
@@ -132,10 +130,12 @@ json decode_corim_payload(const std::vector<uint8_t>& bytes) {
         cbor_item_t* vm = as_map(validity, "rim-validity");
         json rv = json::object();
         if (cbor_item_t* nb = map_get(vm, 0)) {
-            rv["notBefore"] = iso_utc(as_epoch_time(nb, "rim-validity not-before"));
+            rv["notBefore"] = shared::format_rfc3339(std::chrono::system_clock::from_time_t(
+                as_epoch_time(nb, "rim-validity not-before")));
         }
         if (cbor_item_t* na = map_get(vm, 1)) {
-            rv["notAfter"] = iso_utc(as_epoch_time(na, "rim-validity not-after"));
+            rv["notAfter"] = shared::format_rfc3339(std::chrono::system_clock::from_time_t(
+                as_epoch_time(na, "rim-validity not-after")));
         }
         out["rimValidity"] = std::move(rv);
     }

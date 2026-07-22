@@ -61,8 +61,8 @@ TEST(GenerateParseTest, GenerateAllFlags_Parsed) {
         "--signer-name",   "Intel Corp",
         "--owner-name",    "My Owner",
         "--kid",           "key-001",
-        "--not-before",    "2026-01-01",
-        "--not-after",     "2027-01-01",
+        "--not-before",    "2026-01-01T00:00:00Z",
+        "--not-after",     "2027-01-01T00:00:00Z",
         "--refresh-uri",   "https://example.com/corim",
         "--out",           "out.cbor",
         "--config",        "custom.yml",
@@ -76,8 +76,8 @@ TEST(GenerateParseTest, GenerateAllFlags_Parsed) {
     EXPECT_EQ(opts.generate.signerName,    "Intel Corp");
     EXPECT_EQ(opts.generate.ownerName,     "My Owner");
     EXPECT_EQ(opts.generate.kid,           "key-001");
-    EXPECT_EQ(opts.generate.notBefore,     "2026-01-01");
-    EXPECT_EQ(opts.generate.notAfter,      "2027-01-01");
+    EXPECT_EQ(opts.generate.notBefore,     "2026-01-01T00:00:00Z");
+    EXPECT_EQ(opts.generate.notAfter,      "2027-01-01T00:00:00Z");
     EXPECT_EQ(opts.generate.refreshUri,    "https://example.com/corim");
     EXPECT_EQ(opts.generate.configFile,    "custom.yml");
 }
@@ -370,8 +370,8 @@ TEST_F(GenerateTest, ExpirationBeforeIssue_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    gp.notBefore  = "2027-01-01";
-    gp.notAfter   = "2026-01-01";
+    gp.notBefore  = "2027-01-01T00:00:00Z";
+    gp.notAfter   = "2026-01-01T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
@@ -382,8 +382,8 @@ TEST_F(GenerateTest, ExpirationEqualsIssue_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    gp.notBefore  = "2026-01-01";
-    gp.notAfter   = "2026-01-01";
+    gp.notBefore  = "2026-01-01T00:00:00Z";
+    gp.notAfter   = "2026-01-01T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
@@ -405,7 +405,7 @@ TEST_F(GenerateTest, NotAfterAndLifetimeDays_SameTier_Fails) {
     gp.inputFile      = ids_path;
     gp.configFile     = cfg_path;
     gp.outFile        = (tmpDir / "out.cbor").string();
-    gp.notAfter       = "2027-01-01";
+    gp.notAfter       = "2027-01-01T00:00:00Z";
     gp.lifetimeDays   = 30;
     gp.lifetimeDaysSet = true;
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
@@ -456,8 +456,8 @@ TEST_F(GenerateTest, NotAfter_Only_Accepted) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    gp.notBefore  = "2026-01-01";
-    gp.notAfter   = "2026-06-01";
+    gp.notBefore  = "2026-01-01T00:00:00Z";
+    gp.notAfter   = "2026-06-01T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
@@ -468,7 +468,7 @@ TEST_F(GenerateTest, NotBeforeFeb31_ReturnsError) {
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
-    gp.notBefore  = "2026-02-31";
+    gp.notBefore  = "2026-02-31T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
@@ -525,8 +525,8 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     gp.signerName  = "Spec Signer";
     gp.ownerName   = "Spec Owner";
     gp.refreshUri  = "https://example.com/d";
-    gp.notBefore   = "2026-01-01";
-    gp.notAfter    = "2027-01-01";
+    gp.notBefore   = "2026-01-01T00:00:00Z";
+    gp.notAfter    = "2027-01-01T00:00:00Z";
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
@@ -679,8 +679,8 @@ TEST_F(GenerateTest, OutputCbor_TagIdIsDeterministic) {
         gp.inputFile = ids_path;
         gp.configFile = cfg_path;
         gp.outFile    = out_path;
-        gp.notBefore  = "2026-01-01";
-        gp.notAfter   = "2027-01-01";
+        gp.notBefore  = "2026-01-01T00:00:00Z";
+        gp.notAfter   = "2027-01-01T00:00:00Z";
         EXPECT_EQ(run_generate(gp), ExitCode::Success);
         std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
         if (!ifs.good()) {
@@ -1074,8 +1074,8 @@ TEST_F(SignerResolutionTest, RimValidityDisjointFromChain_Refuses) {
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
-    gp.notBefore   = "2020-01-01";
-    gp.notAfter    = "2020-12-31";
+    gp.notBefore   = "2020-01-01T00:00:00Z";
+    gp.notAfter    = "2020-12-31T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 

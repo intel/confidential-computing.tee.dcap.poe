@@ -9,7 +9,7 @@
 
 #include "openssl_utils.h"
 #include "utils.h"
-#include "format.h"
+#include "rfc3339.h"
 
 #include "poe_corim_parser.h"
 
@@ -62,8 +62,8 @@ void emit_corim_json(const eval_lib::CorimData& cd) {
         {"signerName", cd.signerName},
         {"leafCN", prep.leafCn},
         {"debug", prep.leafIsDebug},
-        {"endorsementNotBefore", shared::format_utc_timestamp(cd.issuedAt)},
-        {"endorsementNotAfter", shared::format_utc_timestamp(cd.expiresAt)},
+        {"endorsementNotBefore", shared::format_rfc3339(cd.issuedAt)},
+        {"endorsementNotAfter", shared::format_rfc3339(cd.expiresAt)},
         {"ownerName", cd.ownerName},
         {"platformInstanceId", cd.platformInstanceId}
     };
@@ -83,8 +83,8 @@ void emit_corim_human_readable(const eval_lib::CorimData& cd) {
         {"signer-name", cd.signerName},
         {"leaf-CN", prep.leafCn},
         {"endorsement-validity", {
-            {"not-before", shared::format_utc_timestamp(cd.issuedAt)},
-            {"not-after", shared::format_utc_timestamp(cd.expiresAt)}
+            {"not-before", shared::format_rfc3339(cd.issuedAt)},
+            {"not-after", shared::format_rfc3339(cd.expiresAt)}
         }},
         {"CoMID payload", {
             {"ownerName", cd.ownerName},

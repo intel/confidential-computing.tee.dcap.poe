@@ -22,7 +22,6 @@
 #include <sstream>
 #include <type_traits>
 #include <utility>
-#include <chrono>
 
 namespace intel::dcap::poe::shared {
 
@@ -90,7 +89,5 @@ std::string format(std::string_view fmt, Args&&... args) {
     detail::format_impl(fmt, oss, last_pos, std::forward<Args>(args)...);
     return oss.str();
 }
-
-std::string format_utc_timestamp(std::chrono::system_clock::time_point tp);
 
 }  // namespace intel::dcap::poe::shared

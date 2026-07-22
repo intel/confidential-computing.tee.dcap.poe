@@ -28,7 +28,8 @@ namespace {
         ("r,reference-quote", "Path to TEE Quote file",        cxxopts::value<std::string>(), "<file>")
         ("A,poe-trust-anchor", "Trust material (PEM file, fingerprint, CAdir)",
             cxxopts::value<std::string>(), "<cert|fingerprint|dir>")
-        ("T,verification-timestamp", "RFC 3339 timestamp to evaluate against", cxxopts::value<std::string>(), "<ts>")
+        ("T,verification-timestamp", "RFC 3339 timestamp to evaluate against, e.g. 2026-01-01T00:00:00Z",
+            cxxopts::value<std::string>(), "<ts>")
         ("o,cert-out", "Write signing certificate chain (PEM) to file", cxxopts::value<std::string>(), "<file>")
         ("no-chain-out", "Suppress signing certificate chain output")
         ("j,json", "Emit single machine-readable JSON object on stdout")
@@ -50,7 +51,8 @@ void show_id_owner_usage(std::ostream& os) {
        << "  -p, --poe <file>                 Path to signed POE CoRIM file\n"
        << "  -r, --reference-quote <file>     Path to TEE Quote file\n"
        << "  -A, --poe-trust-anchor <value>   Trust material (PEM file, fingerprint, CAdir)\n"
-       << "  -T, --verification-timestamp <ts>  RFC 3339 timestamp to evaluate against\n"
+       << "  -T, --verification-timestamp <ts>  RFC 3339 timestamp to evaluate against,\n"
+       << "                                      e.g. 2026-01-01T00:00:00Z\n"
        << "  -o, --cert-out <file>            Write signing certificate chain (PEM) to file\n"
        << "      --no-chain-out               Suppress signing certificate chain output\n"
        << "      --no-check-kid               Disable verification of key identifier (kid) against signing public key\n"

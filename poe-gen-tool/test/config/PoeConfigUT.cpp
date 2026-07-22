@@ -53,7 +53,7 @@ TEST_F(PoeConfigTest, FullConfig_ParsedIntoSections) {
         "  kid: deadbeef\n"
         "endorsement:\n"
         "  owner-name: My Owner\n"
-        "  not-before: \"2026-01-01\"\n"
+        "  not-before: \"2026-01-01T00:00:00Z\"\n"
         "  lifetime-days: 730\n"
         "  refresh-uri: https://example.com/{PIID}\n"
         "sign:\n"
@@ -70,7 +70,7 @@ TEST_F(PoeConfigTest, FullConfig_ParsedIntoSections) {
     EXPECT_EQ(cfg.signer.name.value_or(""), "Intel Corporation");
     EXPECT_EQ(cfg.signer.kid, "deadbeef");
     EXPECT_EQ(cfg.endorsement.ownerName.value_or(""), "My Owner");
-    EXPECT_EQ(cfg.endorsement.notBefore.value_or(""), "2026-01-01");
+    EXPECT_EQ(cfg.endorsement.notBefore.value_or(""), "2026-01-01T00:00:00Z");
     ASSERT_TRUE(cfg.endorsement.lifetimeDays.has_value());
     EXPECT_EQ(*cfg.endorsement.lifetimeDays, 730);
     EXPECT_EQ(cfg.endorsement.refreshUri.value_or(""),
@@ -153,7 +153,7 @@ TEST_F(PoeConfigTest, LifetimeDaysAndNotAfter_MutuallyExclusive) {
         load_poe_config(write("config-schema-version: 1\n"
                               "endorsement:\n"
                               "  lifetime-days: 30\n"
-                              "  not-after: \"2027-01-01\"\n")),
+                              "  not-after: \"2027-01-01T00:00:00Z\"\n")),
         std::runtime_error);
 }
 

@@ -6,7 +6,7 @@
 
 #include "id_owner/output.h"
 #include "output_emitter.h"
-#include "format.h"
+#include "rfc3339.h"
 
 #include <nlohmann/json.hpp>
 
@@ -24,11 +24,11 @@ void emit_json(const PoeOutput& output, std::chrono::system_clock::time_point ve
         {"ownerName", output.ownerName},
         {"signerName", output.signerName},
         {"platformInstanceId", output.platformInstanceId},
-        {"endorsementNotBefore", shared::format_utc_timestamp(output.endorsementNotBefore)},
-        {"endorsementNotAfter", shared::format_utc_timestamp(output.endorsementNotAfter)},
-        {"effectiveNotBefore", shared::format_utc_timestamp(output.effectiveNotBefore)},
-        {"effectiveNotAfter", shared::format_utc_timestamp(output.effectiveNotAfter)},
-        {"verificationTimestamp", shared::format_utc_timestamp(verification_timestamp)},
+        {"endorsementNotBefore", shared::format_rfc3339(output.endorsementNotBefore)},
+        {"endorsementNotAfter", shared::format_rfc3339(output.endorsementNotAfter)},
+        {"effectiveNotBefore", shared::format_rfc3339(output.effectiveNotBefore)},
+        {"effectiveNotAfter", shared::format_rfc3339(output.effectiveNotAfter)},
+        {"verificationTimestamp", shared::format_rfc3339(verification_timestamp)},
         {"certChainAnchorVerified", cert_chain_anchored},
     };
     // clang-format on
@@ -52,14 +52,14 @@ void emit_human_readable(const PoeOutput& output, std::chrono::system_clock::tim
         {"Platform Owner", output.ownerName},
         {"CoRIM Signer", output.signerName},
         {"Endorsement Validity", {
-            {"Issued at", shared::format_utc_timestamp(output.endorsementNotBefore)},
-            {"Expires at", shared::format_utc_timestamp(output.endorsementNotAfter)},
+            {"Issued at", shared::format_rfc3339(output.endorsementNotBefore)},
+            {"Expires at", shared::format_rfc3339(output.endorsementNotAfter)},
         }},
         {"Effective Validity", {
-            {"Not before", shared::format_utc_timestamp(output.effectiveNotBefore)},
-            {"Not after", shared::format_utc_timestamp(output.effectiveNotAfter)},
+            {"Not before", shared::format_rfc3339(output.effectiveNotBefore)},
+            {"Not after", shared::format_rfc3339(output.effectiveNotAfter)},
             {"Anchored", cert_chain_anchored ? "yes" : "no"},
-            {"Evaluated at", shared::format_utc_timestamp(verification_timestamp)},
+            {"Evaluated at", shared::format_rfc3339(verification_timestamp)},
         }},
     };
     // clang-format on

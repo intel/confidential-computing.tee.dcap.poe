@@ -6,8 +6,6 @@
 
 #include "format.h"
 
-#include <ctime>
-
 namespace intel::dcap::poe::shared {
 
 namespace detail {
@@ -67,16 +65,5 @@ bool find_next_placeholder(std::string_view fmt, std::size_t start_pos, std::siz
 }
 
 }  // namespace detail
-
-std::string format_utc_timestamp(std::chrono::system_clock::time_point tp) {
-    std::time_t t = std::chrono::system_clock::to_time_t(tp);
-    std::tm tm_buf;
-    if (gmtime_r(&t, &tm_buf) == nullptr) {
-        return "";
-    }
-    char buf[64];
-    std::size_t len = std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", &tm_buf);
-    return std::string(buf, len);
-}
 
 }  // namespace intel::dcap::poe::shared

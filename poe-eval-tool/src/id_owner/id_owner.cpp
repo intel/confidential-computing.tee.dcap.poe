@@ -15,6 +15,7 @@
 #include "utility.h"
 #include "quote_parser/quote_parser.h"
 #include "utils.h"
+#include "rfc3339.h"
 #include "openssl_utils.h"
 
 #include "logging.h"
@@ -210,8 +211,7 @@ verify_and_check_timestamp(const PoeOutput& output, const std::optional<std::str
     std::chrono::system_clock::time_point verification_timestamp_tp = std::chrono::system_clock::now();
     if (verification_timestamp.has_value()) {
         try {
-            const std::time_t t       = shared::parse_iso_date(*verification_timestamp);
-            verification_timestamp_tp = std::chrono::system_clock::from_time_t(t);
+            verification_timestamp_tp = shared::parse_rfc3339(*verification_timestamp);
         } catch (const std::exception&) {
             throw IdOwnerError(ToolStatus::kErrorInvalidArgument, "Malformed verification timestamp");
         }
@@ -236,9 +236,9 @@ verify_and_check_timestamp(const PoeOutput& output, const std::optional<std::str
     if (verification_timestamp_tp < output.effectiveNotBefore ||
         verification_timestamp_tp >= output.effectiveNotAfter) {
         const nlohmann::json extra_fields = {
-            {"effectiveNotBefore", shared::format_utc_timestamp(output.effectiveNotBefore)},
-            {"effectiveNotAfter", shared::format_utc_timestamp(output.effectiveNotAfter)},
-            {"verificationTimestamp", shared::format_utc_timestamp(verification_timestamp_tp)}};
+            {"effectiveNotBefore", shared::format_rfc3339(output.effectiveNotBefore)},
+            {"effectiveNotAfter", shared::format_rfc3339(output.effectiveNotAfter)},
+            {"verificationTimestamp", shared::format_rfc3339(verification_timestamp_tp)}};
         throw IdOwnerError(ToolStatus::kErrorPoeNotValidAtTimestamp, "POE not valid at verification timestamp",
                            extra_fields);
     }

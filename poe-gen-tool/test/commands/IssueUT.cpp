@@ -106,8 +106,8 @@ TEST(IssueParseTest, GenerateFlags_Parsed) {
         "--signer-name", "Intel Corp",
         "--owner-name",  "My Owner",
         "--kid",         "key-001",
-        "--not-before",  "2026-01-01",
-        "--not-after",   "2027-01-01",
+        "--not-before",  "2026-01-01T00:00:00Z",
+        "--not-after",   "2027-01-01T00:00:00Z",
         "--refresh-uri", "https://example.com/corim/{PIID}",
         "--x5chain",     "chain.pem",
         "--strip-root",
@@ -121,8 +121,8 @@ TEST(IssueParseTest, GenerateFlags_Parsed) {
     EXPECT_EQ(opts.generate.signerName,  "Intel Corp");
     EXPECT_EQ(opts.generate.ownerName,   "My Owner");
     EXPECT_EQ(opts.generate.kid,         "key-001");
-    EXPECT_EQ(opts.generate.notBefore,   "2026-01-01");
-    EXPECT_EQ(opts.generate.notAfter,    "2027-01-01");
+    EXPECT_EQ(opts.generate.notBefore,   "2026-01-01T00:00:00Z");
+    EXPECT_EQ(opts.generate.notAfter,    "2027-01-01T00:00:00Z");
     EXPECT_EQ(opts.generate.refreshUri,  "https://example.com/corim/{PIID}");
     EXPECT_EQ(opts.generate.x5chainFile, "chain.pem");
     EXPECT_TRUE(opts.generate.stripSelfSignedRoot);

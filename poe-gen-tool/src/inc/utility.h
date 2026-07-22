@@ -46,8 +46,6 @@ namespace intel::dcap::poe::gen {
 
 [[nodiscard]] std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper);
 
-[[nodiscard]] std::string iso_utc(std::time_t t);
-
 // Default output path for a final signed CoRIM: strip the input's extension
 // and append ".signed.corim.cbor" (e.g. poe.ctx.cbor -> poe.signed.corim.cbor).
 // Shared by cat-sig, sign, and issue.
