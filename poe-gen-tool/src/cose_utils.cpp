@@ -277,38 +277,36 @@ std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
     return serialize(std::move(arr));
 }
 
+static std::vector<std::vector<uint8_t>> parse_x5chain_bstr(cbor_item_t* bstr_item) {
+    if (!cbor_isa_bytestring(bstr_item) || cbor_bytestring_is_indefinite(bstr_item)) {
+        throw std::runtime_error("ctx envelope x5chain is not a definite bstr");
+    }
+    const auto* data = cbor_bytestring_handle(bstr_item);
+    const auto length = cbor_bytestring_length(bstr_item);
+    const uint8_t* parse_ptr = data;
+    X509Ptr cert{d2i_X509(nullptr, &parse_ptr, static_cast<long>(length))};
+    if (!cert) {
+        throw std::runtime_error("ctx envelope x5chain is not valid DER X.509");
+    }
+    if (parse_ptr != data + length) {
+        throw std::runtime_error("ctx envelope x5chain has trailing bytes after DER X.509");
+    }
+    return {std::vector<uint8_t>(data, data + length)};
+}
+
 static std::vector<std::vector<uint8_t>> parse_x5chain_array(cbor_item_t* array_item) {
     if (!cbor_isa_array(array_item)) {
         throw std::runtime_error("ctx envelope x5chain is not a CBOR array");
     }
     const std::size_t cert_count = cbor_array_size(array_item);
-    if (cert_count == 0) {
-        throw std::runtime_error("ctx envelope x5chain array is empty");
+    if (cert_count < 2) {
+        throw std::runtime_error("ctx envelope x5chain array must contain at least 2 certificates (use bstr for a single cert)");
     }
     const std::span<cbor_item_t*> entries(cbor_array_handle(array_item), cert_count);
     std::vector<std::vector<uint8_t>> chain;
     chain.reserve(cert_count);
-    for (std::size_t cert_index = 0; cert_index < cert_count; ++cert_index) {
-        cbor_item_t* entry = entries[cert_index];
-        if (!cbor_isa_bytestring(entry) || cbor_bytestring_is_indefinite(entry)) {
-            throw std::runtime_error("ctx envelope x5chain entry " +
-                                     std::to_string(cert_index) + " is not a definite bstr");
-        }
-        const auto* data = cbor_bytestring_handle(entry);
-        const auto length = cbor_bytestring_length(entry);
-        const uint8_t* parse_ptr = data;
-        X509Ptr cert{d2i_X509(nullptr, &parse_ptr, static_cast<long>(length))};
-        if (!cert) {
-            throw std::runtime_error("ctx envelope x5chain entry " +
-                                     std::to_string(cert_index) +
-                                     " is not valid DER X.509");
-        }
-        if (parse_ptr != data + length) {
-            throw std::runtime_error("ctx envelope x5chain entry " +
-                                     std::to_string(cert_index) +
-                                     " has trailing bytes after DER X.509");
-        }
-        chain.emplace_back(data, data + length);
+    for (cbor_item_t* entry : entries) {
+        chain.push_back(std::move(parse_x5chain_bstr(entry).front()));
     }
     return chain;
 }
@@ -326,6 +324,11 @@ CtxX5Chain extract_x5chain(cbor_item_t* ctx_map) {
                 "ctx envelope x5chain tstr has unknown value: \"" + text + "\"");
         }
         return CtxX5Chain{{}, /*deferred=*/true, /*present=*/true};
+    }
+    // RFC 9360: a single-cert chain (the leaf only) is a bare bstr; a
+    // multi-cert chain is an array of bstr.
+    if (cbor_isa_bytestring(value)) {
+        return CtxX5Chain{parse_x5chain_bstr(value), /*deferred=*/false, /*present=*/true};
     }
     return CtxX5Chain{parse_x5chain_array(value), /*deferred=*/false, /*present=*/true};
 }
@@ -405,11 +408,15 @@ std::vector<uint8_t> build_cose_sign1(
     arr_push(sign1.get(), cbor_bstr(protected_bstr));
 
     auto unprot = cbor_map(1);
-    auto chain  = cbor_arr(x5chain.size());
-    for (const auto& der : x5chain) {
-        arr_push(chain.get(), cbor_bstr(der));
+    if (x5chain.size() == 1) {
+        map_add(unprot.get(), cbor_u(33), cbor_bstr(x5chain.front()));
+    } else if (!x5chain.empty()) {
+        auto chain = cbor_arr(x5chain.size());
+        for (const auto& der : x5chain) {
+            arr_push(chain.get(), cbor_bstr(der));
+        }
+        map_add(unprot.get(), cbor_u(33), std::move(chain));
     }
-    map_add(unprot.get(), cbor_u(33), std::move(chain));
     arr_push(sign1.get(), std::move(unprot));
 
     arr_push(sign1.get(), cbor_bstr(payload_bstr));

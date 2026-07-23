@@ -74,19 +74,35 @@ public:
 
         // x5chain key = 33 per RFC 9360; treat as optional so a CoRIM without
         // a certificate chain (e.g. test data with stub signature) still parses.
+        // Per RFC 9360 section 2, x5chain is `bstr / [2*bstr]`: a lone leaf
+        // certificate (no intermediates) is encoded as a bare bstr, while two
+        // or more certificates are encoded as an array of bstr.
         const auto x5b_opt = cose[1].get(static_cast<int64_t>(33));
         if (x5b_opt.has_value()) {
-            if (x5b_opt.value().size() > MAX_CERT_CHAIN_LENGTH) {
-                throw ParseException("x5chain exceeds maximum certificate count of " +
-                                     std::to_string(MAX_CERT_CHAIN_LENGTH));
-            }
-            for (const auto& item : x5b_opt.value()) {
-                const auto& der = item.as_bytes();
+            const auto& x5b = x5b_opt.value();
+            auto add_cert   = [&corim_base](const CborBytes& der) {
                 if (der.size() > MAX_CERT_SIZE_BYTES) {
                     throw ParseException("Certificate in x5chain exceeds " + std::to_string(MAX_CERT_SIZE_BYTES) +
                                          " bytes");
                 }
                 corim_base->header.unprotectedHeader.x5b.push_back(der);
+            };
+
+            if (x5b.is_bytes()) {
+                add_cert(x5b.as_bytes());
+            } else if (x5b.is_array()) {
+                if (x5b.size() < 2) {
+                    throw ParseException("x5chain array must contain at least 2 certificates (use bstr for a single cert)");
+                }
+                if (x5b.size() > MAX_CERT_CHAIN_LENGTH) {
+                    throw ParseException("x5chain exceeds maximum certificate count of " +
+                                         std::to_string(MAX_CERT_CHAIN_LENGTH));
+                }
+                for (const auto& item : x5b) {
+                    add_cert(item.as_bytes());
+                }
+            } else {
+                throw ParseException("x5chain must be a bstr or an array of bstr");
             }
         }
 

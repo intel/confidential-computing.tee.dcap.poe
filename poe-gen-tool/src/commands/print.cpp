@@ -327,12 +327,20 @@ json build_signed_corim_model(const std::vector<uint8_t>& bytes) {
     out["protected"]        = decode_protected(protected_bstr);
     out["corim"]            = decode_corim_payload(payload_bstr);
 
-    // Unprotected header key 33 = x5chain (RFC 9360).
+    // Unprotected header key 33 = x5chain (RFC 9360). A single-cert chain is
+    // a bare bstr; a multi-cert chain is an array of bstr.
     if (cbor_item_t* x5 = map_get(unprotected, 33)) {
         std::vector<std::vector<uint8_t>> chain;
-        cbor_item_t* chain_arr = as_array(x5, "x5chain");
-        for (size_t i = 0; i < cbor_array_size(chain_arr); ++i) {
-            chain.push_back(as_bstr(cbor_array_handle(chain_arr)[i], "x5chain entry"));
+        if (cbor_isa_bytestring(x5)) {
+            chain.push_back(as_bstr(x5, "x5chain"));
+        } else {
+            cbor_item_t* chain_arr = as_array(x5, "x5chain");
+            if (cbor_array_size(chain_arr) < 2) {
+                throw std::runtime_error("x5chain array must contain at least 2 certificates");
+            }
+            for (size_t i = 0; i < cbor_array_size(chain_arr); ++i) {
+                chain.push_back(as_bstr(cbor_array_handle(chain_arr)[i], "x5chain entry"));
+            }
         }
         json xj = json::object();
         xj["subjects"] = decode_x5chain_subjects(chain);

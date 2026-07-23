@@ -100,13 +100,13 @@ TEST_F(CatSigTest, HappyPath_RealEcdsa_WritesSign1) {
     ASSERT_TRUE(cbor_isa_bytestring(arr[3]));   // raw signature
     EXPECT_EQ(cbor_bytestring_length(arr[3]), 96u);
 
-    // Unprotected header MUST contain key 33 (x5chain) as an array.
+    // Unprotected header MUST contain key 33 (x5chain). A single-cert chain
+    // (the leaf only) is encoded as a bare bstr per RFC 9360.
     cbor_pair* up = cbor_map_handle(arr[1]);
     ASSERT_EQ(cbor_map_size(arr[1]), 1u);
     ASSERT_TRUE(cbor_isa_uint(up[0].key));
     EXPECT_EQ(cbor_get_int(up[0].key), 33u);
-    EXPECT_TRUE(cbor_isa_array(up[0].value));
-    EXPECT_EQ(cbor_array_size(up[0].value), 1u);
+    EXPECT_TRUE(cbor_isa_bytestring(up[0].value));
 }
 
 TEST_F(CatSigTest, HappyPath_DefaultOutputPath) {

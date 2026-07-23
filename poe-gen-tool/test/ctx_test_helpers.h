@@ -58,7 +58,9 @@ inline std::vector<uint8_t> build_ctx(const std::vector<uint8_t>& prot,
     map_add(inner_map.get(), cbor_u(constants::kCtxKeyToolVersion),   cbor_tstr(tool_ver));
     map_add(inner_map.get(), cbor_u(constants::kCtxKeyPayload),       cbor_bstr(pay));
     map_add(inner_map.get(), cbor_u(constants::kCtxKeyProtected),     cbor_bstr(prot));
-    if (!x5chain.empty()) {
+    if (x5chain.size() == 1) {
+        map_add(inner_map.get(), cbor_u(constants::kCtxKeyX5Chain), cbor_bstr(x5chain.front()));
+    } else if (!x5chain.empty()) {
         auto chain_array = cbor_arr(x5chain.size());
         for (const auto& der : x5chain) {
             arr_push(chain_array.get(), cbor_bstr(der));
@@ -122,6 +124,13 @@ inline std::size_t x5chain_count(const std::vector<uint8_t>& sign1_bytes) {
     cbor_pair* pairs = cbor_map_handle(unprot);
     for (std::size_t i = 0, n = cbor_map_size(unprot); i < n; ++i) {
         if (cbor_isa_uint(pairs[i].key) && cbor_get_int(pairs[i].key) == 33) {
+            if (cbor_isa_bytestring(pairs[i].value)) {
+                return 1;
+            }
+            if (!cbor_isa_array(pairs[i].value)) {
+                ADD_FAILURE() << "x5chain is neither a bstr nor an array";
+                return 0;
+            }
             return cbor_array_size(pairs[i].value);
         }
     }

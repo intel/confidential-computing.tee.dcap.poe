@@ -1023,8 +1023,7 @@ TEST_F(SignerResolutionTest, X5chain_LeafOnly_EmbedsInCtx) {
     EXPECT_EQ(cbor_map_size(ctx), 5u);
     auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(chain, nullptr);
-    ASSERT_TRUE(cbor_isa_array(chain));
-    EXPECT_EQ(cbor_array_size(chain), 1u);
+    ASSERT_TRUE(cbor_isa_bytestring(chain));
 }
 
 TEST_F(SignerResolutionTest, X5chain_ThreeCerts_EmbedsAllInCtx) {

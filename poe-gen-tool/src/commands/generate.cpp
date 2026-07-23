@@ -435,7 +435,12 @@ ExitCode run_generate(const GenerateParams& params) {
                 cbor_bstr(payload_bytes));
         map_add(ctx_map.get(), cbor_u(constants::kCtxKeyProtected),
                 cbor_bstr(prot_bytes));
-        if (!chain.der.empty()) {
+        if (chain.der.size() == 1) {
+            // RFC 9360: a chain of exactly one cert (the leaf) is encoded as
+            // a bare bstr, not a single-element array.
+            map_add(ctx_map.get(), cbor_u(constants::kCtxKeyX5Chain),
+                    cbor_bstr(chain.der.front()));
+        } else if (!chain.der.empty()) {
             CborItem chain_arr = cbor_helpers::cbor_arr(chain.der.size());
             for (const auto& der : chain.der) {
                 cbor_helpers::arr_push(chain_arr.get(), cbor_bstr(der));

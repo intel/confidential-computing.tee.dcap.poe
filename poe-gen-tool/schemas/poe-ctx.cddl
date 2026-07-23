@@ -32,7 +32,7 @@ poe-ctx-map = {
     &(tool-version: 2)       => tstr,           ; diagnostic; semver of the emitting tool
     &(payload: 3)            => bstr .cbor unsigned-corim-payload,  ; CoRIM payload, encoded once
     &(protected: 4)          => bstr,           ; COSE protected header, verbatim bytes (MUST NOT be re-encoded)
-    &(x5chain: 5)            => x5chain-deferred / [+ cert-der],
+    &(x5chain: 5)            => x5chain-deferred / cert-der / [2* cert-der],
                                                  ; either the deferred marker, or 1..n certs,
                                                  ; leaf-first. Mapped to COSE unprotected
                                                  ; header label 33 (RFC 9360 x5chain).
@@ -43,5 +43,5 @@ poe-ctx-map = {
 }
 
 x5chain-deferred = "x5chain-deferred"  ; produced when generate was given --pubkey (not --x5chain)
-unsigned-corim-payload = bstr          ; per Appendix A; opaque to the envelope
+unsigned-corim-payload = bstr          ; opaque to the envelope
 cert-der = bstr                        ; X.509 DER; ASN.1/DER well-formedness enforced by the tool, not CDDL
