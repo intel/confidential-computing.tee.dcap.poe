@@ -14,7 +14,8 @@ namespace intel::dcap::poe::eval {
 #define POE_VERSION "9.9.9.9-dev"
 #endif
 
-constexpr std::string_view PRODUCT_NAME    = "poe-eval-tool";
-constexpr std::string_view PRODUCT_VERSION = POE_VERSION;
+constexpr std::string_view PRODUCT_NAME        = "poe-eval-tool";
+constexpr std::string_view PRODUCT_VERSION     = POE_VERSION;
+constexpr std::string_view PRODUCT_DESCRIPTION = "Intel(R) Platform Ownership Endorsement Evaluator";
 
 }  // namespace intel::dcap::poe::eval

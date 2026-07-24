@@ -18,7 +18,7 @@ namespace intel::dcap::poe::eval {
 namespace {
 
 [[nodiscard]] cxxopts::Options create_id_owner_options() {
-    cxxopts::Options options(std::string(PRODUCT_NAME), "Intel(R) POE Evaluator Tool");
+    cxxopts::Options options{std::string(PRODUCT_NAME), std::string(PRODUCT_DESCRIPTION)};
 
     options.custom_help("id-owner --poe <file> -r <file> [options]");
 
@@ -45,7 +45,8 @@ namespace {
 }  // namespace
 
 void show_id_owner_usage(std::ostream& os) {
-    os << "Usage:\n"
+    os << PRODUCT_DESCRIPTION << "\n"
+       << "Usage:\n"
        << "  " << PRODUCT_NAME << " id-owner --poe <file> -r <file> [options]\n\n"
        << "Options:\n"
        << "  -p, --poe <file>                 Path to signed POE CoRIM file\n"

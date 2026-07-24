@@ -23,7 +23,7 @@ namespace intel::dcap::poe::eval {
 namespace {
 
 cxxopts::Options create_root_options() {
-    cxxopts::Options options(std::string(PRODUCT_NAME), "Intel(R) POE Evaluator Tool");
+    cxxopts::Options options{std::string(PRODUCT_NAME), std::string(PRODUCT_DESCRIPTION)};
 
     options.custom_help("[--verbose] <command> [<args>]");
 
@@ -42,7 +42,8 @@ cxxopts::Options create_root_options() {
 }
 
 void show_root_usage(std::ostream& os = std::cout) {
-    os << "Usage:\n"
+    os << PRODUCT_DESCRIPTION << "\n"
+       << "Usage:\n"
        << "  " << PRODUCT_NAME << " [--verbose] <command> [<args>]\n\n"
        << "Commands:\n"
        << "  id-owner   Verify a Platform Ownership Endorsement against a TEE Quote\n"
