@@ -66,7 +66,7 @@ inline constexpr std::string_view kX5ChainDeferredMarker = "x5chain-deferred";
 
 /// Tool version string baked in at build time (CMake POE_VERSION).
 #ifndef POE_VERSION
-#define POE_VERSION "9.9.9.9-dev"
+#error "POE_VERSION must be defined"
 #endif
 inline constexpr std::string_view kToolVersion = POE_VERSION;
 

@@ -36,7 +36,7 @@ namespace {
 
     switch (opts.command) {
         case eval::Command::kVersion:
-            std::cout << eval::PRODUCT_NAME << ' ' << eval::PRODUCT_VERSION << '\n';
+            std::cout << eval::PRODUCT_VERSION << '\n';
             return eval::ExitCode::kSuccess;
 
         case eval::Command::kIdOwner:

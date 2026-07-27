@@ -27,6 +27,10 @@ POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-too
 
 BUILD_DIR  := build/$(CMAKE_BUILD_TYPE)
 COVERAGE_DIR := build-coverage
+
+# Number of parallel build jobs. Defaults to the number of CPUs.
+# e.g. `make build PARALLEL=4`.
+PARALLEL ?= $(shell nproc 2>/dev/null || echo 4)
 COVERAGE_OUT_DIR := $(COVERAGE_DIR)/coverage
 COVERAGE_INFO := $(COVERAGE_DIR)/coverage.info
 
@@ -43,7 +47,7 @@ endif
 
 .PHONY: build configure poe-shared poe-gen-tool poe-eval-lib poe-eval-tool install
 build: configure
-	@cmake --build $(BUILD_DIR) --parallel || { echo "Build failed!"; exit 1; }
+	@cmake --build $(BUILD_DIR) --parallel $(PARALLEL) || { echo "Build failed!"; exit 1; }
 
 install: build
 	@cmake --install $(BUILD_DIR) $(if $(PREFIX),--prefix $(PREFIX))
@@ -57,16 +61,16 @@ configure:
 		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
 
 poe-shared: configure
-	@cmake --build $(BUILD_DIR) --target PoeShared
+	@cmake --build $(BUILD_DIR) --target PoeShared --parallel $(PARALLEL)
 
 poe-gen-tool: configure
-	@cmake --build $(BUILD_DIR) --target poe-gen-tool
+	@cmake --build $(BUILD_DIR) --target poe-gen-tool --parallel $(PARALLEL)
 
 poe-eval-lib: configure
-	@cmake --build $(BUILD_DIR) --target PoeEvalLibrary --target PoeEvalLibraryStatic
+	@cmake --build $(BUILD_DIR) --target PoeEvalLibrary --target PoeEvalLibraryStatic --parallel $(PARALLEL)
 
 poe-eval-tool: configure
-	@cmake --build $(BUILD_DIR) --target poe-eval-tool
+	@cmake --build $(BUILD_DIR) --target poe-eval-tool --parallel $(PARALLEL)
 
 # ----- Testing -----
 .PHONY: test test_poe-shared test_poe-gen-tool test_poe-eval-lib test_poe-eval-tool
@@ -74,19 +78,19 @@ test: build
 	@ctest --test-dir $(BUILD_DIR) --output-on-failure || { echo "Tests failed!"; exit 1; }
 
 test_poe-shared: configure
-	@cmake --build $(BUILD_DIR) --target PoeSharedTests
+	@cmake --build $(BUILD_DIR) --target PoeSharedTests --parallel $(PARALLEL)
 	@ctest --test-dir $(BUILD_DIR) -R "^PoeShared\." --output-on-failure
 
 test_poe-gen-tool: configure
-	@cmake --build $(BUILD_DIR) --target PoeGenToolTests
+	@cmake --build $(BUILD_DIR) --target PoeGenToolTests --parallel $(PARALLEL)
 	@ctest --test-dir $(BUILD_DIR) -R "^PoeGenTool\." --output-on-failure
 
 test_poe-eval-lib: configure
-	@cmake --build $(BUILD_DIR) --target PoeEvalLibraryTests
+	@cmake --build $(BUILD_DIR) --target PoeEvalLibraryTests --parallel $(PARALLEL)
 	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalLibrary\." --output-on-failure
 
 test_poe-eval-tool: configure
-	@cmake --build $(BUILD_DIR) --target PoeEvalToolTests
+	@cmake --build $(BUILD_DIR) --target PoeEvalToolTests --parallel $(PARALLEL)
 	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalTool\." --output-on-failure
 
 # ----- Code Coverage -----
@@ -103,7 +107,7 @@ coverage:
 		-DPOE_VERSION=$(POE_VERSION) \
 		-DBUILD_TESTS=ON || { echo "CMake configure failed for coverage!"; exit 1; }
 	@echo "==> Building with coverage instrumentation"
-	@cmake --build $(COVERAGE_DIR) --parallel || { echo "Coverage build failed!"; exit 1; }
+	@cmake --build $(COVERAGE_DIR) --parallel $(PARALLEL) || { echo "Coverage build failed!"; exit 1; }
 	@echo "==> Running tests"
 	@ctest --test-dir $(COVERAGE_DIR) --output-on-failure || { echo "Tests failed during coverage run!"; exit 1; }
 	@echo "==> Capturing coverage traces"
@@ -124,9 +128,8 @@ coverage:
 
 # ----- Packaging -----
 .PHONY: deb rpm standalone_packages deb_poe-gen-tool rpm_poe-gen-tool deb_poe-eval-tool rpm_poe-eval-tool standalone_poe-gen-tool deb_intel-dcap-poe rpm_intel-dcap-poe
-deb: deb_poe-gen-tool deb_poe-eval-tool
-rpm: rpm_poe-gen-tool rpm_poe-eval-tool
-standalone_packages: standalone_poe-gen-tool
+deb: deb_poe-gen-tool deb_poe-eval-tool deb_intel-dcap-poe
+rpm: rpm_poe-gen-tool rpm_poe-eval-tool rpm_intel-dcap-poe
 
 deb_poe-gen-tool:
 	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_GEN_TOOL_CONFIG_PATH)
@@ -144,7 +147,7 @@ rpm_poe-eval-tool:
 	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_EVAL_TOOL_CONFIG_PATH)
 	./build_infrastructure/installer/linux/rpm/intel-tee-poe-eval-tool/build.sh $(POE_VERSION)
 
-standalone_poe-gen-tool:
+standalone_packages:
 	@$(MAKE) build RELEASE=1
 	./build_infrastructure/installer/linux/gen_release.sh $(POE_VERSION)
 

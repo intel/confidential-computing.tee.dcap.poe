@@ -22,6 +22,7 @@ list(FILTER POE_EVAL_TOOL_UTILITY_SOURCES EXCLUDE REGEX "main\\.cpp$")
 
 add_library(PoeEvalToolUtility STATIC ${POE_EVAL_TOOL_UTILITY_SOURCES})
 
+target_compile_definitions(PoeEvalToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
 target_compile_definitions(PoeEvalToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_DEFAULT_CONFIG}")
 
 target_include_directories(PoeEvalToolUtility PUBLIC

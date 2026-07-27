@@ -11,7 +11,7 @@
 namespace intel::dcap::poe::eval {
 
 #ifndef POE_VERSION
-#define POE_VERSION "9.9.9.9-dev"
+#error "POE_VERSION must be defined"
 #endif
 
 constexpr std::string_view PRODUCT_NAME        = "poe-eval-tool";
