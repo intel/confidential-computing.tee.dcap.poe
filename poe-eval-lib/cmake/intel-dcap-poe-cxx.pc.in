@@ -6,5 +6,5 @@ Name: intel-dcap-poe-cxx
 Description: Intel(R) DCAP Platform Ownership Endorsement C++ evaluation library (static)
 Version: @POE_PKG_VERSION@
 Libs: -L${libdir} -lintel_dcap_poe_cxx
-Libs.private: -lssl -lcrypto
+Libs.private: -ldl -lpthread
 Cflags: -I${includedir}

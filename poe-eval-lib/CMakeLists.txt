@@ -87,8 +87,8 @@ install(FILES ${POE_PUBLIC_HEADERS}
 
 # --- Self-contained development archive: libintel_dcap_poe_cxx.a ---
 # Merge PoeEvalLibraryStatic with its in-tree static dependencies (PoeShared,
-# libcbor) so external consumers only need -lintel_dcap_poe_cxx plus the
-# system OpenSSL libraries.
+# libcbor, and the vendored static OpenSSL) so external consumers only need
+# -lintel_dcap_poe_cxx plus libdl/libpthread -- no system OpenSSL required.
 set(POE_CXX_ARCHIVE ${CMAKE_CURRENT_BINARY_DIR}/libintel_dcap_poe_cxx.a)
 set(POE_CXX_MRI     ${CMAKE_CURRENT_BINARY_DIR}/intel_dcap_poe_cxx.mri)
 
@@ -98,6 +98,8 @@ file(GENERATE
 addlib $<TARGET_FILE:PoeEvalLibraryStatic>
 addlib $<TARGET_FILE:PoeShared>
 addlib $<TARGET_FILE:cbor>
+addlib $<TARGET_FILE:OpenSSL::SSL>
+addlib $<TARGET_FILE:OpenSSL::Crypto>
 save
 end
 "
@@ -109,7 +111,7 @@ add_custom_command(
             -DAR=${CMAKE_AR}
             -DMRI=${POE_CXX_MRI}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_archive.cmake
-    DEPENDS PoeEvalLibraryStatic PoeShared cbor ${POE_CXX_MRI}
+    DEPENDS PoeEvalLibraryStatic PoeShared cbor openssl_ext ${POE_CXX_MRI}
     COMMENT "Bundling self-contained libintel_dcap_poe_cxx.a"
     VERBATIM
 )

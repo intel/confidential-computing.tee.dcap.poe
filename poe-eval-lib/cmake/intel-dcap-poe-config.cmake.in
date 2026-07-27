@@ -11,14 +11,16 @@
 # unsuffixed default target.
 
 include(CMakeFindDependencyMacro)
-find_dependency(OpenSSL)
+find_dependency(Threads)
 
 if(NOT TARGET intel-dcap-poe::cxx)
     add_library(intel-dcap-poe::cxx STATIC IMPORTED)
     set_target_properties(intel-dcap-poe::cxx PROPERTIES
         IMPORTED_LOCATION             "@PACKAGE_POE_INSTALL_LIBDIR@/libintel_dcap_poe_cxx.a"
         INTERFACE_INCLUDE_DIRECTORIES "@PACKAGE_POE_INSTALL_INCLUDEDIR@"
-        INTERFACE_LINK_LIBRARIES      "OpenSSL::SSL;OpenSSL::Crypto"
+        # OpenSSL is bundled into libintel_dcap_poe_cxx.a itself (see poe-eval-lib/CMakeLists.txt);
+        # only its own runtime deps are needed here, not a system OpenSSL.
+        INTERFACE_LINK_LIBRARIES      "${CMAKE_DL_LIBS};Threads::Threads"
     )
 endif()
 

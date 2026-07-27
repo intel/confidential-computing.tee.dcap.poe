@@ -25,7 +25,6 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Build options
 option(BUILD_TESTS         "Build unit tests"                       ON)
 option(ENABLE_COVERAGE     "Instrument the build with gcov/lcov"    OFF)
-option(USE_STATIC_OPENSSL  "Force compiling OpenSSL from source statically (auto-enabled if system OpenSSL is not found)" OFF)
 
 if(BUILD_TESTS)
     enable_testing()
@@ -163,74 +162,63 @@ foreach(_dep_target IN ITEMS nlohmann_json yaml-cpp cxxopts cbor)
     endif()
 endforeach()
 
-# OpenSSL
-if(USE_STATIC_OPENSSL)
-    set(NEED_STATIC_OPENSSL TRUE)
-else()
-    find_package(OpenSSL QUIET)
-    if(OpenSSL_FOUND)
-        set(NEED_STATIC_OPENSSL FALSE)
-    else()
-        message(WARNING "OpenSSL not found on system — falling back to static build from source (this will take several minutes)")
-        set(NEED_STATIC_OPENSSL TRUE)
-    endif()
-endif()
-
-if(NEED_STATIC_OPENSSL)
-    include(ExternalProject)
-    include(ProcessorCount)
-
-    ProcessorCount(OPENSSL_BUILD_JOBS)
-    if(NOT OPENSSL_BUILD_JOBS OR OPENSSL_BUILD_JOBS EQUAL 0)
-        set(OPENSSL_BUILD_JOBS 4)
-    endif()
-
-    set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/openssl-install")
-
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
-        set(OPENSSL_PLATFORM "linux-x86_64")
-    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
-        set(OPENSSL_PLATFORM "linux-aarch64")
-    else()
-        set(OPENSSL_PLATFORM "linux-generic64")
-    endif()
-
-    ExternalProject_Add(openssl_ext
-        DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/external/openssl <SOURCE_DIR>
-        CONFIGURE_COMMAND <SOURCE_DIR>/Configure
-            ${OPENSSL_PLATFORM}
-            no-shared
-            no-tests
-            --prefix=${OPENSSL_INSTALL_DIR}
-            --libdir=lib
-        BUILD_COMMAND    ${MAKE_EXECUTABLE} -j${OPENSSL_BUILD_JOBS} build_sw
-        INSTALL_COMMAND  ${MAKE_EXECUTABLE} install_sw
-        LOG_DOWNLOAD     TRUE
-        LOG_CONFIGURE    TRUE
-        LOG_BUILD        TRUE
-        LOG_INSTALL      TRUE
-    )
-
-    file(MAKE_DIRECTORY "${OPENSSL_INSTALL_DIR}/include")
-
-    add_library(OpenSSL::Crypto STATIC IMPORTED GLOBAL)
-    set_target_properties(OpenSSL::Crypto PROPERTIES
-        IMPORTED_LOCATION             "${OPENSSL_INSTALL_DIR}/lib/libcrypto.a"
-        INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_INSTALL_DIR}/include"
-    )
-    add_dependencies(OpenSSL::Crypto openssl_ext)
-
-    add_library(OpenSSL::SSL STATIC IMPORTED GLOBAL)
-    set_target_properties(OpenSSL::SSL PROPERTIES
-        IMPORTED_LOCATION             "${OPENSSL_INSTALL_DIR}/lib/libssl.a"
-        INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_INSTALL_DIR}/include"
-    )
-    add_dependencies(OpenSSL::SSL openssl_ext)
-endif()
-
-# Threads
+# Threads (needed before OpenSSL so its imported targets can depend on it)
 find_package(Threads REQUIRED)
+
+# OpenSSL is always built statically from the vendored external/openssl submodule.
+include(ExternalProject)
+include(ProcessorCount)
+
+ProcessorCount(OPENSSL_BUILD_JOBS)
+if(NOT OPENSSL_BUILD_JOBS OR OPENSSL_BUILD_JOBS EQUAL 0)
+    set(OPENSSL_BUILD_JOBS 4)
+endif()
+
+set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/openssl-install")
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
+    set(OPENSSL_PLATFORM "linux-x86_64")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(OPENSSL_PLATFORM "linux-aarch64")
+else()
+    set(OPENSSL_PLATFORM "linux-generic64")
+endif()
+
+ExternalProject_Add(openssl_ext
+    DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/openssl <SOURCE_DIR>
+    CONFIGURE_COMMAND <SOURCE_DIR>/Configure
+        ${OPENSSL_PLATFORM}
+        no-shared
+        no-tests
+        --prefix=${OPENSSL_INSTALL_DIR}
+        --libdir=lib
+    BUILD_COMMAND    ${MAKE_EXECUTABLE} -j${OPENSSL_BUILD_JOBS} build_sw
+    INSTALL_COMMAND  ${MAKE_EXECUTABLE} install_sw
+    LOG_DOWNLOAD     TRUE
+    LOG_CONFIGURE    TRUE
+    LOG_BUILD        TRUE
+    LOG_INSTALL      TRUE
+)
+
+file(MAKE_DIRECTORY "${OPENSSL_INSTALL_DIR}/include")
+
+add_library(OpenSSL::Crypto STATIC IMPORTED GLOBAL)
+set_target_properties(OpenSSL::Crypto PROPERTIES
+    IMPORTED_LOCATION             "${OPENSSL_INSTALL_DIR}/lib/libcrypto.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_INSTALL_DIR}/include"
+    # Static libcrypto.a needs libdl/libpthread from its consumers.
+    INTERFACE_LINK_LIBRARIES      "${CMAKE_DL_LIBS};Threads::Threads"
+)
+add_dependencies(OpenSSL::Crypto openssl_ext)
+
+add_library(OpenSSL::SSL STATIC IMPORTED GLOBAL)
+set_target_properties(OpenSSL::SSL PROPERTIES
+    IMPORTED_LOCATION             "${OPENSSL_INSTALL_DIR}/lib/libssl.a"
+    INTERFACE_INCLUDE_DIRECTORIES "${OPENSSL_INSTALL_DIR}/include"
+    INTERFACE_LINK_LIBRARIES      "OpenSSL::Crypto;${CMAKE_DL_LIBS};Threads::Threads"
+)
+add_dependencies(OpenSSL::SSL openssl_ext)
 
 # ----- Sub-Projects -----
 add_subdirectory(poe-shared)

@@ -19,8 +19,8 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
-#include <regex>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -28,24 +28,42 @@ namespace intel::dcap::poe::eval {
 
 namespace {
 
-// Escapes regex metacharacters in `literal` so it can be embedded verbatim in a pattern.
-[[nodiscard]] std::string regex_escape(const std::string& literal) {
-    static const std::regex special{R"([.^$|()\[\]{}*+?\\])"};
-    return std::regex_replace(literal, special, R"(\$&)");
+// Trims leading/trailing whitespace from `s`.
+[[nodiscard]] std::string trim(const std::string& s) {
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = s.find_last_not_of(" \t\r\n");
+    return s.substr(first, last - first + 1);
+}
+
+// Matches a full line equal to `expected`, ignoring leading/trailing whitespace.
+[[nodiscard]] bool has_line(const std::string& text, const std::string& expected) {
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (trim(line) == expected) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Matches a "key: value" line (any amount of whitespace around the colon and around value),
 // ignoring formatting/column alignment.
 [[nodiscard]] bool has_key_value(const std::string& text, const std::string& key, const std::string& value) {
-    const std::regex pattern(R"(^\s*)" + regex_escape(key) + R"(:\s*)" + regex_escape(value) + R"(\s*$)",
-                             std::regex::multiline);
-    return std::regex_search(text, pattern);
-}
-
-// Matches a full line equal to `expected`, ignoring leading/trailing whitespace.
-[[nodiscard]] bool has_line(const std::string& text, const std::string& expected) {
-    const std::regex pattern(R"(^\s*)" + regex_escape(expected) + R"(\s*$)", std::regex::multiline);
-    return std::regex_search(text, pattern);
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+        const std::string trimmed = trim(line);
+        const auto colon = trimmed.find(':');
+        if (colon != std::string::npos && trim(trimmed.substr(0, colon)) == key &&
+            trim(trimmed.substr(colon + 1)) == value) {
+            return true;
+        }
+    }
+    return false;
 }
 
 class PrintTest : public ::testing::Test {
