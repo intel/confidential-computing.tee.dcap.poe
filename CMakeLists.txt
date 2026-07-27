@@ -100,62 +100,9 @@ if(ENABLE_COVERAGE)
 endif()
 
 # ----- Centralized Dependencies -----
-include(FetchContent)
+# Vendored as git submodules under external/<dep>, pinned to the versions below (see .gitmodules).
+
 find_program(MAKE_EXECUTABLE NAMES make gmake REQUIRED)
-
-# nlohmann_json
-set(JSON_BuildTests OFF CACHE INTERNAL "nlohmann_json: skip tests")
-set(JSON_Install    OFF CACHE INTERNAL "nlohmann_json: skip install rules")
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG        v3.11.3
-    GIT_SHALLOW    TRUE
-)
-
-# yaml-cpp
-set(YAML_CPP_BUILD_TESTS   OFF CACHE BOOL "yaml-cpp: skip tests"   FORCE)
-set(YAML_CPP_BUILD_TOOLS   OFF CACHE BOOL "yaml-cpp: skip tools"   FORCE)
-set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "yaml-cpp: skip contrib" FORCE)
-FetchContent_Declare(
-    yaml-cpp
-    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
-    GIT_TAG        0.8.0
-    GIT_SHALLOW    TRUE
-)
-
-# cxxopts
-FetchContent_Declare(
-    cxxopts
-    GIT_REPOSITORY https://github.com/jarro2783/cxxopts.git
-    GIT_TAG        v3.3.1
-    GIT_SHALLOW    TRUE
-)
-
-# libcbor
-set(WITH_EXAMPLES OFF CACHE BOOL "libcbor: skip examples" FORCE)
-set(WITH_TESTS    OFF CACHE BOOL "libcbor: skip tests" FORCE)
-set(SANITIZE      OFF CACHE BOOL "libcbor: disable sanitize" FORCE)
-FetchContent_Declare(
-    cbor
-    GIT_REPOSITORY https://github.com/PJK/libcbor.git
-    GIT_TAG        v0.11.0
-    GIT_SHALLOW    TRUE
-    EXCLUDE_FROM_ALL
-)
-
-# googletest (only needed if BUILD_TESTS is ON)
-if(BUILD_TESTS)
-    find_package(GTest QUIET)
-    if(NOT GTest_FOUND)
-        FetchContent_Declare(
-            googletest
-            GIT_REPOSITORY https://github.com/google/googletest.git
-            GIT_TAG        v1.14.0
-            GIT_SHALLOW    TRUE
-        )
-    endif()
-endif()
 
 # Backup flags and disable warnings for external dependencies built in-tree
 set(TEMP_CMAKE_C_FLAGS "${CMAKE_C_FLAGS}")
@@ -173,13 +120,28 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     endif()
 endif()
 
-FetchContent_MakeAvailable(nlohmann_json)
-FetchContent_MakeAvailable(yaml-cpp)
-FetchContent_MakeAvailable(cxxopts)
-FetchContent_MakeAvailable(cbor)
+# nlohmann_json (external/nlohmann_json, pinned to v3.11.3)
+set(JSON_BuildTests OFF CACHE INTERNAL "nlohmann_json: skip tests")
+set(JSON_Install    OFF CACHE INTERNAL "nlohmann_json: skip install rules")
+add_subdirectory(external/nlohmann_json)
 
-if(BUILD_TESTS AND NOT GTest_FOUND)
-    FetchContent_MakeAvailable(googletest)
+# yaml-cpp (external/yaml-cpp, pinned to 0.8.0)
+set(YAML_CPP_BUILD_TESTS   OFF CACHE BOOL "yaml-cpp: skip tests"   FORCE)
+set(YAML_CPP_BUILD_TOOLS   OFF CACHE BOOL "yaml-cpp: skip tools"   FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "yaml-cpp: skip contrib" FORCE)
+add_subdirectory(external/yaml-cpp)
+
+# cxxopts (external/cxxopts, pinned to v3.3.1)
+add_subdirectory(external/cxxopts)
+
+# libcbor (external/cbor, pinned to v0.11.0)
+set(WITH_EXAMPLES OFF CACHE BOOL "libcbor: skip examples" FORCE)
+set(WITH_TESTS    OFF CACHE BOOL "libcbor: skip tests" FORCE)
+set(SANITIZE      OFF CACHE BOOL "libcbor: disable sanitize" FORCE)
+add_subdirectory(external/cbor EXCLUDE_FROM_ALL)
+
+if(BUILD_TESTS)
+    add_subdirectory(external/googletest)
 endif()
 
 # Restore original flags
@@ -187,7 +149,7 @@ set(CMAKE_C_FLAGS "${TEMP_CMAKE_C_FLAGS}")
 set(CMAKE_CXX_FLAGS "${TEMP_CMAKE_CXX_FLAGS}")
 
 target_include_directories(cbor PUBLIC
-    ${cbor_BINARY_DIR}
+    ${CMAKE_CURRENT_BINARY_DIR}/external/cbor
 )
 
 # Mark fetched third-party headers as SYSTEM so their warnings aren't attributed
@@ -223,8 +185,6 @@ if(NEED_STATIC_OPENSSL)
         set(OPENSSL_BUILD_JOBS 4)
     endif()
 
-    set(OPENSSL_VERSION     "3.5.7")
-    set(OPENSSL_URL_HASH    "SHA256=a8c0d28a529ca480f9f36cf5792e2cd21984552a3c8e4aa11a24aa31aeac98e8")
     set(OPENSSL_INSTALL_DIR "${CMAKE_BINARY_DIR}/openssl-install")
 
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
@@ -236,8 +196,8 @@ if(NEED_STATIC_OPENSSL)
     endif()
 
     ExternalProject_Add(openssl_ext
-        URL             "https://www.openssl.org/source/openssl-${OPENSSL_VERSION}.tar.gz"
-        URL_HASH        ${OPENSSL_URL_HASH}
+        DOWNLOAD_COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/external/openssl <SOURCE_DIR>
         CONFIGURE_COMMAND <SOURCE_DIR>/Configure
             ${OPENSSL_PLATFORM}
             no-shared
