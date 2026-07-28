@@ -24,6 +24,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Build options
 option(BUILD_TESTS         "Build unit tests"                       ON)
 option(ENABLE_COVERAGE     "Instrument the build with gcov/lcov"    OFF)
+option(STATIC_BINARY       "Fully statically link the poe-gen-tool/poe-eval-tool executables (for the portable standalone tarball; not used for deb/rpm packaging)" OFF)
 
 if(BUILD_TESTS)
     enable_testing()
