@@ -6,7 +6,6 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-# TODO: Add this information to build info in README.md or BUILD.md.
 # Raise policy floor to 3.10 for fetched dependencies (e.g. yaml-cpp 0.8.0, nlohmann_json)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 

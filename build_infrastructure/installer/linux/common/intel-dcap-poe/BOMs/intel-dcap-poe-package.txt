@@ -1,4 +1,5 @@
 DeliveryName	InstallName	FileCheckSum	FileFeature	FileOwner
 <deliverydir>/linux/common/intel-dcap-poe/installConfig	<installdir>/installConfig	0	main	STP
 <deliverydir>/linux/common/intel-dcap-poe/Makefile	<installdir>/Makefile	0	main	STP
+<deliverydir>/../../poe-eval-lib/README.md	<installdir>/README.md	0	main	STP
 <deliverydir>/../../License.txt	<installdir>/licenses/License.txt	0	main	STP

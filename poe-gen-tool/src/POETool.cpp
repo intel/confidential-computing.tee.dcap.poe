@@ -170,7 +170,7 @@ cxxopts::Options create_derive_tbs_options() {
     options.custom_help("derive-tbs [--out <file>] <poe.ctx.cbor>");
     options.add_options()
         ("h,help",     "Show this help message")
-        ("o,out",      "Write TBS bytes to <file> (default: <input>.tbs)",
+        ("o,out",      "Write TBS bytes to <file> (default: <input>.tbs.cbor)",
          cxxopts::value<std::string>())
         ("input_file", "ctx envelope produced by 'generate'",
          cxxopts::value<std::string>());
@@ -208,7 +208,7 @@ cxxopts::Options create_cat_sig_options() {
         ("x,x5chain",  "Signer cert chain PEM (leaf first); required for a deferred ctx, "
                        "else overrides the embedded chain (leaf key must match)",
          cxxopts::value<std::string>())
-        ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim)",
+        ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim.cbor)",
          cxxopts::value<std::string>())
         ("input_file", "ctx envelope produced by 'generate'",
          cxxopts::value<std::string>());
@@ -252,7 +252,7 @@ cxxopts::Options create_sign_options() {
         ("x,x5chain",  "Signer cert chain PEM (leaf first); required for a deferred ctx, "
                        "else overrides the embedded chain (leaf key must match)",
          cxxopts::value<std::string>())
-        ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim)",
+        ("o,out",      "Write signed CoRIM to <file> (default: <input>.signed.corim.cbor)",
          cxxopts::value<std::string>())
         ("input_file", "ctx envelope produced by 'generate'",
          cxxopts::value<std::string>());
@@ -499,7 +499,7 @@ cxxopts::Options create_issue_options() {
          cxxopts::value<bool>()->default_value("true"))
         ("s,signature-provider", "Signing key, given as 'key:<pem>' (unencrypted EC P-384)",
          cxxopts::value<std::string>())
-        ("o,out",            "Write signed CoRIM to <file> (default: poe.signed.corim)",
+        ("o,out",            "Write signed CoRIM to <file> (default: poe.signed.corim.cbor)",
          cxxopts::value<std::string>())
         ("input_file",       "Platform Manifest / PCK cert / Quote",
          cxxopts::value<std::string>());
@@ -534,7 +534,7 @@ void show_issue_usage(const cxxopts::Options& options) {
     std::cout << "Notes:\n"
               << "  Convenience orchestration of the in-process signing flow:\n"
               << "  extract -> generate -> sign. Produces the final signed\n"
-              << "  COSE_Sign1 CoRIM (--out, default poe.signed.corim) in one\n"
+              << "  COSE_Sign1 CoRIM (--out, default poe.signed.corim.cbor) in one\n"
               << "  invocation. The 'key:' provider takes a PEM EC P-384 private\n"
               << "  key that MUST match the public key in x5chain[0]. For the\n"
               << "  external-signer flow, use 'prepare' + 'cat-sig' instead.\n";
