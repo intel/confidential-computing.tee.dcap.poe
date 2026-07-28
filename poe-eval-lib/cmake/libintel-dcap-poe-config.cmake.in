@@ -4,18 +4,18 @@
 # Endorsement C++ evaluation library.
 #
 # Usage:
-#   find_package(intel-dcap-poe REQUIRED COMPONENTS cxx)
-#   target_link_libraries(<tgt> PRIVATE intel-dcap-poe::cxx)
+#   find_package(libintel-dcap-poe REQUIRED COMPONENTS cxx)
+#   target_link_libraries(<tgt> PRIVATE libintel-dcap-poe::cxx)
 #
-# Only the named component target intel-dcap-poe::cxx is exposed; there is no
-# unsuffixed default target.
+# Only the named component target libintel-dcap-poe::cxx is exposed; there is
+# no unsuffixed default target.
 
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
-if(NOT TARGET intel-dcap-poe::cxx)
-    add_library(intel-dcap-poe::cxx STATIC IMPORTED)
-    set_target_properties(intel-dcap-poe::cxx PROPERTIES
+if(NOT TARGET libintel-dcap-poe::cxx)
+    add_library(libintel-dcap-poe::cxx STATIC IMPORTED)
+    set_target_properties(libintel-dcap-poe::cxx PROPERTIES
         IMPORTED_LOCATION             "@PACKAGE_POE_INSTALL_LIBDIR@/libintel_dcap_poe_cxx.a"
         INTERFACE_INCLUDE_DIRECTORIES "@PACKAGE_POE_INSTALL_INCLUDEDIR@"
         # OpenSSL is bundled into libintel_dcap_poe_cxx.a itself (see poe-eval-lib/CMakeLists.txt);
@@ -24,6 +24,6 @@ if(NOT TARGET intel-dcap-poe::cxx)
     )
 endif()
 
-set(intel-dcap-poe_cxx_FOUND TRUE)
+set(libintel-dcap-poe_cxx_FOUND TRUE)
 
-check_required_components(intel-dcap-poe)
+check_required_components(libintel-dcap-poe)

@@ -2,7 +2,7 @@ prefix=@CMAKE_INSTALL_PREFIX@
 libdir=@POE_PC_LIBDIR@
 includedir=@POE_PC_INCLUDEDIR@
 
-Name: intel-dcap-poe-cxx
+Name: libintel-dcap-poe-cxx
 Description: Intel(R) DCAP Platform Ownership Endorsement C++ evaluation library (static)
 Version: @POE_PKG_VERSION@
 Libs: -L${libdir} -lintel_dcap_poe_cxx

@@ -12,7 +12,7 @@ include installConfig
 # so the .pc and CMake config are identical on every distribution.
 
 DEST=$(shell readlink -m $(DESTDIR))
-PKGCONFIG_FILE=$(DEST)/usr/lib/pkgconfig/intel-dcap-poe-cxx.pc
+PKGCONFIG_FILE=$(DEST)/usr/lib/pkgconfig/libintel-dcap-poe-cxx.pc
 
 .PHONY: default install
 

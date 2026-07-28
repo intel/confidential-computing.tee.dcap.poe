@@ -49,7 +49,7 @@ update_spec() {
     
 	pushd ${SCRIPT_DIR}/${RPM_BUILD_FOLDER}
     sed -i "s#@version@#${RPM_VERSION}#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
-    sed -i "s#@install_path@#${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_PATH}/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
+    sed -i "s#@install_path@#${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_PATH}/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_INSTALL_DIR_NAME}#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
     sed -i "s#@date@#$(date +'%a %b %d %Y')#" SPECS/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}.spec
     if [ "${min_version}" != "${cur_version}" ]; then
         # rpm < 4.12 has no weak-dependency support; drop the optional cross-tool

@@ -84,7 +84,7 @@ update_version() {
 
 update_install_path() {
     pushd ${SCRIPT_DIR}/${DEB_BUILD_FOLDER}
-    sed -i "s#@pkg_path@#${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_PATH}/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_NAME}#" debian/postinst
+    sed -i "s#@pkg_path@#${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_PACKAGE_PATH}/${PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL_INSTALL_DIR_NAME}#" debian/postinst
     popd
 }
 

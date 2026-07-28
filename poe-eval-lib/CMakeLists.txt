@@ -75,10 +75,10 @@ include(CMakePackageConfigHelpers)
 # packaged pkg-config / CMake-config artefacts.
 set(POE_PKG_VERSION ${CMAKE_PROJECT_VERSION})
 
-# Public header ships under include/intel-dcap-poe/ regardless of which
+# Public header ships under include/libintel-dcap-poe/ regardless of which
 # library flavour is built.
 install(FILES ${POE_PUBLIC_HEADERS}
-    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/intel-dcap-poe
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/libintel-dcap-poe
 )
 
 # NOTE: the shared object is intentionally NOT installed/packaged yet.
@@ -121,36 +121,36 @@ install(FILES ${POE_CXX_ARCHIVE}
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
 )
 
-# --- pkg-config: intel-dcap-poe-cxx.pc ---
+# --- pkg-config: libintel-dcap-poe-cxx.pc ---
 set(POE_PC_LIBDIR     ${CMAKE_INSTALL_FULL_LIBDIR})
 set(POE_PC_INCLUDEDIR ${CMAKE_INSTALL_FULL_INCLUDEDIR})
 configure_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/intel-dcap-poe-cxx.pc.in
-    ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poe-cxx.pc
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/libintel-dcap-poe-cxx.pc.in
+    ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poe-cxx.pc
     @ONLY
 )
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poe-cxx.pc
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poe-cxx.pc
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
 )
 
-# --- CMake package config: find_package(intel-dcap-poe COMPONENTS cxx) ---
-set(POE_CMAKE_CONFIG_DIR   ${CMAKE_INSTALL_LIBDIR}/cmake/intel-dcap-poe)
+# --- CMake package config: find_package(libintel-dcap-poe COMPONENTS cxx) ---
+set(POE_CMAKE_CONFIG_DIR   ${CMAKE_INSTALL_LIBDIR}/cmake/libintel-dcap-poe)
 set(POE_INSTALL_LIBDIR     ${CMAKE_INSTALL_LIBDIR})
 set(POE_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR})
 configure_package_config_file(
-    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/intel-dcap-poe-config.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poeConfig.cmake
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/libintel-dcap-poe-config.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfig.cmake
     INSTALL_DESTINATION ${POE_CMAKE_CONFIG_DIR}
     PATH_VARS POE_INSTALL_LIBDIR POE_INSTALL_INCLUDEDIR
 )
 write_basic_package_version_file(
-    ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poeConfigVersion.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfigVersion.cmake
     VERSION ${POE_PKG_VERSION}
     COMPATIBILITY SameMajorVersion
 )
 install(FILES
-    ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poeConfig.cmake
-    ${CMAKE_CURRENT_BINARY_DIR}/intel-dcap-poeConfigVersion.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfigVersion.cmake
     DESTINATION ${POE_CMAKE_CONFIG_DIR}
 )
 

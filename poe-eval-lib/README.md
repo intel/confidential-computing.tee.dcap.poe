@@ -19,7 +19,7 @@ for the underlying CoRIM/endorsement format this library verifies.
 The library exposes a **single entry point**:
 
 ```cpp
-#include <intel-dcap-poe/intel_dcap_poe.hpp>
+#include <libintel-dcap-poe/intel_dcap_poe.hpp>
 
 namespace intel::dcap::poe {
 
@@ -90,7 +90,7 @@ it themselves against `output.signingCertChainPem` (this is exactly what
 ## Usage example
 
 ```cpp
-#include <intel-dcap-poe/intel_dcap_poe.hpp>
+#include <libintel-dcap-poe/intel_dcap_poe.hpp>
 #include <cstddef>
 #include <vector>
 
@@ -116,24 +116,24 @@ bool verify(const std::vector<std::byte>& corim, const std::vector<std::byte>& q
 The library is built as part of the top-level CMake project (see the
 [repository README](../README.md) for build instructions). It installs as:
 
-- A public header: `include/intel-dcap-poe/intel_dcap_poe.hpp`
+- A public header: `include/libintel-dcap-poe/intel_dcap_poe.hpp`
 - A self-contained static archive: `lib/libintel_dcap_poe_cxx.a` (already
   bundles its own dependencies, e.g. libcbor; linking against it only
   additionally requires OpenSSL's `libssl`/`libcrypto`)
-- A pkg-config file: `intel-dcap-poe-cxx.pc`
+- A pkg-config file: `libintel-dcap-poe-cxx.pc`
 - A CMake package config, consumable via `find_package`
 
 ### Via pkg-config
 
 ```bash
-g++ myapp.cpp $(pkg-config --cflags --libs intel-dcap-poe-cxx) -o myapp
+g++ myapp.cpp $(pkg-config --cflags --libs libintel-dcap-poe-cxx) -o myapp
 ```
 
 ### Via CMake `find_package`
 
 ```cmake
-find_package(intel-dcap-poe REQUIRED COMPONENTS cxx)
-target_link_libraries(myapp PRIVATE intel-dcap-poe::cxx)
+find_package(libintel-dcap-poe REQUIRED COMPONENTS cxx)
+target_link_libraries(myapp PRIVATE libintel-dcap-poe::cxx)
 ```
 
 > Note: the library currently exposes a C++ ABI only; a stable C-ABI shared

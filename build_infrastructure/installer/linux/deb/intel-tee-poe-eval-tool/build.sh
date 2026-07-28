@@ -84,7 +84,7 @@ update_version() {
 
 update_install_path() {
     pushd ${SCRIPT_DIR}/${DEB_BUILD_FOLDER}
-    sed -i "s#@pkg_path@#${POE_EVAL_TOOL_PACKAGE_PATH}/${POE_EVAL_TOOL_PACKAGE_NAME}#" debian/postinst
+    sed -i "s#@pkg_path@#${POE_EVAL_TOOL_PACKAGE_PATH}/${POE_EVAL_TOOL_INSTALL_DIR_NAME}#" debian/postinst
     popd
 }
 
