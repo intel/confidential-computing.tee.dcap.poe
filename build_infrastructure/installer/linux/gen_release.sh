@@ -21,16 +21,16 @@ rel_dir_name=${rel_dir_base}_v${POE_VERSION}
 
 rm -rf "${rel_dir_base}"*
 pushd "${ROOT_DIR}"
-make clean STATIC_BINARY=1
-make RELEASE=1 STATIC_BINARY=1
+make clean RELEASE=1
+make RELEASE=1
 popd
 
 mkdir "${rel_dir_name}"
-if [ ! -f "${ROOT_DIR}/build/Release-static/bin/poe-gen-tool" ]; then
+if [ ! -f "${ROOT_DIR}/build/Release/bin/poe-gen-tool" ]; then
     echo "ERROR: poe-gen-tool not found"
     exit 1
 fi
-cp "${ROOT_DIR}/build/Release-static/bin/poe-gen-tool" "${rel_dir_name}"
+cp "${ROOT_DIR}/build/Release/bin/poe-gen-tool" "${rel_dir_name}"
 cp "${ROOT_DIR}/poe-gen-tool/README.md" "${rel_dir_name}"
 cp "${ROOT_DIR}/poe-gen-tool/poe-gen-tool.cfg.sample" "${rel_dir_name}"
 cp "${ROOT_DIR}/License.txt" "${rel_dir_name}"
@@ -53,11 +53,11 @@ eval_rel_dir_name=${eval_rel_dir_base}_v${POE_VERSION}
 rm -rf "${eval_rel_dir_base}"*
 
 mkdir "${eval_rel_dir_name}"
-if [ ! -f "${ROOT_DIR}/build/Release-static/bin/poe-eval-tool" ]; then
+if [ ! -f "${ROOT_DIR}/build/Release/bin/poe-eval-tool" ]; then
     echo "ERROR: poe-eval-tool not found"
     exit 1
 fi
-cp "${ROOT_DIR}/build/Release-static/bin/poe-eval-tool" "${eval_rel_dir_name}"
+cp "${ROOT_DIR}/build/Release/bin/poe-eval-tool" "${eval_rel_dir_name}"
 cp "${ROOT_DIR}/poe-eval-tool/README.md" "${eval_rel_dir_name}"
 cp "${ROOT_DIR}/poe-eval-tool/poe-eval-tool.cfg.sample" "${eval_rel_dir_name}"
 cp "${ROOT_DIR}/License.txt" "${eval_rel_dir_name}"

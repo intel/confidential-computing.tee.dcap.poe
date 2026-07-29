@@ -58,10 +58,6 @@ add_executable(${PROJECT_NAME} src/POETool.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE poe_compiler_settings)
 
-if(STATIC_BINARY)
-    target_link_options(${PROJECT_NAME} PRIVATE -static)
-endif()
-
 target_link_libraries(${PROJECT_NAME} PRIVATE
     PoeGenToolUtility
     cxxopts

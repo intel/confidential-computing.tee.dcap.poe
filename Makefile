@@ -28,13 +28,6 @@ POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-too
 BUILD_DIR  := build/$(CMAKE_BUILD_TYPE)
 COVERAGE_DIR := build-coverage
 
-# STATIC_BINARY=1 fully statically links poe-gen-tool/poe-eval-tool (used for
-# the portable standalone tarball only; deb/rpm packaging stays dynamic). Uses
-# a separate build dir so it doesn't invalidate/conflict with regular builds.
-ifeq ($(STATIC_BINARY),1)
-    BUILD_DIR := build/$(CMAKE_BUILD_TYPE)-static
-endif
-
 # Number of parallel build jobs. Defaults to the number of CPUs.
 # e.g. `make build PARALLEL=4`.
 PARALLEL ?= $(shell nproc 2>/dev/null || echo 4)
@@ -65,7 +58,6 @@ configure:
 		-DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
 		-DPOE_VERSION=$(POE_VERSION) \
 		-DPOE_DEFAULT_CONFIG=$(POE_DEFAULT_CONFIG) \
-		-DSTATIC_BINARY=$(if $(filter 1,$(STATIC_BINARY)),ON,OFF) \
 		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
 
 poe-shared: configure

@@ -43,10 +43,6 @@ target_link_libraries(PoeEvalToolUtility PUBLIC
 # ----- Main executable -----
 add_executable(poe-eval-tool src/main.cpp)
 
-if(STATIC_BINARY)
-    target_link_options(poe-eval-tool PRIVATE -static)
-endif()
-
 target_link_libraries(poe-eval-tool PRIVATE
     poe_compiler_settings
     PoeEvalToolUtility
