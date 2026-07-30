@@ -9,8 +9,8 @@ project(poe-eval-tool LANGUAGES CXX)
 # Compile-time default config location. When empty (the default), the tool
 # falls back to a portable lookup next to the executable; packaging overrides
 # it with the installed conffile path.
-if(NOT DEFINED POE_DEFAULT_CONFIG)
-    set(POE_DEFAULT_CONFIG "")
+if(NOT DEFINED POE_EVAL_TOOL_DEFAULT_CONFIG)
+    set(POE_EVAL_TOOL_DEFAULT_CONFIG "")
 endif()
 
 # ----- Utility library -----
@@ -23,7 +23,7 @@ list(FILTER POE_EVAL_TOOL_UTILITY_SOURCES EXCLUDE REGEX "main\\.cpp$")
 add_library(PoeEvalToolUtility STATIC ${POE_EVAL_TOOL_UTILITY_SOURCES})
 
 target_compile_definitions(PoeEvalToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
-target_compile_definitions(PoeEvalToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_DEFAULT_CONFIG}")
+target_compile_definitions(PoeEvalToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_EVAL_TOOL_DEFAULT_CONFIG}")
 
 target_include_directories(PoeEvalToolUtility PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inc

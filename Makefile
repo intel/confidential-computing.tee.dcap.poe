@@ -18,10 +18,11 @@ endif
 POE_DEFAULT_VERSION := 9.9.9.9-dev
 POE_VERSION ?= $(POE_DEFAULT_VERSION)
 
-# Compile-time default config path baked into the binary. Empty = portable
-# (config resolved next to the executable). Packaging targets override it with
-# the installed conffile path under /etc/opt.
-POE_DEFAULT_CONFIG ?=
+# Compile-time default config paths baked into each binary. Empty = portable
+# (config resolved next to the executable). Packaging targets override these with
+# the installed conffiles path under /etc/opt.
+POE_GEN_TOOL_DEFAULT_CONFIG  ?=
+POE_EVAL_TOOL_DEFAULT_CONFIG ?=
 POE_GEN_TOOL_CONFIG_PATH  := /etc/opt/intel/intel-tee-poe-gen-tool/poe-gen-tool.cfg
 POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-tool.cfg
 
@@ -57,7 +58,8 @@ configure:
 		-DCMAKE_EXPORT_COMPILE_COMMANDS=1 \
 		-DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
 		-DPOE_VERSION=$(POE_VERSION) \
-		-DPOE_DEFAULT_CONFIG=$(POE_DEFAULT_CONFIG) \
+		-DPOE_GEN_TOOL_DEFAULT_CONFIG=$(POE_GEN_TOOL_DEFAULT_CONFIG) \
+		-DPOE_EVAL_TOOL_DEFAULT_CONFIG=$(POE_EVAL_TOOL_DEFAULT_CONFIG) \
 		-DBUILD_TESTS=ON || { echo "CMake configure failed!"; exit 1; }
 
 poe-shared: configure
@@ -127,36 +129,36 @@ coverage:
 	@echo "Coverage report: $(COVERAGE_OUT_DIR)/index.html"
 
 # ----- Packaging -----
-.PHONY: deb rpm standalone_packages deb_poe-gen-tool rpm_poe-gen-tool deb_poe-eval-tool rpm_poe-eval-tool standalone_poe-gen-tool deb_intel-dcap-poe rpm_intel-dcap-poe
+.PHONY: deb rpm standalone_packages package_build deb_poe-gen-tool rpm_poe-gen-tool deb_poe-eval-tool rpm_poe-eval-tool standalone_poe-gen-tool deb_intel-dcap-poe rpm_intel-dcap-poe
 deb: deb_poe-gen-tool deb_poe-eval-tool deb_intel-dcap-poe
 rpm: rpm_poe-gen-tool rpm_poe-eval-tool rpm_intel-dcap-poe
 
-deb_poe-gen-tool:
-	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_GEN_TOOL_CONFIG_PATH)
+# Build all package inputs once.
+package_build:
+	@$(MAKE) build RELEASE=1 \
+		POE_GEN_TOOL_DEFAULT_CONFIG=$(POE_GEN_TOOL_CONFIG_PATH) \
+		POE_EVAL_TOOL_DEFAULT_CONFIG=$(POE_EVAL_TOOL_CONFIG_PATH)
+
+deb_poe-gen-tool: package_build
 	./build_infrastructure/installer/linux/deb/intel-tee-poe-gen-tool/build.sh $(POE_VERSION)
 
-rpm_poe-gen-tool:
-	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_GEN_TOOL_CONFIG_PATH)
+rpm_poe-gen-tool: package_build
 	./build_infrastructure/installer/linux/rpm/intel-tee-poe-gen-tool/build.sh $(POE_VERSION)
 
-deb_poe-eval-tool:
-	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_EVAL_TOOL_CONFIG_PATH)
+deb_poe-eval-tool: package_build
 	./build_infrastructure/installer/linux/deb/intel-tee-poe-eval-tool/build.sh $(POE_VERSION)
 
-rpm_poe-eval-tool:
-	@$(MAKE) build RELEASE=1 POE_DEFAULT_CONFIG=$(POE_EVAL_TOOL_CONFIG_PATH)
+rpm_poe-eval-tool: package_build
 	./build_infrastructure/installer/linux/rpm/intel-tee-poe-eval-tool/build.sh $(POE_VERSION)
 
 standalone_packages:
 	./build_infrastructure/installer/linux/gen_release.sh $(POE_VERSION)
 
 # eval library (intel-dcap-poe) dev packages
-deb_intel-dcap-poe:
-	@$(MAKE) build RELEASE=1
+deb_intel-dcap-poe: package_build
 	./build_infrastructure/installer/linux/deb/intel-dcap-poe/build.sh $(POE_VERSION)
 
-rpm_intel-dcap-poe:
-	@$(MAKE) build RELEASE=1
+rpm_intel-dcap-poe: package_build
 	./build_infrastructure/installer/linux/rpm/intel-dcap-poe/build.sh $(POE_VERSION)
 
 # ----- Cleaning -----

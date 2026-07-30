@@ -4,8 +4,8 @@ project(poe-gen-tool LANGUAGES CXX)
 # Compile-time default config location. When empty (the default), the tool
 # falls back to a portable lookup next to the executable; packaging overrides
 # it with the installed conffile path.
-if(NOT DEFINED POE_DEFAULT_CONFIG)
-    set(POE_DEFAULT_CONFIG "")
+if(NOT DEFINED POE_GEN_TOOL_DEFAULT_CONFIG)
+    set(POE_GEN_TOOL_DEFAULT_CONFIG "")
 endif()
 
 add_library(PoeGenToolUtility STATIC
@@ -32,7 +32,7 @@ add_library(PoeGenToolUtility STATIC
 # Defined PUBLIC on the static lib so generate/cose_utils and tests linking
 # against it all see the same kToolVersion baked in at compile time.
 target_compile_definitions(PoeGenToolUtility PUBLIC POE_VERSION="${POE_VERSION}")
-target_compile_definitions(PoeGenToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_DEFAULT_CONFIG}")
+target_compile_definitions(PoeGenToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_GEN_TOOL_DEFAULT_CONFIG}")
 
 target_include_directories(PoeGenToolUtility PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
