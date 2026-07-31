@@ -135,13 +135,12 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poe-cxx.pc
 
 # --- CMake package config: find_package(libintel-dcap-poe COMPONENTS cxx) ---
 set(POE_CMAKE_CONFIG_DIR   ${CMAKE_INSTALL_LIBDIR}/cmake/libintel-dcap-poe)
-set(POE_INSTALL_LIBDIR     ${CMAKE_INSTALL_LIBDIR})
 set(POE_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR})
 configure_package_config_file(
     ${CMAKE_CURRENT_SOURCE_DIR}/cmake/libintel-dcap-poe-config.cmake.in
     ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfig.cmake
     INSTALL_DESTINATION ${POE_CMAKE_CONFIG_DIR}
-    PATH_VARS POE_INSTALL_LIBDIR POE_INSTALL_INCLUDEDIR
+    PATH_VARS POE_INSTALL_INCLUDEDIR
 )
 write_basic_package_version_file(
     ${CMAKE_CURRENT_BINARY_DIR}/libintel-dcap-poeConfigVersion.cmake

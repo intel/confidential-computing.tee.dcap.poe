@@ -187,7 +187,7 @@ The config file path is resolved in this order (first match wins):
 1. `--config FILE` on the CLI.
 2. `$POE_EVAL_TOOL_CONFIG` environment variable, if set and the file exists.
 3. The packaged default location (only in installed `.deb`/`.rpm` builds):
-   `/etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-tool.cfg`.
+   `/etc/opt/intel/poe-eval-tool/poe-eval-tool.cfg`.
 4. A file named `poe-eval-tool.cfg` sitting next to the `poe-eval-tool`
    executable (standalone/tarball builds only).
 
@@ -204,7 +204,7 @@ config-schema-version: 1
 
 # ---- trust: POE-side trust material (no default) ----
 trust:
-  poe-trust-anchor: /etc/opt/intel/intel-tee-poe-eval-tool/poe-root.pem
+  poe-trust-anchor: /etc/opt/intel/poe-eval-tool/poe-root.pem
 
 # ---- logging: stream-discipline defaults ----
 logging:

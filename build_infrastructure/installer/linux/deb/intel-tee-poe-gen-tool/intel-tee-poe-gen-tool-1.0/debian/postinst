@@ -10,6 +10,15 @@ case "$1" in
             exit 1
         fi
 
-        ln -s -f @pkg_path@/poe-gen-tool /usr/local/bin/poe-gen-tool
+        ln -s -f @pkg_path@/poe-gen-tool /usr/bin/poe-gen-tool
+
+        # Earlier releases linked the tool into /usr/local/bin, which the
+        # package never owned, so an upgrade leaves it behind and PATH keeps
+        # resolving the tool from there. Drop it, but only while it still is
+        # our own symlink.
+        if [ -L /usr/local/bin/poe-gen-tool ] \
+           && [ "$(readlink /usr/local/bin/poe-gen-tool)" = "@pkg_path@/poe-gen-tool" ]; then
+            rm -f /usr/local/bin/poe-gen-tool
+        fi
         ;;
 esac

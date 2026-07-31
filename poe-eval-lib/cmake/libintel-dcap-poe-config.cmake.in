@@ -13,16 +13,24 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 
+# This file is installed as <libdir>/cmake/libintel-dcap-poe/, so the archive
+# sits two levels up. Deriving it here instead of baking in the build-time
+# library directory keeps the package working after the installer relocates
+# the tree to the distribution's own libdir (lib vs lib64).
+get_filename_component(_libintel_dcap_poe_libdir "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
+
 if(NOT TARGET libintel-dcap-poe::cxx)
     add_library(libintel-dcap-poe::cxx STATIC IMPORTED)
     set_target_properties(libintel-dcap-poe::cxx PROPERTIES
-        IMPORTED_LOCATION             "@PACKAGE_POE_INSTALL_LIBDIR@/libintel_dcap_poe_cxx.a"
+        IMPORTED_LOCATION             "${_libintel_dcap_poe_libdir}/libintel_dcap_poe_cxx.a"
         INTERFACE_INCLUDE_DIRECTORIES "@PACKAGE_POE_INSTALL_INCLUDEDIR@"
         # OpenSSL is bundled into libintel_dcap_poe_cxx.a itself (see poe-eval-lib/CMakeLists.txt);
         # only its own runtime deps are needed here, not a system OpenSSL.
         INTERFACE_LINK_LIBRARIES      "${CMAKE_DL_LIBS};Threads::Threads"
     )
 endif()
+
+unset(_libintel_dcap_poe_libdir)
 
 set(libintel-dcap-poe_cxx_FOUND TRUE)
 

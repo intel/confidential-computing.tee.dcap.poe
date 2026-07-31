@@ -21,7 +21,7 @@ set -e
 
 case "$1" in
     remove|purge)
-	rm -f /usr/local/bin/poe-gen-tool
+rm -f /usr/bin/poe-gen-tool
  
     ;;
 

@@ -2,7 +2,7 @@
 # Configuration for `poe-eval-tool`.
 #
 # In a package install this file lives at
-#   /etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-tool.cfg
+#   /etc/opt/intel/poe-eval-tool/poe-eval-tool.cfg
 # and is a dpkg/rpm conffile, so your edits survive upgrades. In the portable
 # archive, copy it next to the executable as `poe-eval-tool.cfg`, or point the
 # tool at it via $POE_EVAL_TOOL_CONFIG or `-c/--config FILE`.
@@ -15,7 +15,7 @@ config-schema-version: 1
 
 # ---- trust: POE-side trust material (no default) ---------------------------
 # trust:
-#   poe-trust-anchor: /etc/opt/intel/intel-tee-poe-eval-tool/poe-root.pem
+#   poe-trust-anchor: /etc/opt/intel/poe-eval-tool/poe-root.pem
 
 # ---- logging: stream-discipline defaults -----------------------------------
 # logging:

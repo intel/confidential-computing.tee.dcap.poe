@@ -23,8 +23,10 @@ POE_VERSION ?= $(POE_DEFAULT_VERSION)
 # the installed conffiles path under /etc/opt.
 POE_GEN_TOOL_DEFAULT_CONFIG  ?=
 POE_EVAL_TOOL_DEFAULT_CONFIG ?=
-POE_GEN_TOOL_CONFIG_PATH  := /etc/opt/intel/intel-tee-poe-gen-tool/poe-gen-tool.cfg
-POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/intel-tee-poe-eval-tool/poe-eval-tool.cfg
+# These must mirror the installed layout: /etc + the tool's /opt install dir
+# (see ETC_BASE in build_infrastructure/installer/linux/common/*/Makefile).
+POE_GEN_TOOL_CONFIG_PATH  := /etc/opt/intel/poe-gen-tool/poe-gen-tool.cfg
+POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/poe-eval-tool/poe-eval-tool.cfg
 
 BUILD_DIR  := build/$(CMAKE_BUILD_TYPE)
 COVERAGE_DIR := build-coverage

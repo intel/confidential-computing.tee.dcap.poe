@@ -35,8 +35,8 @@ echo "%dir %{_install_path}" >> filelist
 
 %files -f filelist
 %dir %{_sysconfdir}/opt/intel
-%dir %{_sysconfdir}/opt/intel/intel-tee-poe-gen-tool
-%config(noreplace) %{_sysconfdir}/opt/intel/intel-tee-poe-gen-tool/poe-gen-tool.cfg
+%dir %{_sysconfdir}/opt/intel/%{_tool_name}
+%config(noreplace) %{_sysconfdir}/opt/intel/%{_tool_name}/%{_tool_name}.cfg
 
 %define debug_package %{nil}
 
@@ -52,12 +52,20 @@ if [ ! -f %{_install_path}/%{_tool_name} ]; then
 fi
 
 # Install the PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL 
-ln -s -f %{_install_path}/%{_tool_name} /usr/local/bin/%{_tool_name}
+ln -s -f %{_install_path}/%{_tool_name} %{_bindir}/%{_tool_name}
 retval=$?
 
 if test $retval -ne 0; then
     echo "ERROR: failed to create symlink for %{_tool_name}." >&2
     exit 6
+fi
+
+# Earlier releases linked the tool into /usr/local/bin, which the package never
+# owned, so an upgrade leaves it behind and PATH keeps resolving the tool from
+# there. Drop it, but only while it still is our own symlink.
+if [ -L /usr/local/bin/%{_tool_name} ] &&
+   [ "$(readlink /usr/local/bin/%{_tool_name})" = "%{_install_path}/%{_tool_name}" ]; then
+    rm -f /usr/local/bin/%{_tool_name}
 fi
 
 printf 'Installation succeed!\n'
@@ -68,7 +76,7 @@ printf 'Installation succeed!\n'
 if [ "$1" -eq 0 ]; then
 
 # Removing PLATFORM_OWNERSHIP_ENDORSEMENT_TOOL soft link file
-rm -f /usr/local/bin/%{_tool_name}
+rm -f %{_bindir}/%{_tool_name}
 
     printf 'Uninstallation succeed!\n'
 fi

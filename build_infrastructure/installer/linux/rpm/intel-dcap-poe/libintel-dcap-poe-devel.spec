@@ -24,15 +24,13 @@ package configuration exposing the libintel-dcap-poe::cxx imported target.
 %setup -qc
 
 %install
-make DESTDIR=%{buildroot} install
+make DESTDIR=%{buildroot} LIBDIR=%{_lib} install
 
 # filelist
 find %{buildroot} -type f -o -type l | sed "s#^%{buildroot}##" > filelist
-# own the directories created by this package. The common installer Makefile
-# stages everything under a distribution-neutral /usr/lib (never %{_libdir}
-# lib64), so these %dir paths are hardcoded to match the actual install layout.
+# own the directories created by this package
 echo "%dir /usr/include/libintel-dcap-poe" >> filelist
-echo "%dir /usr/lib/cmake/libintel-dcap-poe" >> filelist
+echo "%dir %{_libdir}/cmake/libintel-dcap-poe" >> filelist
 
 %files -f filelist
 
