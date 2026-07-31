@@ -38,11 +38,16 @@ COVERAGE_INFO := $(COVERAGE_DIR)/coverage.info
 # lcov 2.x support (same as legacy)
 LCOV_VERSION_MAJOR  := $(shell lcov --version 2>/dev/null | sed -nE 's/.*version ([0-9]+).*/\1/p')
 LCOV_CAPTURE_IGNORE := gcov
+LCOV_REMOVE_IGNORE  := gcov
 LCOV_RC             := --rc lcov_branch_coverage=1
 ifeq ($(shell test "$(LCOV_VERSION_MAJOR)" -ge 2 2>/dev/null && echo y),y)
 # lcov 2.x: ignore the new "mismatch" category and disable derive_function_end_line,
 # which otherwise produces bogus per-function rates with gcc-13.
 LCOV_CAPTURE_IGNORE := gcov,mismatch
+# lcov 2.x treats a --remove pattern matching zero files as a fatal "unused"
+# error rather than a no-op; ignore it so an exclude pattern that legitimately
+# matches nothing on a given platform doesn't fail the whole build.
+LCOV_REMOVE_IGNORE  := gcov,unused
 LCOV_RC             := $(LCOV_RC) --rc derive_function_end_line=0
 endif
 
@@ -117,8 +122,9 @@ coverage:
 		$(LCOV_RC) \
 		--output-file $(COVERAGE_INFO) \
 		--ignore-errors $(LCOV_CAPTURE_IGNORE) || { echo "lcov capture failed!"; exit 1; }
-	@lcov --remove $(COVERAGE_INFO) '/usr/*' '*/_deps/*' '*/test/*' \
+	@lcov --remove $(COVERAGE_INFO) '/usr/*' '*/external/*' '*/test/*' \
 		$(LCOV_RC) \
+		--ignore-errors $(LCOV_REMOVE_IGNORE) \
 		--output-file $(COVERAGE_INFO) || { echo "lcov remove failed!"; exit 1; }
 	@mkdir -p $(COVERAGE_OUT_DIR)
 	@genhtml $(COVERAGE_INFO) \
