@@ -5,11 +5,11 @@
  */
 
 #include "id_owner/config.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -330,19 +330,15 @@ config-schema-version: "1"
 TEST_F(TempDirConfigTest, ResolveConfigPath_EnvOverrideWins) {
     auto cfg_path = tmp_dir / "id_owner_env.cfg";
     std::ofstream(cfg_path) << "config-schema-version: 1\n";
-    ::setenv("POE_EVAL_TOOL_CONFIG", cfg_path.string().c_str(), /*overwrite=*/1);
+    const test::ScopedEnvVar env("POE_EVAL_TOOL_CONFIG", cfg_path.string());
 
     EXPECT_EQ(resolve_config_path(), cfg_path.string());
-
-    ::unsetenv("POE_EVAL_TOOL_CONFIG");
 }
 
 TEST_F(TempDirConfigTest, ResolveConfigPath_NoneFound_ReturnsEmpty) {
-    ::setenv("POE_EVAL_TOOL_CONFIG", (tmp_dir / "does-not-exist.cfg").string().c_str(), /*overwrite=*/1);
+    const test::ScopedEnvVar env("POE_EVAL_TOOL_CONFIG", (tmp_dir / "does-not-exist.cfg").string());
 
     EXPECT_TRUE(resolve_config_path().empty());
-
-    ::unsetenv("POE_EVAL_TOOL_CONFIG");
 }
 
 }  // namespace intel::dcap::poe::eval

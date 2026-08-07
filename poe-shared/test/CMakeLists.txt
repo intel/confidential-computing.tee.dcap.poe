@@ -14,6 +14,11 @@ file(GLOB_RECURSE POE_TEST_UTILS_SOURCES
 # Test-support library
 add_library(PoeTestUtils STATIC ${POE_TEST_UTILS_SOURCES})
 
+target_link_libraries(PoeTestUtils PUBLIC
+    PoeShared
+    poe_compiler_settings
+)
+
 target_include_directories(PoeTestUtils PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/utils/inc)
 
 target_compile_definitions(PoeTestUtils PUBLIC

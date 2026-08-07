@@ -6,23 +6,23 @@
 
 #include "constants.h"
 #include "poe_config.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <string>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 class PoeConfigTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
 
     std::string write(const std::string& content,
                       const std::string& name = "poe-gen-tool.cfg") {
@@ -194,14 +194,15 @@ TEST_F(PoeConfigTest, MagicYamlOpener_Accepted) {
 
 TEST_F(PoeConfigTest, ResolveConfigPath_EnvOverrideWins) {
     const auto path = write("config-schema-version: 1\n");
-    ::setenv("POE_GEN_TOOL_CONFIG", path.c_str(), /*overwrite=*/1);
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", path);
+
     EXPECT_EQ(resolve_config_path(), path);
-    ::unsetenv("POE_GEN_TOOL_CONFIG");
 }
 
 TEST_F(PoeConfigTest, ResolveConfigPath_NoneFound_ReturnsEmpty) {
-    ::setenv("POE_GEN_TOOL_CONFIG",
-             (tmpDir / "does-not-exist.cfg").string().c_str(), 1);
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", (tmpDir / "does-not-exist.cfg").string());
+
     EXPECT_TRUE(resolve_config_path().empty());
-    ::unsetenv("POE_GEN_TOOL_CONFIG");
 }
+
+}  // namespace intel::dcap::poe::gen

@@ -7,14 +7,14 @@
 #include "../poe_tool_test_helpers.h"
 #include "constants.h"
 #include "prepare.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -167,15 +167,9 @@ TEST(PrepareParseTest, OutCtxOutTbs_Parsed) {
 
 class PrepareTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
-
-    void SetUp() override {
-        // Suppress the extract PRID warning so test logs stay clean.
-        ::setenv("POE_NO_BACKWARD_COMPAT_WARNINGS", "1", /*overwrite=*/1);
-    }
-    void TearDown() override {
-        ::unsetenv("POE_NO_BACKWARD_COMPAT_WARNINGS");
-    }
+    test::TempDir tmpDir;
+    test::ScopedEnvVar suppress_warnings_env{
+        "POE_NO_BACKWARD_COMPAT_WARNINGS", "1"};
 
     std::string write(const std::string& name, const std::string& contents) const {
         const auto path = (tmpDir / name).string();
@@ -350,22 +344,12 @@ TEST_F(PrepareTest, NoIntermediateJsonLeftBehind) {
     // absolute paths under tmpDir, so only the private intermediate lands here.
     const auto scratch = tmpDir / "tmproot";
     std::filesystem::create_directories(scratch);
-    const char* const prev_tmpdir = ::getenv("TMPDIR");
-    const std::string saved_tmpdir = prev_tmpdir ? prev_tmpdir : "";
-    ::setenv("TMPDIR", scratch.c_str(), /*overwrite=*/1);
-
     std::ostringstream sink;
     ExitCode rc;
     {
+        const test::ScopedEnvVar tmpdir("TMPDIR", scratch.string());
         StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
         rc = run_prepare(p);
-    }
-
-    // Restore TMPDIR before asserting so a failure cannot leak env state.
-    if (prev_tmpdir) {
-        ::setenv("TMPDIR", saved_tmpdir.c_str(), /*overwrite=*/1);
-    } else {
-        ::unsetenv("TMPDIR");
     }
 
     ASSERT_EQ(rc, ExitCode::Success);
@@ -380,3 +364,5 @@ TEST(PrepareParseTest, DuplicateSignerName_ReturnsError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
+
+}  // namespace intel::dcap::poe::gen

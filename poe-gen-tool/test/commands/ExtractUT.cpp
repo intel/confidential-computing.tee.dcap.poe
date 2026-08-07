@@ -5,14 +5,15 @@
  */
 
 #include "../poe_tool_test_helpers.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 // ── extract command — CLI parsing tests ───────────────────────────────────────
 
@@ -152,7 +153,7 @@ TEST(ExtractParseTest, ExtractDeviceIds_QuoteType_Rejected)
 
 TEST(ExtractParseTest, ExtractDeviceIds_AutodetectedPckCert_Rejected)
 {
-    const intel::dcap::poe::test::TempDir tmpDir;
+    const test::TempDir tmpDir;
     const auto file = tmpDir / "poe_autodetect_deviceids.pem";
     {
         std::ofstream f(file, std::ios::binary);
@@ -191,28 +192,13 @@ std::string buildMinimalValidPM(
 
 constexpr const char* kSuppressWarningsEnv = "POE_NO_BACKWARD_COMPAT_WARNINGS";
 
-// RAII helper: sets an env var on construction, unsets it on destruction.
-struct ScopedEnvVar
-{
-    const char* name;
-    ScopedEnvVar(const char* n, const char* value) : name(n) { ::setenv(n, value, /*overwrite=*/1); }
-    ~ScopedEnvVar() { ::unsetenv(name); }
-    ScopedEnvVar(const ScopedEnvVar&)            = delete;
-    ScopedEnvVar& operator=(const ScopedEnvVar&) = delete;
-};
-
 }  // namespace
 
 class RunExtractTest : public ::testing::Test
 {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
-
-    void SetUp() override
-    {
-        // Ensure tests start from a clean baseline w.r.t. the warning-suppression env var.
-        ::unsetenv(kSuppressWarningsEnv);
-    }
+    test::TempDir tmpDir;
+    test::ScopedEnvVar suppress_warnings_env{kSuppressWarningsEnv, std::nullopt};
 
     std::filesystem::path path(const std::string& name) const { return tmpDir / name; }
 
@@ -362,7 +348,7 @@ TEST_F(RunExtractTest, PM_EnvVarSuppressesDeprecationWarning)
     const auto outFile = path("result.json");
     writeFile(inFile, buildMinimalValidPM());
 
-    ScopedEnvVar suppress(kSuppressWarningsEnv, "1");
+    test::ScopedEnvVar suppress(kSuppressWarningsEnv, "1");
 
     std::ostringstream coutSink;
     std::ostringstream cerrSink;
@@ -386,7 +372,7 @@ TEST_F(RunExtractTest, PM_EnvVarOtherValue_DoesNotSuppress)
     const auto outFile = path("result.json");
     writeFile(inFile, buildMinimalValidPM());
 
-    ScopedEnvVar nonSuppress(kSuppressWarningsEnv, "0");
+    test::ScopedEnvVar nonSuppress(kSuppressWarningsEnv, "0");
 
     std::ostringstream coutSink;
     std::ostringstream cerrSink;
@@ -575,3 +561,5 @@ TEST(ExtractParseTest, DuplicateType_ReturnsError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
+
+}  // namespace intel::dcap::poe::gen

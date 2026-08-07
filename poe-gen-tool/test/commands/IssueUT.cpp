@@ -8,15 +8,14 @@
 #include "../poe_tool_test_helpers.h"
 #include "constants.h"
 #include "issue.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 
-using namespace intel::dcap::poe::gen;
-using namespace intel::dcap::poe::gen::test_helpers;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
@@ -161,7 +160,9 @@ TEST(IssueParseTest, PubkeyAndX5chain_BothAcceptedAtParse) {
 
 class IssueTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
+    test::ScopedEnvVar suppress_warnings_env{
+        "POE_NO_BACKWARD_COMPAT_WARNINGS", "1"};
     std::string keyPath;
     std::string certPath;
 
@@ -170,16 +171,13 @@ protected:
         // embedded as x5chain[0]. Passing --x5chain lets generate derive a
         // --kid that matches the leaf, which run_sign then verifies against
         // the key.
-        auto key = make_ec_key("P-384");
-        auto cert = make_cert("Test Signer", key.get());
+        auto key = test_helpers::make_ec_key("P-384");
+        auto cert = test_helpers::make_cert("Test Signer", key.get());
         keyPath  = (tmpDir / "signer.key").string();
         certPath = (tmpDir / "leaf.pem").string();
-        write_privkey_pem(key.get(), keyPath);
-        write_cert_pem(cert.get(), certPath);
-        // Suppress the extract PRID warning so test logs stay clean.
-        ::setenv("POE_NO_BACKWARD_COMPAT_WARNINGS", "1", /*overwrite=*/1);
+        test_helpers::write_privkey_pem(key.get(), keyPath);
+        test_helpers::write_cert_pem(cert.get(), certPath);
     }
-    void TearDown() override { ::unsetenv("POE_NO_BACKWARD_COMPAT_WARNINGS"); }
 
     std::string write(const std::string& name, const std::string& contents) const {
         const auto path = (tmpDir / name).string();
@@ -285,9 +283,9 @@ TEST_F(IssueTest, SignStageFails_KeyMismatch_ReturnsInput_NoOutput) {
     IssueParams p = baseParams(pm);
     // Replace the key with an unrelated one: extract + generate succeed, but
     // sign rejects the key/x5chain[0] mismatch.
-    auto other = make_ec_key("P-384");
+    auto other = test_helpers::make_ec_key("P-384");
     p.keyFile  = (tmpDir / "other.key").string();
-    write_privkey_pem(other.get(), p.keyFile);
+    test_helpers::write_privkey_pem(other.get(), p.keyFile);
 
     std::ostringstream sink;
     StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
@@ -307,22 +305,12 @@ TEST_F(IssueTest, NoIntermediateFilesLeftBehind) {
     // absolute paths under tmpDir, so only the private intermediate lands here.
     const auto scratch = tmpDir / "tmproot";
     std::filesystem::create_directories(scratch);
-    const char* const prev_tmpdir = ::getenv("TMPDIR");
-    const std::string saved_tmpdir = prev_tmpdir ? prev_tmpdir : "";
-    ::setenv("TMPDIR", scratch.c_str(), /*overwrite=*/1);
-
     std::ostringstream sink;
     ExitCode rc;
     {
+        const test::ScopedEnvVar tmpdir("TMPDIR", scratch.string());
         StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
         rc = run_issue(p);
-    }
-
-    // Restore TMPDIR before asserting so a failure cannot leak env state.
-    if (prev_tmpdir) {
-        ::setenv("TMPDIR", saved_tmpdir.c_str(), /*overwrite=*/1);
-    } else {
-        ::unsetenv("TMPDIR");
     }
 
     ASSERT_EQ(rc, ExitCode::Success);
@@ -330,3 +318,5 @@ TEST_F(IssueTest, NoIntermediateFilesLeftBehind) {
     // remove it before returning, leaving the scratch directory empty.
     EXPECT_TRUE(std::filesystem::is_empty(scratch));
 }
+
+}  // namespace intel::dcap::poe::gen
