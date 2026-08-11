@@ -13,19 +13,21 @@
 #include "platform_ids.h"
 #include "poe_config.h"
 #include "temp_dir.h"
+#include "file_utils.h"
+#include "format.h"
+#include "utility.h"
 
 #include <cbor.h>
 
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 static constexpr const char* kValidKidHex =
     "000102030405060708090a0b0c0d0e0f"
@@ -118,32 +120,34 @@ TEST(GenerateParseTest, LifetimeDaysFlag_NotSet_DiscriminatorFalse) {
 
 class GenerateTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
 
     std::string write_platform_ids(const std::string& piid = "aabbccddeeff00112233445566778899") {
         const auto path = (tmpDir / "platform_ids.json").string();
-        std::ofstream f(path);
-        f << "{\"syntaxVersion\":1,\"platformInstanceId\":\"" << piid << "\"}\n";
+        shared::write_file(
+            path, shared::format(
+                      R"({{"syntaxVersion":1,"platformInstanceId":"{}"}})" "\n", piid));
         return path;
     }
 
     std::string write_raw(const std::string& contents,
                           const std::string& fname = "platform_ids.json") {
         const auto path = (tmpDir / fname).string();
-        std::ofstream f(path);
-        f << contents;
+        shared::write_file(path, contents);
         return path;
     }
 
     std::string write_config() {
         const auto path = (tmpDir / "poe-gen-tool.cfg").string();
-        std::ofstream f(path);
-        f << "config-schema-version: 1\n"
-          << "signer:\n"
-          << "  name: Test Signer\n"
-          << "  kid: \"" << kValidKidHex << "\"\n"
-          << "endorsement:\n"
-          << "  owner-name: Test Owner\n";
+        shared::write_file(
+            path, shared::format(
+                      "config-schema-version: 1\n"
+                      "signer:\n"
+                      "  name: Test Signer\n"
+                      "  kid: \"{}\"\n"
+                      "endorsement:\n"
+                      "  owner-name: Test Owner\n",
+                      kValidKidHex));
         return path;
     }
 };
@@ -168,11 +172,12 @@ TEST_F(GenerateTest, MissingSigner_ReturnsError) {
     const auto out_path = (tmpDir / "out.cbor").string();
 
     const auto cfg_path = (tmpDir / "no_signer.yml").string();
-    std::ofstream f(cfg_path);
-    f << "config-schema-version: 1\n"
-      << "endorsement:\n  owner-name: Owner\n"
-      << "signer:\n  kid: \"" << kValidKidHex << "\"\n";
-    f.close();
+    shared::write_file(
+        cfg_path, shared::format(
+                      "config-schema-version: 1\n"
+                      "endorsement:\n  owner-name: Owner\n"
+                      "signer:\n  kid: \"{}\"\n",
+                      kValidKidHex));
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
@@ -333,12 +338,10 @@ TEST_F(GenerateTest, FutureSyntaxVersion_ReturnsError) {
 TEST_F(GenerateTest, KidWrongLength_ReturnsError) {
     const auto ids_path = write_platform_ids();
     const auto cfg_path = (tmpDir / "bad_kid.yml").string();
-    {
-        std::ofstream f(cfg_path);
-        f << "config-schema-version: 1\n"
-          << "signer:\n  name: s\n  kid: short\n"
-          << "endorsement:\n  owner-name: o\n";
-    }
+    shared::write_file(
+        cfg_path, "config-schema-version: 1\n"
+                  "signer:\n  name: s\n  kid: short\n"
+                  "endorsement:\n  owner-name: o\n");
     GenerateParams gp;
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
@@ -350,12 +353,12 @@ TEST_F(GenerateTest, KidNonHex_ReturnsError) {
     const auto ids_path = write_platform_ids();
     const std::string non_hex_kid(96, 'z');
     const auto cfg_path = (tmpDir / "nonhex_kid.yml").string();
-    {
-        std::ofstream f(cfg_path);
-        f << "config-schema-version: 1\n"
-          << "signer:\n  name: s\n  kid: \"" << non_hex_kid << "\"\n"
-          << "endorsement:\n  owner-name: o\n";
-    }
+    shared::write_file(
+        cfg_path, shared::format(
+                      "config-schema-version: 1\n"
+                      "signer:\n  name: s\n  kid: \"{}\"\n"
+                      "endorsement:\n  owner-name: o\n",
+                      non_hex_kid));
     GenerateParams gp;
     gp.inputFile  = ids_path;
     gp.configFile = cfg_path;
@@ -500,11 +503,6 @@ cbor_item_t* map_lookup_tstr(cbor_item_t* map, const std::string& key) {
     return nullptr;
 }
 
-// cbor_tag_item() returns an *incremented* reference, not a borrow. Reuse the
-// shared cbor_helpers helper so tests exercise the same borrowed-view path as
-// production and cannot reintroduce the ref leak locally.
-using cbor_helpers::tag_item_view;
-
 std::string read_tstr(cbor_item_t* item) {
     return std::string(
         reinterpret_cast<const char*>(cbor_string_handle(item)),
@@ -529,19 +527,15 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     gp.notAfter    = "2027-01-01T00:00:00Z";
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
-    std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
-    ASSERT_TRUE(ifs.good());
-    const auto sz = static_cast<size_t>(ifs.tellg());
-    ifs.seekg(0);
-    std::vector<uint8_t> buf(sz);
-    ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
+    const auto buf = read_file_bytes(out_path);
+    const auto sz = buf.size();
 
     cbor_load_result lr{};
     CborLoaded outer(cbor_load(buf.data(), sz, &lr));
     ASSERT_EQ(lr.error.code, CBOR_ERR_NONE);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
     EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     ASSERT_EQ(cbor_map_size(ctx), 5u);
 
@@ -595,7 +589,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_NE(refresh, nullptr);
     ASSERT_TRUE(cbor_isa_tag(refresh));
     EXPECT_EQ(cbor_tag_value(refresh), 32u);
-    cbor_item_t* refresh_uri = tag_item_view(refresh);
+    cbor_item_t* refresh_uri = cbor_helpers::tag_item_view(refresh);
     ASSERT_TRUE(cbor_isa_string(refresh_uri));
     EXPECT_EQ(map_lookup_uint(prot.get(), 9), nullptr);
 
@@ -605,7 +599,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_EQ(lr3.error.code, CBOR_ERR_NONE);
     ASSERT_TRUE(cbor_isa_tag(payload.get()));
     EXPECT_EQ(cbor_tag_value(payload.get()), 501u);
-    cbor_item_t* corim = tag_item_view(payload.get());
+    cbor_item_t* corim = cbor_helpers::tag_item_view(payload.get());
     ASSERT_TRUE(cbor_isa_map(corim));
     EXPECT_EQ(cbor_map_size(corim), 4u);
 
@@ -633,8 +627,8 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     ASSERT_TRUE(cbor_isa_tag(na));
     EXPECT_EQ(cbor_tag_value(nb), 1u);
     EXPECT_EQ(cbor_tag_value(na), 1u);
-    cbor_item_t* nb_val = tag_item_view(nb);
-    cbor_item_t* na_val = tag_item_view(na);
+    cbor_item_t* nb_val = cbor_helpers::tag_item_view(nb);
+    cbor_item_t* na_val = cbor_helpers::tag_item_view(na);
     ASSERT_TRUE(cbor_isa_uint(nb_val));
     ASSERT_TRUE(cbor_isa_uint(na_val));
     EXPECT_GT(cbor_get_int(na_val), cbor_get_int(nb_val));
@@ -648,7 +642,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     cbor_item_t* comid_tag = cbor_array_handle(tags)[0];
     ASSERT_TRUE(cbor_isa_tag(comid_tag));
     EXPECT_EQ(cbor_tag_value(comid_tag), 506u);  // tagged-concise-mid-tag
-    cbor_item_t* comid_bstr = tag_item_view(comid_tag);
+    cbor_item_t* comid_bstr = cbor_helpers::tag_item_view(comid_tag);
     ASSERT_TRUE(cbor_isa_bytestring(comid_bstr));
 
     cbor_load_result lr_comid{};
@@ -682,15 +676,7 @@ TEST_F(GenerateTest, OutputCbor_TagIdIsDeterministic) {
         gp.notBefore  = "2026-01-01T00:00:00Z";
         gp.notAfter   = "2027-01-01T00:00:00Z";
         EXPECT_EQ(run_generate(gp), ExitCode::Success);
-        std::ifstream ifs(out_path, std::ios::binary | std::ios::ate);
-        if (!ifs.good()) {
-            throw std::runtime_error("run_once: failed to open " + out_path);
-        }
-        const auto sz = static_cast<size_t>(ifs.tellg());
-        ifs.seekg(0);
-        std::vector<uint8_t> buf(sz);
-        ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
-        return buf;
+        return read_file_bytes(out_path);
     };
     auto a = run_once((tmpDir / "a.cbor").string());
     auto b = run_once((tmpDir / "b.cbor").string());
@@ -701,10 +687,7 @@ TEST_F(GenerateTest, OutputAtomicallyReplacesExistingFile) {
     const auto ids_path = write_platform_ids();
     const auto cfg_path = write_config();
     const auto out_path = (tmpDir / "out.cbor").string();
-    {
-        std::ofstream f(out_path, std::ios::binary);
-        f << "STALE-CONTENT-MUST-BE-REPLACED";
-    }
+    shared::write_file(out_path, "STALE-CONTENT-MUST-BE-REPLACED");
     ASSERT_GT(std::filesystem::file_size(out_path), 0U);
 
     GenerateParams gp;
@@ -713,10 +696,9 @@ TEST_F(GenerateTest, OutputAtomicallyReplacesExistingFile) {
     gp.outFile    = out_path;
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
-    std::ifstream ifs(out_path, std::ios::binary);
-    char header[1] = {};
-    ifs.read(header, 1);
-    EXPECT_EQ(static_cast<uint8_t>(header[0]), 0xDAu);
+    const auto output = read_file_bytes(out_path);
+    ASSERT_FALSE(output.empty());
+    EXPECT_EQ(output.front(), 0xDAu);
     EXPECT_FALSE(std::filesystem::exists(out_path + ".tmp"));
 }
 
@@ -733,64 +715,54 @@ TEST_F(GenerateTest, OutputCleansUpTempOnFailure) {
     EXPECT_FALSE(std::filesystem::exists(bogus + ".tmp"));
 }
 
-namespace {
-namespace th = intel::dcap::poe::gen::test_helpers;
-}  // namespace
-
 class SignerResolutionTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
     std::string idsPath;
 
     void SetUp() override {
         idsPath = (tmpDir / "ids.json").string();
-        std::ofstream f(idsPath);
-        f << R"({"syntaxVersion":1,"platformInstanceId":"aabbccddeeff00112233445566778899"})"
-          << "\n";
+        shared::write_file(
+            idsPath, R"({"syntaxVersion":1,"platformInstanceId":"aabbccddeeff00112233445566778899"})"
+                    "\n");
     }
 
-    std::string write_pubkey(const std::string& fname, th::PkeyPtr& outKey) {
-        outKey = th::make_ec_key();
+    std::string write_pubkey(const std::string& fname, test_helpers::PkeyPtr& outKey) {
+        outKey = test_helpers::make_ec_key();
         const auto path = tmpDir / fname;
-        th::write_pubkey_pem(outKey.get(), path);
+        test_helpers::write_pubkey_pem(outKey.get(), path);
         return path.string();
     }
 
     std::string write_single_cert_chain(const std::string& fname,
                                         const std::optional<std::string>& cn,
-                                        th::PkeyPtr& outKey) {
-        outKey = th::make_ec_key();
-        auto cert = th::make_cert(cn, outKey.get());
+                                        test_helpers::PkeyPtr& outKey) {
+        outKey = test_helpers::make_ec_key();
+        auto cert = test_helpers::make_cert(cn, outKey.get());
         const auto path = tmpDir / fname;
-        th::write_cert_pem(cert.get(), path);
+        test_helpers::write_cert_pem(cert.get(), path);
         return path.string();
     }
 
     std::string write_three_cert_chain(const std::string& fname) {
-        auto rootKey = th::make_ec_key();
-        auto intKey  = th::make_ec_key();
-        auto leafKey = th::make_ec_key();
-        auto rootCert = th::make_cert(std::string("root"), rootKey.get());
-        auto intCert  = th::make_cert(std::string("int"),  intKey.get(),
+        auto rootKey = test_helpers::make_ec_key();
+        auto intKey  = test_helpers::make_ec_key();
+        auto leafKey = test_helpers::make_ec_key();
+        auto rootCert = test_helpers::make_cert(std::string("root"), rootKey.get());
+        auto intCert  = test_helpers::make_cert(std::string("int"),  intKey.get(),
                                       std::string("root"), rootKey.get());
-        auto leafCert = th::make_cert(std::string("leaf"), leafKey.get(),
+        auto leafCert = test_helpers::make_cert(std::string("leaf"), leafKey.get(),
                                       std::string("int"),  intKey.get());
         const auto path = tmpDir / fname;
-        th::write_cert_pem(leafCert.get(), path);
-        th::append_cert_pem(path, intCert.get());
-        th::append_cert_pem(path, rootCert.get());
+        test_helpers::write_cert_pem(leafCert.get(), path);
+        test_helpers::append_cert_pem(path, intCert.get());
+        test_helpers::append_cert_pem(path, rootCert.get());
         return path.string();
     }
 
     CborLoaded load_ctx(const std::string& path) const {
-        std::ifstream ifs(path, std::ios::binary | std::ios::ate);
-        if (!ifs.good()) {
-            throw std::runtime_error("load_ctx: failed to open " + path);
-        }
-        const auto sz = static_cast<size_t>(ifs.tellg());
-        ifs.seekg(0);
-        std::vector<uint8_t> buf(sz);
-        ifs.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
+        const auto buf = read_file_bytes(path);
+        const auto sz = buf.size();
         cbor_load_result lr{};
         return CborLoaded(cbor_load(buf.data(), sz, &lr));
     }
@@ -805,7 +777,7 @@ protected:
 };
 
 TEST_F(SignerResolutionTest, PubkeyOnly_AutoDerivesKid_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "Explicit Signer";
@@ -815,7 +787,7 @@ TEST_F(SignerResolutionTest, PubkeyOnly_AutoDerivesKid_Success) {
 }
 
 TEST_F(SignerResolutionTest, X5chainWithCn_AutoDerivesSignerAndKid_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Cert CN Signer"), key);
@@ -825,7 +797,7 @@ TEST_F(SignerResolutionTest, X5chainWithCn_AutoDerivesSignerAndKid_Success) {
 }
 
 TEST_F(SignerResolutionTest, X5chainWithExplicitSignerName_OverridesCn_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("CN From Cert"), key);
@@ -835,7 +807,7 @@ TEST_F(SignerResolutionTest, X5chainWithExplicitSignerName_OverridesCn_Success) 
 }
 
 TEST_F(SignerResolutionTest, X5chainWithoutCn_NoSignerName_Fails) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf_nocn.pem", std::nullopt, key);
@@ -845,9 +817,9 @@ TEST_F(SignerResolutionTest, X5chainWithoutCn_NoSignerName_Fails) {
 
 TEST_F(SignerResolutionTest, PubkeyNotP384_Fails) {
     auto gp = base_params();
-    auto key = th::make_ec_key("P-256");
+    auto key = test_helpers::make_ec_key("P-256");
     const auto path = tmpDir / "pub_p256.pem";
-    th::write_pubkey_pem(key.get(), path);
+    test_helpers::write_pubkey_pem(key.get(), path);
     gp.pubkeyFile = path.string();
     gp.signerName = "S";
 
@@ -855,7 +827,7 @@ TEST_F(SignerResolutionTest, PubkeyNotP384_Fails) {
 }
 
 TEST_F(SignerResolutionTest, PubkeyAndX5chain_MutuallyExclusive_Fails) {
-    th::PkeyPtr pk, ck;
+    test_helpers::PkeyPtr pk, ck;
     auto gp = base_params();
     gp.pubkeyFile  = write_pubkey("pub.pem",  pk);
     gp.x5chainFile = write_single_cert_chain("leaf.pem", std::string("X"), ck);
@@ -869,17 +841,16 @@ TEST_F(SignerResolutionTest, PubkeyAndX5chain_MutuallyExclusive_Fails) {
 // (signer.pubkey); the config value must be ignored rather than tripping the
 // identity mutual-exclusion check.
 TEST_F(SignerResolutionTest, CliX5chainOverridesConfigPubkey_Success) {
-    th::PkeyPtr chainKey;
+    test_helpers::PkeyPtr chainKey;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Chain CN Signer"), chainKey);
 
     const auto cfg_path = (tmpDir / "poe-gen-tool.cfg").string();
-    std::ofstream cfg(cfg_path);
-    cfg << "config-schema-version: 1\n"
-        << "signer:\n"
-        << "  pubkey: /nonexistent/config-pubkey.pem\n";
-    cfg.close();
+    shared::write_file(
+        cfg_path, "config-schema-version: 1\n"
+                  "signer:\n"
+                  "  pubkey: /nonexistent/config-pubkey.pem\n");
     gp.configFile = cfg_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
@@ -888,24 +859,23 @@ TEST_F(SignerResolutionTest, CliX5chainOverridesConfigPubkey_Success) {
 // Mirror of the above: the CLI provides --pubkey while the config sets
 // signer.x5chain. The config chain must be ignored.
 TEST_F(SignerResolutionTest, CliPubkeyOverridesConfigX5chain_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "Explicit Signer";
 
     const auto cfg_path = (tmpDir / "poe-gen-tool.cfg").string();
-    std::ofstream cfg(cfg_path);
-    cfg << "config-schema-version: 1\n"
-        << "signer:\n"
-        << "  x5chain: /nonexistent/config-chain.pem\n";
-    cfg.close();
+    shared::write_file(
+        cfg_path, "config-schema-version: 1\n"
+                  "signer:\n"
+                  "  x5chain: /nonexistent/config-chain.pem\n");
     gp.configFile = cfg_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "S";
@@ -923,7 +893,7 @@ TEST_F(SignerResolutionTest, PubkeyWithMatchingKid_Success) {
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_WarnsButSucceeds) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "S";
@@ -941,7 +911,7 @@ TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_WarnsButSucceeds) {
 }
 
 TEST_F(SignerResolutionTest, PubkeyWithMismatchedKid_NoCheckKidSuppressesWarning) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "S";
@@ -969,7 +939,7 @@ TEST_F(SignerResolutionTest, IdentityOnly_AllThreeSet_Success) {
 
     auto outer = load_ctx(gp.outFile);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     cbor_item_t* x5chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(x5chain, nullptr);
@@ -994,14 +964,14 @@ TEST_F(SignerResolutionTest, IdentityOnly_MissingSignerName_Fails) {
 }
 
 TEST_F(SignerResolutionTest, PubkeyOnly_CtxHasDeferredMarker) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.pubkeyFile = write_pubkey("pub.pem", key);
     gp.signerName = "S";
 
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     cbor_item_t* x5chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(x5chain, nullptr);
     ASSERT_TRUE(cbor_isa_string(x5chain));
@@ -1010,7 +980,7 @@ TEST_F(SignerResolutionTest, PubkeyOnly_CtxHasDeferredMarker) {
 }
 
 TEST_F(SignerResolutionTest, X5chain_LeafOnly_EmbedsInCtx) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain("leaf.pem", std::string("Leaf"), key);
 
@@ -1018,7 +988,7 @@ TEST_F(SignerResolutionTest, X5chain_LeafOnly_EmbedsInCtx) {
     auto outer = load_ctx(gp.outFile);
     ASSERT_TRUE(cbor_isa_tag(outer.get()));
     EXPECT_EQ(cbor_tag_value(outer.get()), constants::kPoeCtxTag);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     ASSERT_TRUE(cbor_isa_map(ctx));
     EXPECT_EQ(cbor_map_size(ctx), 5u);
     auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
@@ -1033,7 +1003,7 @@ TEST_F(SignerResolutionTest, X5chain_ThreeCerts_EmbedsAllInCtx) {
 
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     EXPECT_EQ(cbor_map_size(ctx), 5u);
     auto* chain = map_lookup_uint(ctx, constants::kCtxKeyX5Chain);
     ASSERT_NE(chain, nullptr);
@@ -1059,7 +1029,7 @@ TEST_F(SignerResolutionTest, ExplicitKidAndX5chain_Mismatch_WarnsButSucceeds) {
 }
 
 TEST_F(SignerResolutionTest, RimValidityFitsInChain_NoWarnNoError) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile     = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1069,7 +1039,7 @@ TEST_F(SignerResolutionTest, RimValidityFitsInChain_NoWarnNoError) {
 }
 
 TEST_F(SignerResolutionTest, RimValidityDisjointFromChain_Refuses) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1079,7 +1049,7 @@ TEST_F(SignerResolutionTest, RimValidityDisjointFromChain_Refuses) {
 }
 
 TEST_F(SignerResolutionTest, RimValidityExceedsChain_AllowFalseRefuses) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1088,7 +1058,7 @@ TEST_F(SignerResolutionTest, RimValidityExceedsChain_AllowFalseRefuses) {
 }
 
 TEST_F(SignerResolutionTest, RimValidityExceedsChain_AllowTrueWarnsButSucceeds) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1103,7 +1073,7 @@ TEST_F(SignerResolutionTest, RimValidityExceedsChain_AllowTrueWarnsButSucceeds) 
 }
 
 TEST_F(SignerResolutionTest, DebugCnLeaf_EmitsOneShotWarnSuccess) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("[DEBUG] Test Leaf"), key);
@@ -1118,7 +1088,7 @@ TEST_F(SignerResolutionTest, DebugCnLeaf_EmitsOneShotWarnSuccess) {
 }
 
 TEST_F(SignerResolutionTest, NonDebugCnLeaf_NoDebugWarn) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Production Signing CA"), key);
@@ -1132,7 +1102,7 @@ TEST_F(SignerResolutionTest, NonDebugCnLeaf_NoDebugWarn) {
 }
 
 TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1142,7 +1112,7 @@ TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     cbor_item_t* prot_bstr = map_lookup_uint(ctx, constants::kCtxKeyProtected);
     ASSERT_NE(prot_bstr, nullptr);
     cbor_load_result lr{};
@@ -1152,7 +1122,7 @@ TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
     cbor_item_t* refresh = map_lookup_tstr(prot.get(), "tee.refresh-uri");
     ASSERT_NE(refresh, nullptr);
     ASSERT_TRUE(cbor_isa_tag(refresh));
-    cbor_item_t* uri_str = tag_item_view(refresh);
+    cbor_item_t* uri_str = cbor_helpers::tag_item_view(refresh);
     ASSERT_TRUE(cbor_isa_string(uri_str));
     const std::string emitted = read_tstr(uri_str);
     EXPECT_EQ(emitted,
@@ -1161,7 +1131,7 @@ TEST_F(SignerResolutionTest, RefreshUri_PiidTokenReplaced_Success) {
 }
 
 TEST_F(SignerResolutionTest, RefreshUri_NoTokenLeftAsIs) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1171,18 +1141,18 @@ TEST_F(SignerResolutionTest, RefreshUri_NoTokenLeftAsIs) {
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
     auto outer = load_ctx(gp.outFile);
-    cbor_item_t* ctx = tag_item_view(outer.get());
+    cbor_item_t* ctx = cbor_helpers::tag_item_view(outer.get());
     cbor_item_t* prot_bstr = map_lookup_uint(ctx, constants::kCtxKeyProtected);
     cbor_load_result lr{};
     CborLoaded prot(cbor_load(cbor_bytestring_handle(prot_bstr),
                               cbor_bytestring_length(prot_bstr), &lr));
     cbor_item_t* refresh = map_lookup_tstr(prot.get(), "tee.refresh-uri");
-    cbor_item_t* uri_str = tag_item_view(refresh);
+    cbor_item_t* uri_str = cbor_helpers::tag_item_view(refresh);
     EXPECT_EQ(read_tstr(uri_str), "https://example.com/plain");
 }
 
 TEST_F(SignerResolutionTest, RefreshUri_NotAbsolute_Fails) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1192,7 +1162,7 @@ TEST_F(SignerResolutionTest, RefreshUri_NotAbsolute_Fails) {
 }
 
 TEST_F(SignerResolutionTest, SuccessSummary_AlwaysEmittedRegardlessOfVerbose) {
-    th::PkeyPtr key;
+    test_helpers::PkeyPtr key;
     auto gp = base_params();
     gp.x5chainFile = write_single_cert_chain(
         "leaf.pem", std::string("Leaf"), key);
@@ -1236,3 +1206,5 @@ TEST(GenerateParseTest, SingleStripRoot_Parses) {
                        "--strip-root", "platform_identifiers.json"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
 }
+
+}  // namespace intel::dcap::poe::gen

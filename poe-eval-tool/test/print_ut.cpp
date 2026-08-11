@@ -9,6 +9,7 @@
 #include "logging.h"
 #include "poe_corim_parser.h"
 #include "temp_dir.h"
+#include "file_utils.h"
 
 #include "test_data_loader.h"
 
@@ -17,7 +18,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -57,7 +57,7 @@ namespace {
     std::string line;
     while (std::getline(lines, line)) {
         const std::string trimmed = trim(line);
-        const auto colon = trimmed.find(':');
+        const auto colon          = trimmed.find(':');
         if (colon != std::string::npos && trim(trimmed.substr(0, colon)) == key &&
             trim(trimmed.substr(colon + 1)) == value) {
             return true;
@@ -79,22 +79,20 @@ protected:
     void TearDown() override { shared::set_verbosity_level(shared::LogLevel::kNone); }
 
     [[nodiscard]] std::string write_file(const std::string& name, const std::vector<std::byte>& bytes) const {
-        const std::string file_path = (tmp_dir / name).string();
-        std::ofstream out(file_path, std::ios::binary);
-        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        return file_path;
+        const auto file_path = tmp_dir / name;
+        shared::write_file(file_path, bytes);
+        return file_path.string();
     }
 };
 
 }  // namespace
 
 TEST_F(PrintTest, AutodetectQuoteSucceeds) {
-    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
-    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
+    const std::filesystem::path file_path = test::copy_test_data("quote.sgx_v3.dat", tmp_dir / "quote.bin");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::nullopt, /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::nullopt, /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -107,12 +105,12 @@ TEST_F(PrintTest, AutodetectQuoteSucceeds) {
 }
 
 TEST_F(PrintTest, AutodetectCorimSucceeds) {
-    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
-    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
+    const std::filesystem::path file_path =
+        test::copy_test_data("corim.well_formed.signed.cbor", tmp_dir / "corim.cbor");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::nullopt, /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::nullopt, /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -127,12 +125,11 @@ TEST_F(PrintTest, AutodetectCorimSucceeds) {
 }
 
 TEST_F(PrintTest, MatchingTypeQuoteSucceeds) {
-    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
-    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
+    const std::filesystem::path file_path = test::copy_test_data("quote.sgx_v3.dat", tmp_dir / "quote.bin");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::optional<std::string>("quote"), /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::optional<std::string>("quote"), /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -144,12 +141,12 @@ TEST_F(PrintTest, MatchingTypeQuoteSucceeds) {
 }
 
 TEST_F(PrintTest, MatchingTypePoeSucceeds) {
-    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
-    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
+    const std::filesystem::path file_path =
+        test::copy_test_data("corim.well_formed.signed.cbor", tmp_dir / "corim.cbor");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::optional<std::string>("poe"), /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::optional<std::string>("poe"), /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -161,12 +158,11 @@ TEST_F(PrintTest, MatchingTypePoeSucceeds) {
 }
 
 TEST_F(PrintTest, TypePoeOnQuoteBytesFailsWithMismatch) {
-    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
-    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
+    const std::filesystem::path file_path = test::copy_test_data("quote.sgx_v3.dat", tmp_dir / "quote.bin");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::optional<std::string>("poe"), /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::optional<std::string>("poe"), /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -178,12 +174,12 @@ TEST_F(PrintTest, TypePoeOnQuoteBytesFailsWithMismatch) {
 }
 
 TEST_F(PrintTest, TypeQuoteOnCorimBytesFailsWithMismatch) {
-    const std::vector<std::byte> well_formed_corim_signed = test::load_test_data("corim.well_formed.signed.cbor");
-    const std::string file_path                           = write_file("corim.cbor", well_formed_corim_signed);
+    const std::filesystem::path file_path =
+        test::copy_test_data("corim.well_formed.signed.cbor", tmp_dir / "corim.cbor");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::optional<std::string>("quote"), /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::optional<std::string>("quote"), /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -195,12 +191,11 @@ TEST_F(PrintTest, TypeQuoteOnCorimBytesFailsWithMismatch) {
 }
 
 TEST_F(PrintTest, InvalidTypeValueFails) {
-    const std::vector<std::byte> sgx_v3_quote = test::load_test_data("quote.sgx_v3.dat");
-    const std::string file_path               = write_file("quote.bin", sgx_v3_quote);
+    const std::filesystem::path file_path = test::copy_test_data("quote.sgx_v3.dat", tmp_dir / "quote.bin");
 
     testing::internal::CaptureStdout();
     testing::internal::CaptureStderr();
-    const ExitCode code   = run_print(file_path, std::optional<std::string>("bogus"), /*json=*/false);
+    const ExitCode code   = run_print(file_path.string(), std::optional<std::string>("bogus"), /*json=*/false);
     const std::string out = testing::internal::GetCapturedStdout();
     const std::string err = testing::internal::GetCapturedStderr();
 
@@ -221,6 +216,22 @@ TEST_F(PrintTest, UnreadableFileFails) {
     EXPECT_EQ(code, ExitCode::kInputFailure);
     EXPECT_TRUE(out.empty());
     EXPECT_FALSE(err.empty());
+}
+
+TEST_F(PrintTest, EmptyFileFailsAsInput) {
+    const auto file_path = tmp_dir / "empty.bin";
+    shared::write_file(file_path, std::span<const std::byte>{});
+
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
+    const ExitCode code   = run_print(file_path.string(), std::nullopt, /*json=*/false);
+    const std::string out = testing::internal::GetCapturedStdout();
+    const std::string err = testing::internal::GetCapturedStderr();
+
+    EXPECT_EQ(code, ExitCode::kInputFailure);
+    EXPECT_TRUE(out.empty());
+    EXPECT_NE(err.find("file is empty"), std::string::npos);
+    EXPECT_NE(err.find(file_path.string()), std::string::npos);
 }
 
 TEST_F(PrintTest, CorimWithMalformedLeafCertFails) {

@@ -5,6 +5,9 @@
 
 #include "extract.h"
 
+#include "file_utils.h"
+#include "format.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -107,17 +110,14 @@ ExitCode run_extract(InputType type, const std::string& fileName, bool verbose,
         std::error_code ec;
         auto st = std::filesystem::status(outFile, ec);
         if (!ec && std::filesystem::exists(st) && !std::filesystem::is_regular_file(st)) {
-            std::cerr << "[ERROR]: Output path is not a regular file: " << outFile << '\n';
+            std::cerr << shared::format("[ERROR]: Output path is not a regular file: {}\n", outFile);
             return false;
         }
-        std::ofstream ofs(outFile, std::ios::out | std::ios::trunc);
-        if (!ofs) {
-            std::cerr << "[ERROR]: Cannot open output file: " << outFile << '\n';
-            return false;
-        }
-        ofs << data << '\n';
-        if (!ofs.good()) {
-            std::cerr << "[ERROR]: Failed to write to output file: " << outFile << '\n';
+        try {
+            shared::write_file(outFile, data + '\n');
+        } catch (const std::exception& error) {
+            std::cerr << shared::format("[ERROR]: Failed to write output file: {}: {}\n",
+                                        outFile, error.what());
             return false;
         }
         return true;

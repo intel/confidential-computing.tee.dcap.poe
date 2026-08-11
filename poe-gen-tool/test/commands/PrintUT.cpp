@@ -11,6 +11,7 @@
 #include "commands/print.h"
 #include "cbor_helpers.h"
 #include "cose_utils.h"
+#include "file_utils.h"
 #include "temp_dir.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -18,14 +19,12 @@
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <vector>
 
-using namespace intel::dcap::poe::gen;
-using namespace intel::dcap::poe::gen::test_helpers;
+namespace intel::dcap::poe::gen {
 using nlohmann::json;
 
 namespace {
@@ -61,16 +60,16 @@ std::vector<uint8_t> make_payload_bytes() {
 
 class PrintTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
 
     std::filesystem::path write_json(const std::string& name, const std::string& body) {
         const auto p = tmpDir / name;
-        std::ofstream(p) << body;
+        shared::write_file(p, body);
         return p;
     }
     std::filesystem::path write_bytes(const std::string& name, const std::vector<uint8_t>& b) {
         const auto p = tmpDir / name;
-        write_all(p, b);
+        test_helpers::write_all(p, b);
         return p;
     }
 };
@@ -149,9 +148,9 @@ TEST_F(PrintTest, Pcm_Autodetect) {
 // ─── ctx ─────────────────────────────────────────────────────────────────────
 
 TEST_F(PrintTest, Ctx_Autodetect_SurfacesFields) {
-    auto leaf = make_ephemeral_cert("PoE Test Leaf");
+    auto leaf = test_helpers::make_ephemeral_cert("PoE Test Leaf");
     const auto p = write_bytes("poe.ctx.cbor",
-        build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
+        test_helpers::build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
     PrintParams pp;
     pp.inputFile = p.string();
     pp.json      = true;
@@ -170,7 +169,7 @@ TEST_F(PrintTest, Ctx_Autodetect_SurfacesFields) {
 
 TEST_F(PrintTest, Ctx_DeferredX5chain) {
     const auto p = write_bytes("poe.ctx.cbor",
-        build_ctx_x5chain_deferred(make_protected_bytes(), make_payload_bytes()));
+        test_helpers::build_ctx_x5chain_deferred(make_protected_bytes(), make_payload_bytes()));
     PrintParams pp;
     pp.inputFile = p.string();
     pp.json      = true;
@@ -186,7 +185,7 @@ TEST_F(PrintTest, Ctx_DeferredX5chain) {
 TEST_F(PrintTest, Ctx_PrettyMode_EscapesControlBytesInSignerName) {
     const std::string evil_signer = "Evil\x1b[31mName\rHidden";
     const auto p = write_bytes("poe.ctx.cbor",
-        build_ctx(make_protected_bytes(evil_signer), make_payload_bytes(), {}));
+        test_helpers::build_ctx(make_protected_bytes(evil_signer), make_payload_bytes(), {}));
     PrintParams pp;
     pp.inputFile = p.string();  // pretty mode (json defaults to false)
 
@@ -217,7 +216,7 @@ TEST_F(PrintTest, Tbs_Autodetect) {
 // ─── signed-corim ────────────────────────────────────────────────────────────
 
 TEST_F(PrintTest, SignedCorim_Autodetect_SurfacesFields) {
-    auto leaf = make_ephemeral_cert("Production Leaf");
+    auto leaf = test_helpers::make_ephemeral_cert("Production Leaf");
     const std::vector<uint8_t> raw_sig(96, 0x11);
     const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
                                         make_payload_bytes(), raw_sig);
@@ -242,7 +241,7 @@ TEST_F(PrintTest, SignedCorim_Autodetect_SurfacesFields) {
 }
 
 TEST_F(PrintTest, SignedCorim_DebugLeafMarker) {
-    auto leaf = make_ephemeral_cert("[DEBUG] E2E Signer");
+    auto leaf = test_helpers::make_ephemeral_cert("[DEBUG] E2E Signer");
     const std::vector<uint8_t> raw_sig(96, 0x22);
     const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
                                         make_payload_bytes(), raw_sig);
@@ -260,9 +259,9 @@ TEST_F(PrintTest, SignedCorim_DebugLeafMarker) {
 // ─── pretty (text) mode + verbose ────────────────────────────────────────────
 
 TEST_F(PrintTest, Ctx_PrettyVerbose_RendersOutput) {
-    auto leaf = make_ephemeral_cert("PoE Test Leaf");
+    auto leaf = test_helpers::make_ephemeral_cert("PoE Test Leaf");
     const auto p = write_bytes("poe.ctx.cbor",
-        build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
+        test_helpers::build_ctx(make_protected_bytes(), make_payload_bytes(), {leaf.der}));
     PrintParams pp;
     pp.inputFile = p.string();
     pp.verbose   = true;  // pretty mode (json defaults to false)
@@ -285,7 +284,7 @@ TEST_F(PrintTest, Tbs_PrettyVerbose_RendersOutput) {
 }
 
 TEST_F(PrintTest, SignedCorim_PrettyVerbose_RendersOutput) {
-    auto leaf = make_ephemeral_cert("Production Leaf");
+    auto leaf = test_helpers::make_ephemeral_cert("Production Leaf");
     const std::vector<uint8_t> raw_sig(96, 0x11);
     const auto sign1 = build_cose_sign1(make_protected_bytes(), {leaf.der},
                                         make_payload_bytes(), raw_sig);
@@ -430,3 +429,5 @@ TEST(PrintParseTest, DuplicateJson_ReturnsError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
+
+}  // namespace intel::dcap::poe::gen

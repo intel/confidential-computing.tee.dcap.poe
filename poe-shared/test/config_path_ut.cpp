@@ -5,13 +5,13 @@
  */
 
 #include "config_path.h"
+#include "file_utils.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 
@@ -26,8 +26,7 @@ protected:
 
     std::string write(const std::string& name) {
         const auto path = (tmp_dir / name).string();
-        std::ofstream f(path);
-        f << "content";
+        write_file(path, "content");
         return path;
     }
 };

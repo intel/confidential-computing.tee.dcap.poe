@@ -9,9 +9,9 @@
 #include "prepare.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
+#include "file_utils.h"
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 
 namespace intel::dcap::poe::gen {
@@ -173,10 +173,7 @@ protected:
 
     std::string write(const std::string& name, const std::string& contents) const {
         const auto path = (tmpDir / name).string();
-        std::ofstream f(path, std::ios::binary);
-        EXPECT_TRUE(f.is_open()) << "Failed to open temp file for writing: " << path;
-        f << contents;
-        EXPECT_TRUE(f.good()) << "Failed to write temp file: " << path;
+        shared::write_file(path, contents);
         return path;
     }
 

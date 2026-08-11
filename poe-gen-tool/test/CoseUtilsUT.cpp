@@ -7,26 +7,25 @@
 #include "ctx_test_helpers.h"
 #include "pem_test_helpers.h"
 #include "cose_utils.h"
+#include "file_utils.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
 
-using namespace intel::dcap::poe::gen;
-using namespace intel::dcap::poe::gen::test_helpers;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 class CoseUtilsTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
 };
 
 }  // namespace
@@ -50,7 +49,7 @@ TEST(SubjectCommonName, GarbageDer_ReturnsNullopt) {
 }
 
 TEST(SubjectCommonName, ValidCert_ReturnsCn) {
-    auto leaf = make_ephemeral_cert("PoE Leaf CN");
+    auto leaf = test_helpers::make_ephemeral_cert("PoE Leaf CN");
     const auto cn = subject_common_name(leaf.der);
     ASSERT_TRUE(cn.has_value());
     EXPECT_EQ(*cn, "PoE Leaf CN");
@@ -59,38 +58,35 @@ TEST(SubjectCommonName, ValidCert_ReturnsCn) {
 // ─── assert_key_matches_cert ─────────────────────────────────────────────────
 
 TEST(AssertKeyMatchesCert, InvalidDer_Throws) {
-    auto key = make_ec_key("P-384");
+    auto key = test_helpers::make_ec_key("P-384");
     EXPECT_THROW(assert_key_matches_cert(key.get(), {0x00, 0x01}),
                  std::runtime_error);
 }
 
 TEST(AssertKeyMatchesCert, MismatchedKey_Throws) {
-    auto leaf = make_ephemeral_cert("Leaf");
-    auto other = make_ec_key("P-384");
+    auto leaf = test_helpers::make_ephemeral_cert("Leaf");
+    auto other = test_helpers::make_ec_key("P-384");
     EXPECT_THROW(assert_key_matches_cert(other.get(), leaf.der),
                  std::runtime_error);
 }
 
 TEST(AssertKeyMatchesCert, MatchingKey_NoThrow) {
-    auto leaf = make_ephemeral_cert("Leaf");
+    auto leaf = test_helpers::make_ephemeral_cert("Leaf");
     EXPECT_NO_THROW(assert_key_matches_cert(leaf.key.get(), leaf.der));
 }
 
 // ─── load_ec_p384_private_key ────────────────────────────────────────────────
 
 TEST_F(CoseUtilsTest, LoadKey_WrongCurve_Throws) {
-    auto key = make_ec_key("P-256");
+    auto key = test_helpers::make_ec_key("P-256");
     const auto path = tmpDir / "p256.key";
-    write_privkey_pem(key.get(), path);
+    test_helpers::write_privkey_pem(key.get(), path);
     EXPECT_THROW((void)load_ec_p384_private_key(path.string()), std::runtime_error);
 }
 
 TEST_F(CoseUtilsTest, LoadKey_NotPem_Throws) {
     const auto path = tmpDir / "garbage.key";
-    {
-        std::ofstream f(path, std::ios::binary);
-        f << "not a pem file";
-    }
+    shared::write_file(path, "not a pem file");
     std::filesystem::permissions(path,
                                  std::filesystem::perms::owner_read |
                                      std::filesystem::perms::owner_write,
@@ -102,3 +98,5 @@ TEST_F(CoseUtilsTest, LoadKey_MissingFile_Throws) {
     EXPECT_THROW((void)load_ec_p384_private_key((tmpDir / "nope.key").string()),
                  std::runtime_error);
 }
+
+}  // namespace intel::dcap::poe::gen

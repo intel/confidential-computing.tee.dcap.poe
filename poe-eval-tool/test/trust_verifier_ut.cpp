@@ -5,6 +5,7 @@
  */
 
 #include "id_owner/trust_verifier.h"
+#include "file_utils.h"
 #include "temp_dir.h"
 #include "utils.h"
 
@@ -20,7 +21,6 @@
 #include <cctype>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -168,9 +168,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_ChainVerificationSuccess_Succeeds) {
     std::string ca_pem    = cert_to_pem(ca_cert.get());
 
     auto anchor_path = tmp_dir / "ca.pem";
-    std::ofstream out(anchor_path);
-    out << ca_pem;
-    out.close();
+    shared::write_file(anchor_path, ca_pem);
 
     EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, anchor_path.string(), std::time(nullptr)); });
 }
@@ -186,9 +184,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_ChainVerificationExpired_Throws) {
     std::string ca_pem    = cert_to_pem(ca_cert.get());
 
     auto anchor_path = tmp_dir / "ca.pem";
-    std::ofstream out(anchor_path);
-    out << ca_pem;
-    out.close();
+    shared::write_file(anchor_path, ca_pem);
 
     // Use a verification time in the future (e.g. 15 days later) when the certs are expired
     std::time_t expired_time = std::time(nullptr) + (3600 * 24 * 15);
@@ -223,9 +219,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorPlainFilename_Succeeds)
     std::filesystem::create_directories(ca_dir);
 
     auto anchor_path = ca_dir / "root-ca.pem";
-    std::ofstream out(anchor_path);
-    out << ca_pem;
-    out.close();
+    shared::write_file(anchor_path, ca_pem);
 
     EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); });
 }
@@ -245,14 +239,8 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorMultipleCertFiles_Succe
     auto ca_dir = tmp_dir / "ca_dir_multi";
     std::filesystem::create_directories(ca_dir);
 
-    {
-        std::ofstream out(ca_dir / "root-ca.pem");
-        out << cert_to_pem(ca_cert.get());
-    }
-    {
-        std::ofstream out(ca_dir / "other-ca.pem");
-        out << cert_to_pem(other_cert.get());
-    }
+    shared::write_file(ca_dir / "root-ca.pem", cert_to_pem(ca_cert.get()));
+    shared::write_file(ca_dir / "other-ca.pem", cert_to_pem(other_cert.get()));
 
     EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); });
 }
@@ -284,14 +272,8 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorGarbageFile_Throws) {
     auto ca_dir = tmp_dir / "ca_dir_garbage";
     std::filesystem::create_directories(ca_dir);
 
-    {
-        std::ofstream out(ca_dir / "root-ca.pem");
-        out << cert_to_pem(ca_cert.get());
-    }
-    {
-        std::ofstream out(ca_dir / "README.txt");
-        out << "this is not a certificate\n";
-    }
+    shared::write_file(ca_dir / "root-ca.pem", cert_to_pem(ca_cert.get()));
+    shared::write_file(ca_dir / "README.txt", "this is not a certificate\n");
 
     EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
 }
@@ -311,12 +293,9 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorMultiCertFile_Throws) {
     auto ca_dir = tmp_dir / "ca_dir_dual_cert_file";
     std::filesystem::create_directories(ca_dir);
 
-    {
-        // Two concatenated certs in a single file: this should be rejected even though
-        // the first cert is the correct anchor.
-        std::ofstream out(ca_dir / "bundle.pem");
-        out << cert_to_pem(ca_cert.get()) << cert_to_pem(other_cert.get());
-    }
+    // Two concatenated certs in a single file: this should be rejected even though
+    // the first cert is the correct anchor.
+    shared::write_file(ca_dir / "bundle.pem", cert_to_pem(ca_cert.get()) + cert_to_pem(other_cert.get()));
 
     EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
 }
@@ -333,10 +312,7 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorIgnoresSubdirectory_Suc
     auto ca_dir = tmp_dir / "ca_dir_subdir";
     std::filesystem::create_directories(ca_dir);
 
-    {
-        std::ofstream out(ca_dir / "root-ca.pem");
-        out << cert_to_pem(ca_cert.get());
-    }
+    shared::write_file(ca_dir / "root-ca.pem", cert_to_pem(ca_cert.get()));
     // A nested subdirectory should be ignored, not treated as invalid content.
     std::filesystem::create_directories(ca_dir / "nested");
 

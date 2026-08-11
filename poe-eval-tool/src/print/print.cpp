@@ -13,8 +13,8 @@
 
 #include "poe_corim_parser.h"
 #include "exit_code.h"
+#include "file_utils.h"
 #include "logging.h"
-#include "utility.h"
 #include "args/print_args.h"
 
 #include <cassert>
@@ -28,7 +28,7 @@ namespace intel::dcap::poe::eval {
 [[nodiscard]] ExitCode run_print(const std::string& input_file, const std::optional<std::string>& type, bool json) {
     std::vector<std::byte> file_bytes;
     try {
-        file_bytes = read_file(input_file);
+        file_bytes = shared::read_file(input_file, shared::NO_FILE_SIZE_LIMIT, /*not_empty=*/true);
     } catch (const std::exception& file_ex) {
         poe_error("Reading file '{}' failed: {}", input_file, file_ex.what());
         return ExitCode::kInputFailure;

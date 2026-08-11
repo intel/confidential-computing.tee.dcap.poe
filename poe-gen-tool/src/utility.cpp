@@ -11,6 +11,8 @@
  */
 #include "utility.h"
 
+#include "file_utils.h"
+#include "format.h"
 #include "openssl_utils.h"
 #include "quote_parser/quote_parser.h"
 #include "sgx_extension_parser.h"
@@ -29,10 +31,8 @@
 #include <ctime>
 #include <time.h>     // gmtime_r (POSIX, not in <ctime>)
 #include <filesystem>
-#include <fstream>
 #include <iomanip>
 #include <iostream>
-#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -40,7 +40,6 @@
 #include <vector>
 namespace intel::dcap::poe::gen {
 
-using namespace intel::dcap::poe::shared;
 // const value in hex string encoding
 constexpr std::size_t PRID_NUMBER_LENGTH = 4;
 constexpr std::size_t PLATFORM_INFO_LENGTH = 476;
@@ -103,10 +102,9 @@ std::string extractUpperHexField(std::string_view buf,
                                  std::size_t byteLength) {
     const std::size_t hexLength = byteLength * 2;
     if (hexOffset > buf.size() || hexLength > buf.size() - hexOffset) {
-        throw std::invalid_argument(
-            "hex field out of bounds: offset " + std::to_string(hexOffset) +
-            " + " + std::to_string(hexLength) + " exceeds buffer size " +
-            std::to_string(buf.size()));
+        throw std::invalid_argument(shared::format(
+            "hex field out of bounds: offset {} + {} exceeds buffer size {}",
+            hexOffset, hexLength, buf.size()));
     }
     const std::string_view field = buf.substr(hexOffset, hexLength);
     for (const char ch : field) {
@@ -164,17 +162,17 @@ bool hex_strings_equals_by_byte(std::string_view hex, const char* bin, size_t bi
 std::optional<std::string> get_issuer_cn(const X509* cert) {
     if (!cert) return std::nullopt;
     X509_NAME* issuer = X509_get_issuer_name(cert);
-    return extract_x509_name_field(issuer, NID_commonName);
+    return shared::extract_x509_name_field(issuer, NID_commonName);
 }
 
 // get the piid through the piid's extension
 std::optional<std::string> getExtension(std::string_view pckCert) {
-    BIOPtr bio(BIO_new_mem_buf(pckCert.data(), static_cast<int>(pckCert.size())));
+    shared::BIOPtr bio(BIO_new_mem_buf(pckCert.data(), static_cast<int>(pckCert.size())));
     if (!bio) {
         std::cerr << "ERROR: Failed to create the BIO object from the certificate.\n";
         return std::nullopt;
     }
-    X509Ptr cert((PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr)));
+    shared::X509Ptr cert((PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr)));
     if (!cert) {
         std::cerr << "ERROR: Failed to parse the PEM certificate.\n";
         return std::nullopt;
@@ -191,69 +189,32 @@ std::optional<std::string> getExtension(std::string_view pckCert) {
     }
 
     try {
-        SgxExtensions sgx_exts = parse_sgx_extensions(cert.get());
+        shared::SgxExtensions sgx_exts = shared::parse_sgx_extensions(cert.get());
         if (sgx_exts.platformInstanceId.empty()) {
             std::cerr << "ERROR: Platform Instance ID is not found in extensions.\n";
             return std::nullopt;
         }
 
-        std::ostringstream oss;
-        oss << "{\"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ", \"platformInstanceId\" : \"" << toUppercase(sgx_exts.platformInstanceId) << "\"}";
-        return oss.str();
-    } catch (const SgxExtensionAbsentException&) {
+        return shared::format(
+            "{{\"syntaxVersion\" : {}, \"platformInstanceId\" : \"{}\"}}",
+            OUTPUT_SYNTAX_VERSION, toUppercase(sgx_exts.platformInstanceId));
+    } catch (const shared::SgxExtensionAbsentException&) {
         std::cerr << "ERROR: SGX Extension subtree not found.\n";
         return std::nullopt;
-    } catch (const SgxExtensionException&) {
+    } catch (const shared::SgxExtensionException&) {
         std::cerr << "ERROR: Platform Instance ID is not found in extensions.\n";
         return std::nullopt;
     }
 }
 
-std::unique_ptr<std::ifstream> open_file(std::string_view filename) {
-    namespace fs = std::filesystem;
-    const fs::path file_path{filename};
-    // Check if file exists and get size
-    std::error_code ec{};
-    auto status = fs::status(file_path, ec);
-    if (ec || !fs::is_regular_file(status)) {
-        std::cerr << "ERROR: the file " << filename << " doesn't exist.\n";
-        return nullptr;
-    }
-
-    auto file_size = fs::file_size(file_path, ec);
-    if (ec) {
-        std::cerr << "ERROR: Failed to get file " << filename << " size.\n ";
-        return nullptr;
-    }
-
-    // Enforce size limit
-    if (file_size > MAX_ALLOWED_FILE_SIZE) {
-        std::cerr << "ERROR: File too large: " << filename << " (" << std::to_string(file_size)
-                  << " bytes > " << std::to_string(MAX_ALLOWED_FILE_SIZE) << " bytes) \n";
-        return nullptr;
-    }
-    if (0 == file_size) {
-        std::cerr << "ERROR: this is one empty file. \n";
-        return nullptr;
-    }
-
-    auto file_ptr = std::make_unique<std::ifstream>(file_path, std::ios::binary);
-    if (!file_ptr->is_open()) {
-        std::cerr << "ERROR: Failed to open file: " << filename << "\n";
-        return nullptr;
-    }
-    return file_ptr;
-}
-
 std::optional<std::string> retrievePIIDFromCert(std::string_view pemFile) {
-    auto file_ptr = open_file(pemFile);
-    if (!file_ptr) {
-        std::cerr << "ERROR: Could NOT open file " << pemFile << std::endl;
+    std::string certData;
+    try {
+        certData = shared::read_file<std::string>(pemFile, MAX_ALLOWED_FILE_SIZE, /*not_empty=*/true);
+    } catch (const std::exception& error) {
+        std::cerr << shared::format("ERROR: Failed to read file {}: {}\n", pemFile, error.what());
         return std::nullopt;
     }
-    std::string certData{std::istreambuf_iterator<char>(*file_ptr),
-                         std::istreambuf_iterator<char>{}};
-
     std::string pckData = "";
     size_t pos_begin = findIgnoreCase(certData, begCert);
     size_t pos_end = findIgnoreCase(certData, endCert);
@@ -268,22 +229,21 @@ std::optional<std::string> retrievePIIDFromCert(std::string_view pemFile) {
 }
 
 std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
-    auto file_ptr = open_file(quoteFile);
-    if (!file_ptr) {
-        std::cerr << "ERROR: Could NOT open file " << quoteFile << std::endl;
+    std::string quoteData;
+    try {
+        quoteData = shared::read_file<std::string>(quoteFile, MAX_ALLOWED_FILE_SIZE, /*not_empty=*/true);
+    } catch (const std::exception& error) {
+        std::cerr << shared::format("ERROR: Failed to read file {}: {}\n", quoteFile, error.what());
         return std::nullopt;
     }
-    std::string quoteData =
-        std::string((std::istreambuf_iterator<char>(*file_ptr)), std::istreambuf_iterator<char>());
-
     if (quoteData.length() < QE_VENDOR_ID_OFFSET + QE_VENDOR_ID_LENGTH) {
         std::cerr << "ERROR: this is not a valid quote, and the quote's length is too small.\n";
         return std::nullopt;
     }
     const std::uint16_t quote_version = read_quote_version(quoteData);
     if (!is_supported_quote_version(quote_version)) {
-        std::cerr << "ERROR: unsupported Quote version " << quote_version
-                  << " (supported: v3, v4, v5).\n";
+        std::cerr << shared::format("ERROR: unsupported Quote version {} (supported: v3, v4, v5).\n",
+                                    quote_version);
         return std::nullopt;
     }
     if (hex_strings_equals_by_byte(qe_vendor_id, quoteData.data() + QE_VENDOR_ID_OFFSET,
@@ -306,24 +266,7 @@ std::optional<std::string> retrievePIIDFromQuote(std::string_view quoteFile) {
 std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
                                                        bool includeDeviceIds) {
   try {
-    auto file_ptr = open_file(filename);
-    if (!file_ptr) {
-        std::cerr << "ERROR: Could NOT open file " << filename << std::endl;
-        return std::nullopt;
-    }
-
-    file_ptr->seekg(0, std::ios::end);
-    const std::streamsize size = file_ptr->tellg();
-    if (size < 0) {
-        std::cerr << "ERROR: Failed to determine file size :" << filename << std::endl;
-        return std::nullopt;
-    }
-    file_ptr->seekg(0, std::ios::beg);
-    std::string fileBuffer(static_cast<size_t>(size), '\0');
-    if (!file_ptr->read(fileBuffer.data(), size)) {
-        std::cerr << "ERROR: Failed to read file :" << filename << std::endl;
-        return std::nullopt;
-    }
+    const auto fileBuffer = shared::read_file<std::string>(filename, MAX_ALLOWED_FILE_SIZE, /*not_empty=*/true);
 
     // check the platform manifest's version and type
     size_t pos = findIgnoreCase(fileBuffer, platform_manifest_guid);
@@ -343,8 +286,8 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
         const int versionVal = std::stoi(*result, nullptr, 16);
         if (1 != versionVal) {
             std::cerr << "ERROR: the platform manifest's version is not correct" << std::endl;
-            std::cerr << "the actual version is: " << versionVal
-                      << "; the expected version is 1." << std::endl;
+            std::cerr << shared::format("the actual version is: {}; the expected version is 1.\n",
+                                        versionVal);
             return std::nullopt;
         }
     } else {
@@ -353,8 +296,8 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
     }
     if (0 != std::stoi(type, nullptr, 16)) {
         std::cerr << "ERROR: the platform manifest's type is not correct" << std::endl;
-        std::cerr << "the actual type is: " << std::stoi(type, nullptr, 16)
-                  << "; the expected type is 0." << std::endl;
+        std::cerr << shared::format("the actual type is: {}; the expected type is 0.\n",
+                                    std::stoi(type, nullptr, 16));
         return std::nullopt;
     }
 
@@ -376,8 +319,8 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
         const int piVersionVal = std::stoi(*result, nullptr, 16);
         if (1 != piVersionVal) {
             std::cerr << "ERROR: the platform Info's version is not correct" << std::endl;
-            std::cerr << "The actual version is:" << piVersionVal
-                      << "; the expected version is 1." << std::endl;
+            std::cerr << shared::format("The actual version is:{}; the expected version is 1.\n",
+                                        piVersionVal);
             return std::nullopt;
         }
     } else {
@@ -386,8 +329,8 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
     }
     if (0 != std::stoi(type, nullptr, 16)) {
         std::cerr << "ERROR: the platform Info's type is not correct" << std::endl;
-        std::cerr << "The actual type is: " << std::stoi(type, nullptr, 16)
-                  << "; the expected type is 00." << std::endl;
+        std::cerr << shared::format("The actual type is: {}; the expected type is 00.\n",
+                                    std::stoi(type, nullptr, 16));
         return std::nullopt;
     }
 
@@ -452,40 +395,19 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
     }
     return oss.str();
   } catch (const std::invalid_argument& e) {
-      std::cerr << "ERROR: Failed to parse platform manifest field: " << e.what() << "\n";
+      std::cerr << shared::format("ERROR: Failed to parse platform manifest field: {}\n", e.what());
       return std::nullopt;
   } catch (const std::out_of_range& e) {
-      std::cerr << "ERROR: Numeric value out of range: " << e.what() << "\n";
+      std::cerr << shared::format("ERROR: Numeric value out of range: {}\n", e.what());
+      return std::nullopt;
+  } catch (const std::exception& e) {
+      std::cerr << shared::format("ERROR: Failed to read platform manifest: {}\n", e.what());
       return std::nullopt;
   }
 }
 
 std::vector<uint8_t> read_file_bytes(const std::string& path) {
-    namespace fs = std::filesystem;
-    std::error_code ec{};
-    if (!fs::is_regular_file(path, ec) || ec) {
-        throw std::runtime_error("input file does not exist or is not a regular file: " + path);
-    }
-    const auto size = fs::file_size(path, ec);
-    if (ec) {
-        throw std::runtime_error("failed to stat file: " + path);
-    }
-    if (size == 0) {
-        throw std::runtime_error("input file is empty: " + path);
-    }
-    if (size > MAX_ALLOWED_FILE_SIZE) {
-        throw std::runtime_error("input file is larger than 20 MB: " + path);
-    }
-    std::ifstream ifs(path, std::ios::binary);
-    if (!ifs) {
-        throw std::runtime_error("failed to open file: " + path);
-    }
-    std::vector<uint8_t> buf(static_cast<std::size_t>(size));
-    if (!ifs.read(reinterpret_cast<char*>(buf.data()),
-                  static_cast<std::streamsize>(buf.size()))) {
-        throw std::runtime_error("failed to read file: " + path);
-    }
-    return buf;
+    return shared::read_file<std::vector<uint8_t>>(path, MAX_ALLOWED_FILE_SIZE, /*not_empty=*/true);
 }
 
 std::string default_signed_corim_path_from_input(const std::string& input_file) {

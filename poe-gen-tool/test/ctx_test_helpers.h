@@ -13,6 +13,7 @@
 
 #include "cbor_helpers.h"
 #include "constants.h"
+#include "file_utils.h"
 
 #include <gtest/gtest.h>
 #include <openssl/x509.h>
@@ -20,7 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -29,18 +29,11 @@ namespace intel::dcap::poe::gen::test_helpers {
 namespace fs = std::filesystem;
 
 inline std::vector<uint8_t> read_all(const fs::path& p) {
-    std::ifstream ifs(p, std::ios::binary | std::ios::ate);
-    const auto sz = static_cast<std::size_t>(ifs.tellg());
-    ifs.seekg(0);
-    std::vector<uint8_t> out(sz);
-    ifs.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(sz));
-    return out;
+    return shared::read_file<std::vector<uint8_t>>(p);
 }
 
 inline void write_all(const fs::path& p, const std::vector<uint8_t>& bytes) {
-    std::ofstream ofs(p, std::ios::binary | std::ios::trunc);
-    ofs.write(reinterpret_cast<const char*>(bytes.data()),
-              static_cast<std::streamsize>(bytes.size()));
+    shared::write_file(p, bytes);
 }
 
 // Build a ctx envelope: #6.kPoeCtxTag({1:syntax_ver, 2:tool_ver, 3:pay, 4:prot[, 5:x5chain]}).

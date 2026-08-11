@@ -9,6 +9,7 @@
 #include "cose_utils.h"
 #include "commands/genkey.h"
 #include "temp_dir.h"
+#include "file_utils.h"
 
 #include "openssl_utils.h"
 
@@ -24,17 +25,15 @@
 #include <cstdio>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 namespace fs = std::filesystem;
-namespace shared = intel::dcap::poe::shared;
 
 std::string cert_cn(X509* cert) {
     char buf[256] = {0};
@@ -59,7 +58,7 @@ X509Ptr parse_der_cert(const std::vector<std::uint8_t>& der) {
 
 class GenkeyTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir workDir;
+    test::TempDir workDir;
 
     GenkeyParams sample_params(const std::string& tag = "ok") const {
         GenkeyParams p;
@@ -207,9 +206,7 @@ TEST_F(GenkeyTest, NewKeyFile_HasMode0600) {
 
 TEST_F(GenkeyTest, ExistingLooseKeyFile_IsForcedTo0600) {
     auto p = sample_params("loose");
-    {
-        std::ofstream(p.outKey) << "stale";
-    }
+    shared::write_file(p.outKey, "stale");
     ASSERT_EQ(::chmod(p.outKey.c_str(), 0644), 0);
     ASSERT_EQ(run_genkey(p), ExitCode::Success);
     struct stat st{};
@@ -325,3 +322,5 @@ TEST(GenkeyParseTest, DuplicateDays_ReturnsError) {
     ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
     EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
+
+}  // namespace intel::dcap::poe::gen

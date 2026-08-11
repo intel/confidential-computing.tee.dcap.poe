@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <filesystem>
 #include <string_view>
 #include <vector>
 
@@ -16,7 +17,15 @@ namespace intel::dcap::poe::test {
 // returns its contents as a byte vector. `relative_path` is resolved against the data
 // directory, e.g. load_test_data("corim_matched_kid_signed.cbor").
 //
-// Throws std::runtime_error (naming the resolved path) if the file cannot be opened.
+// Throws std::invalid_argument for invalid source paths and std::runtime_error (naming the
+// resolved path) if the file cannot be read.
 std::vector<std::byte> load_test_data(std::string_view relative_path);
+
+// Copies a binary fixture from poe-shared/test/data/ (or a subdirectory of it) to destination
+// and returns the destination path.
+//
+// Throws std::invalid_argument for invalid source paths and std::filesystem::filesystem_error for
+// destination, source, parent-directory, or copy failures.
+std::filesystem::path copy_test_data(std::string_view relative_path, const std::filesystem::path& destination);
 
 }  // namespace intel::dcap::poe::test

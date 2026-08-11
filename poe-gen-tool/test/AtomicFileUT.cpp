@@ -5,6 +5,7 @@
  */
 
 #include "atomic_file.h"
+#include "file_utils.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
@@ -13,29 +14,20 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-using namespace intel::dcap::poe::gen;
+namespace intel::dcap::poe::gen {
 
 namespace {
 
 class AtomicFileTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir tmpDir;
+    test::TempDir tmpDir;
 
     static std::vector<uint8_t> read_file(const std::string& p) {
-        std::ifstream f(p, std::ios::binary | std::ios::ate);
-        if (!f.good()) {
-            throw std::runtime_error("read_file: failed to open " + p);
-        }
-        const auto sz = static_cast<size_t>(f.tellg());
-        f.seekg(0);
-        std::vector<uint8_t> buf(sz);
-        f.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(sz));
-        return buf;
+        return shared::read_file<std::vector<uint8_t>>(p);
     }
     static mode_t mode_of(const std::string& p) {
         struct stat st{};
@@ -69,10 +61,7 @@ TEST_F(AtomicFileTest, ExistingFile_PreservesMode) {
     const auto out = (tmpDir / "existing.bin").string();
 
     // Pre-create with a deliberately broader mode.
-    {
-        std::ofstream f(out);
-        f << "old";
-    }
+    shared::write_file(out, "old");
     ASSERT_EQ(::chmod(out.c_str(), 0644), 0);
     ASSERT_EQ(mode_of(out), 0644u);
 
@@ -84,10 +73,7 @@ TEST_F(AtomicFileTest, ExistingFile_PreservesMode) {
 
 TEST_F(AtomicFileTest, ExistingFile_PreservesUnusualMode) {
     const auto out = (tmpDir / "ug.bin").string();
-    {
-        std::ofstream f(out);
-        f << "x";
-    }
+    shared::write_file(out, "x");
     ASSERT_EQ(::chmod(out.c_str(), 0640), 0);
     atomic_write_file(out, {0x01});
     EXPECT_EQ(mode_of(out), 0640u);
@@ -110,3 +96,5 @@ TEST_F(AtomicFileTest, OpenFailsInNonexistentDir_MessageMentionsPath) {
             << "error message does not contain destination path: " << msg;
     }
 }
+
+}  // namespace intel::dcap::poe::gen

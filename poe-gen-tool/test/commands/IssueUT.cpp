@@ -10,9 +10,9 @@
 #include "issue.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
+#include "file_utils.h"
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 
 namespace intel::dcap::poe::gen {
@@ -181,8 +181,7 @@ protected:
 
     std::string write(const std::string& name, const std::string& contents) const {
         const auto path = (tmpDir / name).string();
-        std::ofstream f(path, std::ios::binary);
-        f << contents;
+        shared::write_file(path, contents);
         return path;
     }
 

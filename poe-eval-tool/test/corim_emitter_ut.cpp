@@ -6,7 +6,6 @@
 
 #include "poe_corim_parser.h"
 #include "print/corim_emitter.h"
-#include "utility.h"
 
 #include "test_data_loader.h"
 

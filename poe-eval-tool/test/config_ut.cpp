@@ -5,13 +5,13 @@
  */
 
 #include "id_owner/config.h"
+#include "file_utils.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <string>
 
 namespace intel::dcap::poe::eval {
@@ -35,9 +35,7 @@ logging:
   ansi-colour: "always"
 )";
     auto cfg_path              = tmp_dir / "valid_config.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     IdOwnerConfig cfg;
     EXPECT_NO_THROW({ cfg = load_id_owner_config(cfg_path.string()); });
@@ -54,9 +52,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_Defaults_Succeeds) {
 config-schema-version: 1
 )";
     auto cfg_path              = tmp_dir / "defaults_config.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     IdOwnerConfig cfg;
     EXPECT_NO_THROW({ cfg = load_id_owner_config(cfg_path.string()); });
@@ -74,9 +70,7 @@ logging:
   verbosity: "invalid_level"
 )";
     auto cfg_path              = tmp_dir / "invalid_verbosity.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -93,9 +87,7 @@ logging:
   ansi-colour: "sometimes"
 )";
     auto cfg_path              = tmp_dir / "invalid_colour.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -110,9 +102,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_SchemaVersionNotOne_ThrowsRuntimeErr
 config-schema-version: 2
 )";
     auto cfg_path              = tmp_dir / "schema_version_2.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -128,9 +118,7 @@ logging:
   verbosity: "info"
 )";
     auto cfg_path              = tmp_dir / "schema_version_missing.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -148,9 +136,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_NonExistentFile_ThrowsRuntimeError) 
 TEST_F(TempDirConfigTest, LoadIdOwnerConfig_InvalidYaml_ThrowsRuntimeError) {
     std::string invalid_yaml = "{invalid_yaml";
     auto cfg_path            = tmp_dir / "invalid.yml";
-    std::ofstream out(cfg_path);
-    out << invalid_yaml;
-    out.close();
+    shared::write_file(cfg_path, invalid_yaml);
 
     EXPECT_THROW({ load_id_owner_config(cfg_path.string()); }, std::runtime_error);
 }
@@ -161,9 +147,7 @@ config-schema-version: 1
 trust: "not a map"
 )";
     auto cfg_path              = tmp_dir / "trust_not_map.yml";
-    std::ofstream out(cfg_path);
-    out << invalid_config;
-    out.close();
+    shared::write_file(cfg_path, invalid_config);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -179,9 +163,7 @@ config-schema-version: 1
 unknown-key: "value"
 )";
     auto cfg_path              = tmp_dir / "unknown_top.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -199,9 +181,7 @@ trust:
   unknown-trust-key: "value"
 )";
     auto cfg_path              = tmp_dir / "unknown_trust.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -219,9 +199,7 @@ logging:
   unknown-logging-key: "value"
 )";
     auto cfg_path              = tmp_dir / "unknown_logging.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -243,9 +221,7 @@ logging:
   unknown-logging-key: "value"
 )";
     auto cfg_path              = tmp_dir / "unknown_multiple.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -270,9 +246,7 @@ logging:
   ansi-colour: 123
 )";
     auto cfg_path              = tmp_dir / "mixed_violations.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -296,9 +270,7 @@ unknown-top-key: "value"
 : "value"
 )";
     auto cfg_path              = tmp_dir / "non_scalar_key.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -315,9 +287,7 @@ TEST_F(TempDirConfigTest, LoadIdOwnerConfig_SchemaVersionStringType_ThrowsRuntim
 config-schema-version: "1"
 )";
     auto cfg_path              = tmp_dir / "schema_string.yml";
-    std::ofstream out(cfg_path);
-    out << config_content;
-    out.close();
+    shared::write_file(cfg_path, config_content);
 
     try {
         load_id_owner_config(cfg_path.string());
@@ -329,7 +299,7 @@ config-schema-version: "1"
 
 TEST_F(TempDirConfigTest, ResolveConfigPath_EnvOverrideWins) {
     auto cfg_path = tmp_dir / "id_owner_env.cfg";
-    std::ofstream(cfg_path) << "config-schema-version: 1\n";
+    shared::write_file(cfg_path, "config-schema-version: 1\n");
     const test::ScopedEnvVar env("POE_EVAL_TOOL_CONFIG", cfg_path.string());
 
     EXPECT_EQ(resolve_config_path(), cfg_path.string());

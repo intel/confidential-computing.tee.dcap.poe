@@ -4,6 +4,7 @@
  */
 
 #include "cert_chain.h"
+#include "file_utils.h"
 #include "inc/constants.h"
 #include "pem_test_helpers.h"
 #include "temp_dir.h"
@@ -12,7 +13,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -23,17 +23,15 @@ namespace intel::dcap::poe::gen {
 namespace {
 
 namespace fs = std::filesystem;
-namespace th = intel::dcap::poe::gen::test_helpers;
-
 // Thin aliases over the shared PEM helpers, kept so this file's test bodies
 // stay readable and short.
-inline th::PkeyPtr gen_key(const char* curve) { return th::make_ec_key(curve); }
-using th::make_cert;
-using th::append_cert_pem;
+inline test_helpers::PkeyPtr gen_key(const char* curve) { return test_helpers::make_ec_key(curve); }
+using test_helpers::make_cert;
+using test_helpers::append_cert_pem;
 
 class CertChainTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir workDir;
+    test::TempDir workDir;
 };
 
 }  // namespace
@@ -105,7 +103,7 @@ TEST_F(CertChainTest, WrongOrder_RootThenLeaf_Throws) {
 
 TEST_F(CertChainTest, EmptyFile_Throws) {
     const auto path = workDir / "empty.pem";
-    { std::ofstream out(path); }  // touch
+    shared::write_file(path, "");
     try {
         load_cert_chain_pem(path.string());
         FAIL() << "expected runtime_error";
@@ -117,10 +115,7 @@ TEST_F(CertChainTest, EmptyFile_Throws) {
 
 TEST_F(CertChainTest, GarbageFile_Throws) {
     const auto path = workDir / "junk.pem";
-    {
-        std::ofstream out(path);
-        out << "this is not a PEM\n";
-    }
+    shared::write_file(path, "this is not a PEM\n");
     try {
         load_cert_chain_pem(path.string());
         FAIL() << "expected runtime_error";
@@ -220,8 +215,8 @@ TEST_F(CertChainTest, Dedup_DropsDuplicateRoot) {
 
     const auto chain = load_cert_chain_pem(path.string());
     ASSERT_EQ(chain.der.size(), 2u);
-    EXPECT_EQ(chain.der[0], th::cert_to_der(leafCert.get()));
-    EXPECT_EQ(chain.der[1], th::cert_to_der(rootCert.get()));
+    EXPECT_EQ(chain.der[0], test_helpers::cert_to_der(leafCert.get()));
+    EXPECT_EQ(chain.der[1], test_helpers::cert_to_der(rootCert.get()));
 }
 
 // ── strip-root helper ────────────────────────────────────────────────────────────
@@ -240,7 +235,7 @@ TEST_F(CertChainTest, StripRoot_RemovesSelfSignedTail) {
     ASSERT_EQ(chain.der.size(), 2u);
     strip_self_signed_root(chain, path.string());
     ASSERT_EQ(chain.der.size(), 1u);  // only leaf remains
-    EXPECT_EQ(chain.der[0], th::cert_to_der(leafCert.get()));
+    EXPECT_EQ(chain.der[0], test_helpers::cert_to_der(leafCert.get()));
 }
 
 TEST_F(CertChainTest, StripRoot_KeepsNonSelfSignedTail) {

@@ -6,7 +6,6 @@
 
 #include "quote_parser/quote_parser.h"
 #include "print/quote_emitter.h"
-#include "utility.h"
 
 #include "test_data_loader.h"
 

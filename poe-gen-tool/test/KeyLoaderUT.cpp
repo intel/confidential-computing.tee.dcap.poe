@@ -4,6 +4,7 @@
  */
 
 #include "key_loader.h"
+#include "file_utils.h"
 #include "pem_test_helpers.h"
 #include "temp_dir.h"
 #include "utility.h"
@@ -11,7 +12,6 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -22,19 +22,18 @@ namespace intel::dcap::poe::gen {
 namespace {
 
 namespace fs  = std::filesystem;
-namespace th  = intel::dcap::poe::gen::test_helpers;
 
 class KeyLoaderTest : public ::testing::Test {
 protected:
-    intel::dcap::poe::test::TempDir workDir;
+    test::TempDir workDir;
 };
 
 }  // namespace
 
 TEST_F(KeyLoaderTest, PublicKeyPem_DerivesKidNoSignerName) {
-    auto pkey = th::make_ec_key();
+    auto pkey = test_helpers::make_ec_key();
     const auto path = workDir / "pub.pem";
-    th::write_pubkey_pem(pkey.get(), path);
+    test_helpers::write_pubkey_pem(pkey.get(), path);
 
     const auto info = derive_signer_info_from_pem(path.string());
     EXPECT_EQ(info.kid.size(), 48u);
@@ -42,10 +41,10 @@ TEST_F(KeyLoaderTest, PublicKeyPem_DerivesKidNoSignerName) {
 }
 
 TEST_F(KeyLoaderTest, CertificatePemWithCn_DerivesKidAndCn) {
-    auto pkey = th::make_ec_key();
-    auto cert = th::make_cert(std::string("Acme Test Signer"), pkey.get());
+    auto pkey = test_helpers::make_ec_key();
+    auto cert = test_helpers::make_cert(std::string("Acme Test Signer"), pkey.get());
     const auto path = workDir / "leaf.pem";
-    th::write_cert_pem(cert.get(), path);
+    test_helpers::write_cert_pem(cert.get(), path);
 
     const auto info = derive_signer_info_from_pem(path.string());
     EXPECT_EQ(info.kid.size(), 48u);
@@ -60,10 +59,10 @@ TEST_F(KeyLoaderTest, CertificatePemWithUtf8Cn_PreservesEncoding) {
     // can't greedily eat following hex characters into a single escape.
     const std::string cn =
         "\xc5\x9a" "wi" "\xc4\x99" "tos" "\xc5\x82" "aw Soci" "\xc3\xa9" "t" "\xc3\xa9";
-    auto pkey = th::make_ec_key();
-    auto cert = th::make_cert(cn, pkey.get());
+    auto pkey = test_helpers::make_ec_key();
+    auto cert = test_helpers::make_cert(cn, pkey.get());
     const auto path = workDir / "utf8.pem";
-    th::write_cert_pem(cert.get(), path);
+    test_helpers::write_cert_pem(cert.get(), path);
 
     const auto info = derive_signer_info_from_pem(path.string());
     ASSERT_TRUE(info.signerName.has_value());
@@ -71,10 +70,10 @@ TEST_F(KeyLoaderTest, CertificatePemWithUtf8Cn_PreservesEncoding) {
 }
 
 TEST_F(KeyLoaderTest, CertificatePemWithoutCn_HasNoSignerName) {
-    auto pkey = th::make_ec_key();
-    auto cert = th::make_cert(std::nullopt, pkey.get());
+    auto pkey = test_helpers::make_ec_key();
+    auto cert = test_helpers::make_cert(std::nullopt, pkey.get());
     const auto path = workDir / "leaf_no_cn.pem";
-    th::write_cert_pem(cert.get(), path);
+    test_helpers::write_cert_pem(cert.get(), path);
 
     const auto info = derive_signer_info_from_pem(path.string());
     EXPECT_EQ(info.kid.size(), 48u);
@@ -82,12 +81,12 @@ TEST_F(KeyLoaderTest, CertificatePemWithoutCn_HasNoSignerName) {
 }
 
 TEST_F(KeyLoaderTest, CertAndExtractedPubkey_ProduceSameKid) {
-    auto pkey = th::make_ec_key();
-    auto cert = th::make_cert(std::string("X"), pkey.get());
+    auto pkey = test_helpers::make_ec_key();
+    auto cert = test_helpers::make_cert(std::string("X"), pkey.get());
     const auto pubPath  = workDir / "pub.pem";
     const auto certPath = workDir / "leaf.pem";
-    th::write_pubkey_pem(pkey.get(), pubPath);
-    th::write_cert_pem(cert.get(),   certPath);
+    test_helpers::write_pubkey_pem(pkey.get(), pubPath);
+    test_helpers::write_cert_pem(cert.get(),   certPath);
 
     const auto fromPub  = derive_signer_info_from_pem(pubPath.string());
     const auto fromCert = derive_signer_info_from_pem(certPath.string());
@@ -108,10 +107,7 @@ TEST_F(KeyLoaderTest, MissingFile_ThrowsWithPath) {
 
 TEST_F(KeyLoaderTest, GarbageContent_ThrowsWithPath) {
     const auto path = workDir / "garbage.pem";
-    {
-        std::ofstream out(path);
-        out << "this is not a PEM file at all\n";
-    }
+    shared::write_file(path, "this is not a PEM file at all\n");
     try {
         derive_signer_info_from_pem(path.string());
         FAIL() << "expected runtime_error";
@@ -140,9 +136,9 @@ constexpr char kExpectedThumbprintHex[] =
     "f3bd7b3227bfa629bf628b66a2fa93f4121446a59f9a4a432b64c1fe95fbbce7"
     "ddbdfe6c842051f60fdc1e5635f77891";
 
-th::PkeyPtr load_fixed_key() {
-    th::BioPtr bio{BIO_new_mem_buf(kFixedP384PrivPem, -1)};
-    th::PkeyPtr pkey{PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr)};
+test_helpers::PkeyPtr load_fixed_key() {
+    test_helpers::BioPtr bio{BIO_new_mem_buf(kFixedP384PrivPem, -1)};
+    test_helpers::PkeyPtr pkey{PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr)};
     if (!pkey) throw std::runtime_error("failed to parse fixed test key");
     return pkey;
 }
@@ -157,8 +153,8 @@ TEST_F(KeyLoaderTest, CoseKeyThumbprint_MatchesRfc9679Vector) {
 
 TEST_F(KeyLoaderTest, KidFromCertDer_MatchesThumbprintVector) {
     const auto pkey = load_fixed_key();
-    const auto cert = th::make_cert(std::nullopt, pkey.get());
-    const auto der = th::cert_to_der(cert.get());
+    const auto cert = test_helpers::make_cert(std::nullopt, pkey.get());
+    const auto der = test_helpers::cert_to_der(cert.get());
     const auto kid = compute_kid_from_cert_der(der, "fixed-cert");
     EXPECT_EQ(bytes_to_hex(kid, /*upper=*/false), kExpectedThumbprintHex);
 }

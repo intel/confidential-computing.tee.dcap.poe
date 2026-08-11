@@ -11,8 +11,8 @@
 #include "poe_corim_parser.h"
 #include "id_owner/output.h"
 #include "exit_code.h"
+#include "file_utils.h"
 #include "id_owner/trust_verifier.h"
-#include "utility.h"
 #include "quote_parser/quote_parser.h"
 #include "utils.h"
 #include "rfc3339.h"
@@ -34,7 +34,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -192,8 +191,9 @@ void verify_platform_owner(const std::vector<std::byte>& poe_bytes, const std::v
 void read_input_files(const std::string& poe, const std::string& reference_quote, std::vector<std::byte>& poe_bytes,
                       std::vector<std::byte>& quote_bytes) {
     try {
-        poe_bytes   = read_file(poe);
-        quote_bytes = read_file(reference_quote);
+        poe_bytes   = shared::read_file(poe, shared::NO_FILE_SIZE_LIMIT, /*not_empty=*/true);
+        quote_bytes = shared::read_file(reference_quote, shared::NO_FILE_SIZE_LIMIT, /*not_empty=*/true);
+
         poe_debug("run_id_owner: successfully read poe ({} bytes) and quote ({} bytes)", poe_bytes.size(),
                   quote_bytes.size());
     } catch (const std::exception& file_ex) {
@@ -247,13 +247,11 @@ verify_and_check_timestamp(const PoeOutput& output, const std::optional<std::str
 }
 
 void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
-    std::ofstream out(cert_out, std::ios::trunc);
-    if (!out) {
-        throw IdOwnerError(ToolStatus::kErrorOutputWriteFailed, "Cannot open certificate output file: " + cert_out);
-    }
-    out << output.signingCertChainPem;
-    if (!out) {
-        throw IdOwnerError(ToolStatus::kErrorOutputWriteFailed, "Failed to write certificate output file: " + cert_out);
+    try {
+        shared::write_file(cert_out, output.signingCertChainPem);
+    } catch (const std::exception& file_ex) {
+        throw IdOwnerError(ToolStatus::kErrorOutputWriteFailed,
+                           "Failed to write certificate output file: " + cert_out + ": " + file_ex.what());
     }
     poe_info("Signing certificate chain written to {}", cert_out);
 }

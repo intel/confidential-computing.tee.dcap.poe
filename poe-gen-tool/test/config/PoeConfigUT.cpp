@@ -5,6 +5,7 @@
  */
 
 #include "constants.h"
+#include "file_utils.h"
 #include "poe_config.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
@@ -12,7 +13,6 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
-#include <fstream>
 #include <functional>
 #include <string>
 
@@ -26,10 +26,9 @@ protected:
 
     std::string write(const std::string& content,
                       const std::string& name = "poe-gen-tool.cfg") {
-        const auto path = (tmpDir / name).string();
-        std::ofstream f(path);
-        f << content;
-        return path;
+        const auto path = tmpDir / name;
+        shared::write_file(path, content);
+        return path.string();
     }
 };
 
