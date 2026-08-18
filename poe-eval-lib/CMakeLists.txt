@@ -89,29 +89,17 @@ install(FILES ${POE_PUBLIC_HEADERS}
 # Merge PoeEvalLibraryStatic with its in-tree static dependencies (PoeShared,
 # libcbor, and the vendored static OpenSSL) so external consumers only need
 # -lintel_dcap_poe_cxx plus libdl/libpthread -- no system OpenSSL required.
-set(POE_CXX_ARCHIVE ${CMAKE_CURRENT_BINARY_DIR}/libintel_dcap_poe_cxx.a)
-set(POE_CXX_MRI     ${CMAKE_CURRENT_BINARY_DIR}/intel_dcap_poe_cxx.mri)
-
-file(GENERATE
-    OUTPUT  ${POE_CXX_MRI}
-    CONTENT "create ${POE_CXX_ARCHIVE}
-addlib $<TARGET_FILE:PoeEvalLibraryStatic>
-addlib $<TARGET_FILE:PoeShared>
-addlib $<TARGET_FILE:cbor>
-addlib $<TARGET_FILE:OpenSSL::SSL>
-addlib $<TARGET_FILE:OpenSSL::Crypto>
-save
-end
-"
-)
+set(POE_CXX_ARCHIVE        ${CMAKE_CURRENT_BINARY_DIR}/libintel_dcap_poe_cxx.a)
+set(POE_CXX_BUNDLE_SCRIPT  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_archive.cmake)
 
 add_custom_command(
     OUTPUT  ${POE_CXX_ARCHIVE}
     COMMAND ${CMAKE_COMMAND}
-            -DAR=${CMAKE_AR}
-            -DMRI=${POE_CXX_MRI}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/bundle_archive.cmake
-    DEPENDS PoeEvalLibraryStatic PoeShared cbor openssl_ext ${POE_CXX_MRI}
+            "-DAR=${CMAKE_AR}"
+            "-DOUTPUT=${POE_CXX_ARCHIVE}"
+            "-DINPUTS=$<TARGET_FILE:PoeEvalLibraryStatic>;$<TARGET_FILE:PoeShared>;$<TARGET_FILE:cbor>;$<TARGET_FILE:OpenSSL::SSL>;$<TARGET_FILE:OpenSSL::Crypto>"
+            -P ${POE_CXX_BUNDLE_SCRIPT}
+    DEPENDS PoeEvalLibraryStatic PoeShared cbor openssl_ext ${POE_CXX_BUNDLE_SCRIPT}
     COMMENT "Bundling self-contained libintel_dcap_poe_cxx.a"
     VERBATIM
 )
