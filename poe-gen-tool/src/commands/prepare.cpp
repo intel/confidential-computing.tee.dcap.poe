@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "prepare.h"
+#include "commands/prepare.h"
 
 #include <cerrno>
 #include <cstring>

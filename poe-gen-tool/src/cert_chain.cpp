@@ -5,7 +5,7 @@
 
 #include "cert_chain.h"
 
-#include "inc/constants.h"
+#include "constants.h"
 
 #include "openssl_utils.h"
 

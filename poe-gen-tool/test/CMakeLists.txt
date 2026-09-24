@@ -7,29 +7,15 @@
 include(GoogleTest)
 
 # Single test binary containing all unit tests.
-# POEToolUT.cpp includes POETool.cpp directly (with 'main' macro-renamed) so
+# poe_tool_ut.cpp includes main.cpp directly (with 'main' macro-renamed) so
 # that parse_arg() and the internal types are testable without any source
 # modifications.  cxxopts must be in scope for the included translation unit.
-add_executable(PoeGenToolTests
-    UtilityUT.cpp
-    POEToolUT.cpp
-    AtomicFileUT.cpp
-    ExitCodesUT.cpp
-    KeyLoaderUT.cpp
-    CertChainUT.cpp
-    CborHelpersUT.cpp
-    CoseUtilsUT.cpp
-    config/PoeConfigUT.cpp
-    commands/ExtractUT.cpp
-    commands/GenerateUT.cpp
-    commands/DeriveTbsUT.cpp
-    commands/CatSigUT.cpp
-    commands/SignUT.cpp
-    commands/GenkeyUT.cpp
-    commands/PrepareUT.cpp
-    commands/PrintUT.cpp
-    commands/IssueUT.cpp
+file(GLOB_RECURSE POE_GEN_TOOL_TEST_SOURCES
+    CONFIGURE_DEPENDS
+    "*_ut.cpp"
 )
+
+add_executable(PoeGenToolTests ${POE_GEN_TOOL_TEST_SOURCES})
 
 target_link_libraries(PoeGenToolTests PRIVATE
     PoeGenToolUtility

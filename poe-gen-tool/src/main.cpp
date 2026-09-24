@@ -4,7 +4,7 @@
  */
 
 /**
- * File: POETool.cpp
+ * File: main.cpp
  * generate the raw data for PIID/PRID retrieval
  */
 
@@ -24,7 +24,7 @@
 #include "commands/prepare.h"
 #include "commands/print.h"
 #include "commands/issue.h"
-#include "inc/exit_codes.h"
+#include "exit_codes.h"
 #include "constants.h"
 #include "utility.h"
 

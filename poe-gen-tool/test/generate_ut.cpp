@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "../poe_tool_test_helpers.h"
-#include "../pem_test_helpers.h"
+#include "poe_tool_test_helpers.h"
+#include "pem_test_helpers.h"
 #include "cbor_helpers.h"
 #include "constants.h"
-#include "generate.h"
+#include "commands/generate.h"
 #include "key_loader.h"
-#include "platform_ids.h"
-#include "poe_config.h"
+#include "commands/platform_ids.h"
+#include "config/poe_config.h"
 #include "temp_dir.h"
 #include "file_utils.h"
 #include "format.h"

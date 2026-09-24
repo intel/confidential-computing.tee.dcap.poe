@@ -3,10 +3,10 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "genkey.h"
+#include "commands/genkey.h"
 
 #include "atomic_file.h"
-#include "inc/cose_utils.h"   // EvpPkeyPtr, X509Ptr, OsslDeleter
+#include "cose_utils.h"   // EvpPkeyPtr, X509Ptr, OsslDeleter
 
 #include "openssl_utils.h"  // shared::sha384_of_spki
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "issue.h"
+#include "commands/issue.h"
 
 #include <cerrno>
 #include <cstdlib>

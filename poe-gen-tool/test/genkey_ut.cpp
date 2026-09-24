@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "../poe_tool_test_helpers.h"
+#include "poe_tool_test_helpers.h"
 
 #include "cert_chain.h"
 #include "cose_utils.h"

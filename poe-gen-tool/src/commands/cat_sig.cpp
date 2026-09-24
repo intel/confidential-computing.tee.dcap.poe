@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "cat_sig.h"
+#include "commands/cat_sig.h"
 
 #include "atomic_file.h"
 #include "cert_chain.h"

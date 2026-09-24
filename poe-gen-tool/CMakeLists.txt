@@ -8,26 +8,13 @@ if(NOT DEFINED POE_GEN_TOOL_DEFAULT_CONFIG)
     set(POE_GEN_TOOL_DEFAULT_CONFIG "")
 endif()
 
-add_library(PoeGenToolUtility STATIC
-    src/utility.cpp
-    src/cbor_helpers.cpp
-    src/cose_utils.cpp
-    src/atomic_file.cpp
-    src/key_loader.cpp
-    src/cert_chain.cpp
-    src/commands/extract.cpp
-    src/commands/generate.cpp
-    src/commands/derive_tbs.cpp
-    src/commands/cat_sig.cpp
-    src/commands/sign.cpp
-    src/commands/genkey.cpp
-    src/commands/prepare.cpp
-    src/commands/print.cpp
-    src/commands/issue.cpp
-    src/commands/platform_ids.cpp
-    src/commands/corim_builder.cpp
-    src/config/poe_config.cpp
+file(GLOB_RECURSE POE_GEN_TOOL_UTILITY_SOURCES
+    CONFIGURE_DEPENDS
+    "src/*.cpp"
 )
+list(FILTER POE_GEN_TOOL_UTILITY_SOURCES EXCLUDE REGEX "main\\.cpp$")
+
+add_library(PoeGenToolUtility STATIC ${POE_GEN_TOOL_UTILITY_SOURCES})
 
 # Defined PUBLIC on the static lib so generate/cose_utils and tests linking
 # against it all see the same kToolVersion baked in at compile time.
@@ -35,10 +22,7 @@ target_compile_definitions(PoeGenToolUtility PUBLIC POE_VERSION="${POE_VERSION}"
 target_compile_definitions(PoeGenToolUtility PUBLIC POE_DEFAULT_CONFIG="${POE_GEN_TOOL_DEFAULT_CONFIG}")
 
 target_include_directories(PoeGenToolUtility PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/inc
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/commands
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/config
 )
 
 target_link_libraries(PoeGenToolUtility PUBLIC poe_compiler_settings)
@@ -54,7 +38,7 @@ target_link_libraries(PoeGenToolUtility PUBLIC
     $<$<AND:$<CXX_COMPILER_ID:GNU>,$<VERSION_LESS:$<CXX_COMPILER_VERSION>,9.0>>:stdc++fs>
 )
 
-add_executable(${PROJECT_NAME} src/POETool.cpp)
+add_executable(${PROJECT_NAME} src/main.cpp)
 
 target_link_libraries(${PROJECT_NAME} PRIVATE poe_compiler_settings)
 

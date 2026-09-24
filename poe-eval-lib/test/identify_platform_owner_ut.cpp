@@ -5,7 +5,7 @@
  */
 
 /**
- * @file IdentifyPlatformOwnerUT.cpp
+ * @file identify_platform_owner_ut.cpp
  * @brief Unit tests for the public IdentifyPlatformOwner() API.
  *
  * Covered scenarios (per acceptance criteria):

@@ -32,9 +32,9 @@ struct StreamRestoreGuard {
 
 // Run parse_arg() while suppressing any stdout/stderr output (usage messages,
 // error strings) so that GTest output stays clean.
-// parse_arg is defined in POETool.cpp, compiled into the test binary via
-// POEToolUT.cpp which includes that TU. This declaration (from cli_types.h)
-// lets all other test TUs call it without re-including POETool.cpp.
+// parse_arg is defined in main.cpp, compiled into the test binary via
+// poe_tool_ut.cpp which includes that TU. This declaration (from cli_types.h)
+// lets all other test TUs call it without re-including main.cpp.
 inline std::variant<intel::dcap::poe::gen::ParsedOptions, intel::dcap::poe::gen::ExitCode>
 runParse(std::initializer_list<const char*> args)
 {

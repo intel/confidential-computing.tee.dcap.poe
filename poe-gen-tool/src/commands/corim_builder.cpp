@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "corim_builder.h"
+#include "commands/corim_builder.h"
 
 #include <array>
 #include <cstdint>

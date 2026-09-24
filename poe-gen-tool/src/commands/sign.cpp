@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "sign.h"
+#include "commands/sign.h"
 
 #include "atomic_file.h"
 #include "cert_chain.h"

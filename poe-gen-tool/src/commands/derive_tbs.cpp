@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "derive_tbs.h"
+#include "commands/derive_tbs.h"
 
 #include "atomic_file.h"
 #include "cose_utils.h"

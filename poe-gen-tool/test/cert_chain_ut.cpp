@@ -5,7 +5,7 @@
 
 #include "cert_chain.h"
 #include "file_utils.h"
-#include "inc/constants.h"
+#include "constants.h"
 #include "pem_test_helpers.h"
 #include "temp_dir.h"
 

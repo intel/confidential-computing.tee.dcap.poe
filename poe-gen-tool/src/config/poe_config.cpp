@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "poe_config.h"
+#include "config/poe_config.h"
 
 #include "config_path.h"
 #include "constants.h"

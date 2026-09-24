@@ -5,7 +5,7 @@
  */
 
 /**
- * @file SignatureVerifierUT.cpp
+ * @file signature_verifier_ut.cpp
  * @brief Unit tests for the SignatureVerifier internal class.
  *
  * All test data is generated in SetUp() using OpenSSL so no external files

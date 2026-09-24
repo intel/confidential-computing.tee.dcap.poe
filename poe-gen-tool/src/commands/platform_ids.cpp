@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "platform_ids.h"
+#include "commands/platform_ids.h"
 
 #include "file_utils.h"
 #include "format.h"

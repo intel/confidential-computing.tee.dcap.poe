@@ -8,7 +8,7 @@
 #include <string>
 
 #include "commands/extract.h"  // InputType
-#include "inc/exit_codes.h"
+#include "exit_codes.h"
 
 namespace intel::dcap::poe::gen {
 

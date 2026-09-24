@@ -3,17 +3,17 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "generate.h"
+#include "commands/generate.h"
 
 #include "atomic_file.h"
 #include "cbor_helpers.h"
 #include "cert_chain.h"
 #include "constants.h"
-#include "corim_builder.h"
+#include "commands/corim_builder.h"
 #include "error_io.h"
 #include "key_loader.h"
-#include "platform_ids.h"
-#include "poe_config.h"
+#include "commands/platform_ids.h"
+#include "config/poe_config.h"
 #include "utility.h"
 #include "utils.h"
 #include "rfc3339.h"

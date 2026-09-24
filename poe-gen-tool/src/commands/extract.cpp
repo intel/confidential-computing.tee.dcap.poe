@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "extract.h"
+#include "commands/extract.h"
 
 #include "file_utils.h"
 #include "format.h"

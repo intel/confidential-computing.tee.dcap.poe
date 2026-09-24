@@ -9,15 +9,10 @@ project(poe-eval-lib LANGUAGES CXX)
 include(ExternalProject)
 
 # --- Sources ---
-file(GLOB POE_EVAL_LIB_MAIN_SOURCES
+file(GLOB_RECURSE POE_EVAL_LIB_SOURCES
     CONFIGURE_DEPENDS
     "src/*.cpp"
 )
-file(GLOB POE_EVAL_LIB_CBOR_SOURCES
-    CONFIGURE_DEPENDS
-    "src/cbor/*.cpp"
-)
-set(POE_EVAL_LIB_SOURCES ${POE_EVAL_LIB_MAIN_SOURCES} ${POE_EVAL_LIB_CBOR_SOURCES})
 
 set(POE_PUBLIC_HEADERS
     src/inc/intel_dcap_poe.hpp
@@ -28,8 +23,6 @@ add_library(PoeEvalLibraryObjects OBJECT ${POE_EVAL_LIB_SOURCES})
 target_include_directories(PoeEvalLibraryObjects
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/inc>
             $<INSTALL_INTERFACE:include>
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/inc
 )
 target_compile_definitions(PoeEvalLibraryObjects PRIVATE POE_LIBRARY_EXPORTS)
 target_link_libraries(PoeEvalLibraryObjects
@@ -57,8 +50,7 @@ set_target_properties(PoeEvalLibrary PROPERTIES
 add_library(PoeEvalLibraryStatic STATIC)
 target_link_libraries(PoeEvalLibraryStatic PUBLIC PoeEvalLibraryObjects)
 target_include_directories(PoeEvalLibraryStatic
-    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/inc>
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/inc>
 )
 set_target_properties(PoeEvalLibraryStatic PROPERTIES
     # OUTPUT_NAME is an internal, per-object archive name; the shippable

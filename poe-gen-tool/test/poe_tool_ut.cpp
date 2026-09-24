@@ -6,14 +6,14 @@
 
 // ── Include the source under test ─────────────────────────────────────────────
 // Rename 'main' before pulling in the TU so the linker sees only one main().
-// This is the single translation unit that owns the POETool.cpp definitions;
+// This is the single translation unit that owns the main.cpp definitions;
 // all other test TUs reach parse_arg() via the declaration in cli_types.h.
 #if defined(__GNUC__) || defined(__clang__)
 #  pragma GCC diagnostic push
 #  pragma GCC diagnostic ignored "-Wunused-function"
 #endif
 #define main poe_tool_original_main_unused
-#include "../src/POETool.cpp"  // NOLINT(build/include)
+#include "../src/main.cpp"  // NOLINT(build/include)
 #undef main
 #if defined(__GNUC__) || defined(__clang__)
 #  pragma GCC diagnostic pop

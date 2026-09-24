@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "../ctx_test_helpers.h"
-#include "../poe_tool_test_helpers.h"
+#include "ctx_test_helpers.h"
+#include "poe_tool_test_helpers.h"
 #include "cbor_helpers.h"
 #include "constants.h"
 #include "cose_utils.h"
-#include "derive_tbs.h"
+#include "commands/derive_tbs.h"
 #include "temp_dir.h"
 #include "utility.h"
 

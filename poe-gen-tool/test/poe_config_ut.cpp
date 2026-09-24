@@ -6,7 +6,7 @@
 
 #include "constants.h"
 #include "file_utils.h"
-#include "poe_config.h"
+#include "config/poe_config.h"
 #include "scoped_env_var.h"
 #include "temp_dir.h"
 

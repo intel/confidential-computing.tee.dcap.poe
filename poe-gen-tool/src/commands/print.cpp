@@ -3,15 +3,15 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "print.h"
+#include "commands/print.h"
 
 #include "cbor_helpers.h"
 #include "constants.h"
 #include "cose_utils.h"
 #include "error_io.h"
-#include "inc/utility.h"
+#include "utility.h"
 #include "openssl_utils.h"
-#include "platform_ids.h"
+#include "commands/platform_ids.h"
 #include "rfc3339.h"
 
 #include <cbor.h>

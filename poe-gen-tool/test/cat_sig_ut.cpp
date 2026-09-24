@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-3-Clause
  */
 
-#include "../ctx_test_helpers.h"
-#include "../pem_test_helpers.h"
-#include "../poe_tool_test_helpers.h"
-#include "cat_sig.h"
+#include "ctx_test_helpers.h"
+#include "pem_test_helpers.h"
+#include "poe_tool_test_helpers.h"
+#include "commands/cat_sig.h"
 #include "cbor_helpers.h"
 #include "cli_types.h"
 #include "constants.h"

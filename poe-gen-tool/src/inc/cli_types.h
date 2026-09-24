@@ -12,7 +12,7 @@
 #include "commands/extract.h"
 #include "commands/generate.h"
 #include "commands/print.h"
-#include "inc/exit_codes.h"
+#include "exit_codes.h"
 
 namespace intel::dcap::poe::gen {
 
@@ -113,7 +113,7 @@ struct ParsedOptions {
 
 }  // namespace intel::dcap::poe::gen
 
-// Defined in POETool.cpp; declared here so test TUs can call it
+// Defined in main.cpp; declared here so test TUs can call it
 // without re-including the whole translation unit.
 [[nodiscard]] std::variant<intel::dcap::poe::gen::ParsedOptions, intel::dcap::poe::gen::ExitCode>
 parse_arg(int argc, const char* argv[]);
