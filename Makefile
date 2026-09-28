@@ -31,8 +31,8 @@ POE_EVAL_TOOL_CONFIG_PATH := /etc/opt/intel/poe-eval-tool/poe-eval-tool.cfg
 BUILD_DIR  := build/$(CMAKE_BUILD_TYPE)
 COVERAGE_DIR := build-coverage
 
-# Number of parallel build jobs. Defaults to the number of CPUs.
-# e.g. `make build PARALLEL=4`.
+# Number of parallel build jobs and test jobs. Defaults to the number of CPUs.
+# e.g. `make build PARALLEL=4` or `make test PARALLEL=4`.
 PARALLEL ?= $(shell nproc 2>/dev/null || echo 4)
 COVERAGE_OUT_DIR := $(COVERAGE_DIR)/coverage
 COVERAGE_INFO := $(COVERAGE_DIR)/coverage.info
@@ -84,23 +84,23 @@ poe-eval-tool: configure
 # ----- Testing -----
 .PHONY: test test_poe-shared test_poe-gen-tool test_poe-eval-lib test_poe-eval-tool
 test: build
-	@ctest --test-dir $(BUILD_DIR) --output-on-failure || { echo "Tests failed!"; exit 1; }
+	@ctest --test-dir $(BUILD_DIR) --parallel $(PARALLEL) --output-on-failure || { echo "Tests failed!"; exit 1; }
 
 test_poe-shared: configure
 	@cmake --build $(BUILD_DIR) --target PoeSharedTests --parallel $(PARALLEL)
-	@ctest --test-dir $(BUILD_DIR) -R "^PoeShared\." --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeShared\." --parallel $(PARALLEL) --output-on-failure
 
 test_poe-gen-tool: configure
 	@cmake --build $(BUILD_DIR) --target PoeGenToolTests --parallel $(PARALLEL)
-	@ctest --test-dir $(BUILD_DIR) -R "^PoeGenTool\." --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeGenTool\." --parallel $(PARALLEL) --output-on-failure
 
 test_poe-eval-lib: configure
 	@cmake --build $(BUILD_DIR) --target PoeEvalLibraryTests --parallel $(PARALLEL)
-	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalLibrary\." --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalLibrary\." --parallel $(PARALLEL) --output-on-failure
 
 test_poe-eval-tool: configure
 	@cmake --build $(BUILD_DIR) --target PoeEvalToolTests --parallel $(PARALLEL)
-	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalTool\." --output-on-failure
+	@ctest --test-dir $(BUILD_DIR) -R "^PoeEvalTool\." --parallel $(PARALLEL) --output-on-failure
 
 # ----- Code Coverage -----
 .PHONY: coverage
