@@ -7,6 +7,7 @@
 #include "print/corim_emitter.h"
 #include "output_emitter.h"
 
+#include "openssl_chain.h"
 #include "openssl_utils.h"
 #include "utils.h"
 #include "rfc3339.h"

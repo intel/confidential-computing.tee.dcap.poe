@@ -6,11 +6,239 @@
 
 #include "openssl_utils.h"
 
-#include <openssl/x509.h>
 #include <openssl/asn1.h>
+#include <openssl/err.h>
 #include <openssl/obj_mac.h>
+#include <openssl/pem.h>
+#include <openssl/x509.h>
+
+#include <array>
+#include <cctype>
+#include <chrono>
+#include <limits>
+#include <stdexcept>
+#include <utility>
 
 namespace intel::dcap::poe::shared {
+
+namespace {
+
+[[nodiscard]] bool openssl_allocation_failure(const unsigned long error) noexcept {
+    return error != 0U && ERR_GET_REASON(error) == ERR_R_MALLOC_FAILURE;
+}
+
+[[nodiscard]] bool is_pem_whitespace(const char character) noexcept {
+    return std::isspace(static_cast<unsigned char>(character)) != 0;
+}
+
+[[nodiscard]] std::size_t skip_pem_whitespace(const std::string_view value, std::size_t position) noexcept {
+    while (position < value.size() && is_pem_whitespace(value[position])) {
+        ++position;
+    }
+    return position;
+}
+
+}  // namespace
+
+DecodedOpenSslErrors decode_openssl_errors() {
+    DecodedOpenSslErrors result;
+    unsigned long error = 0U;
+    while ((error = ERR_get_error()) != 0U) {
+        result.allocation_failure = result.allocation_failure || openssl_allocation_failure(error);
+
+        const char* library = ERR_lib_error_string(error);
+        const char* reason  = ERR_reason_error_string(error);
+
+        if (!result.text.empty()) {
+            result.text += "; ";
+        }
+        if (reason && *reason) {
+            result.text += reason;
+        } else if (library && *library) {
+            result.text += library;
+        } else {
+            result.text += "unknown OpenSSL error";
+        }
+    }
+    return result;
+}
+
+X509Ptr parse_x509_der(const std::span<const std::byte> der) {
+    if (der.empty() || der.size() > static_cast<std::size_t>(std::numeric_limits<long>::max())) {
+        return {};
+    }
+
+    const auto* begin  = reinterpret_cast<const unsigned char*>(der.data());
+    const auto* cursor = begin;
+    X509Ptr certificate{d2i_X509(nullptr, &cursor, static_cast<long>(der.size()))};
+    if (!certificate || cursor != begin + der.size()) {
+        return {};
+    }
+    return certificate;
+}
+
+X509Ptr read_x509_pem(BIO* bio) {
+    if (!bio) {
+        return {};
+    }
+    return X509Ptr{PEM_read_bio_X509(bio, nullptr, nullptr, nullptr)};
+}
+
+X509Ptr parse_x509_pem(const std::string_view pem) {
+    if (pem.empty() || pem.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        return {};
+    }
+
+    BIOPtr bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()))};
+    if (!bio) {
+        return {};
+    }
+
+    X509Ptr certificate = read_x509_pem(bio.get());
+    if (!certificate) {
+        return {};
+    }
+
+    char buffer[256]{};
+    while (true) {
+        const int count = BIO_read(bio.get(), buffer, sizeof(buffer));
+        if (count < 0) {
+            return {};
+        }
+        if (count == 0) {
+            break;
+        }
+        for (int index = 0; index < count; ++index) {
+            if (!is_pem_whitespace(buffer[index])) {
+                return {};
+            }
+        }
+    }
+    return certificate;
+}
+
+std::optional<std::vector<X509Ptr>> parse_x509_pem_bundle(const std::string_view pem) {
+    constexpr std::string_view PEM_BEGIN = "-----BEGIN CERTIFICATE-----";
+    constexpr std::string_view PEM_END   = "-----END CERTIFICATE-----";
+
+    if (pem.empty()) {
+        return std::nullopt;
+    }
+
+    std::vector<X509Ptr> certificates;
+    std::size_t position = 0;
+    while (true) {
+        position = skip_pem_whitespace(pem, position);
+        if (position == pem.size()) {
+            break;
+        }
+        if (pem.compare(position, PEM_BEGIN.size(), PEM_BEGIN) != 0) {
+            return std::nullopt;
+        }
+
+        const std::size_t end_marker = pem.find(PEM_END, position + PEM_BEGIN.size());
+        if (end_marker == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const std::size_t block_end = end_marker + PEM_END.size();
+        auto certificate            = parse_x509_pem(pem.substr(position, block_end - position));
+        if (!certificate) {
+            return std::nullopt;
+        }
+        certificates.push_back(std::move(certificate));
+        position = block_end;
+    }
+
+    if (certificates.empty()) {
+        return std::nullopt;
+    }
+    return certificates;
+}
+
+std::optional<std::string> serialize_x509_pem(const X509* cert) {
+    if (!cert) {
+        return std::nullopt;
+    }
+
+    BIOPtr bio{BIO_new(BIO_s_mem())};
+    if (!bio || PEM_write_bio_X509(bio.get(), cert) != 1) {
+        return std::nullopt;
+    }
+
+    BUF_MEM* memory = nullptr;
+    if (BIO_get_mem_ptr(bio.get(), &memory) != 1 || !memory || !memory->data || memory->length == 0U) {
+        return std::nullopt;
+    }
+    return std::string{memory->data, memory->length};
+}
+
+std::optional<std::int64_t> asn1_time_to_utc_seconds(const ASN1_TIME* value) {
+    if (!value) {
+        return std::nullopt;
+    }
+
+    std::tm fields{};
+    if (ASN1_TIME_to_tm(value, &fields) != 1) {
+        return std::nullopt;
+    }
+
+    const long long year_value = static_cast<long long>(fields.tm_year) + 1900LL;
+    const int minimum_year     = static_cast<int>(std::chrono::year::min());
+    const int maximum_year     = static_cast<int>(std::chrono::year::max());
+    if (year_value < minimum_year || year_value > maximum_year || fields.tm_mon < 0 || fields.tm_mon > 11 ||
+        fields.tm_mday < 1 || fields.tm_mday > 31 || fields.tm_hour < 0 || fields.tm_hour > 23 || fields.tm_min < 0 ||
+        fields.tm_min > 59 || fields.tm_sec < 0 || fields.tm_sec > 59) {
+        return std::nullopt;
+    }
+
+    const std::chrono::year_month_day calendar_date{std::chrono::year{static_cast<int>(year_value)},
+                                                    std::chrono::month{static_cast<unsigned>(fields.tm_mon + 1)},
+                                                    std::chrono::day{static_cast<unsigned>(fields.tm_mday)}};
+    if (!calendar_date.ok()) {
+        return std::nullopt;
+    }
+
+    const auto date_time = std::chrono::sys_days{calendar_date} + std::chrono::hours{fields.tm_hour} +
+                           std::chrono::minutes{fields.tm_min} + std::chrono::seconds{fields.tm_sec};
+    return std::chrono::duration_cast<std::chrono::duration<std::int64_t>>(date_time.time_since_epoch()).count();
+}
+
+std::optional<X509ValidityWindow> extract_x509_validity_window(const X509* cert) {
+    if (!cert) {
+        return std::nullopt;
+    }
+
+    const auto not_before = asn1_time_to_utc_seconds(X509_get0_notBefore(cert));
+    const auto not_after  = asn1_time_to_utc_seconds(X509_get0_notAfter(cert));
+    if (!not_before || !not_after || *not_before > *not_after) {
+        return std::nullopt;
+    }
+
+    return X509ValidityWindow{
+        .not_before = std::chrono::sys_seconds{std::chrono::seconds{*not_before}},
+        .not_after  = std::chrono::sys_seconds{std::chrono::seconds{*not_after}},
+    };
+}
+
+bool is_time_within_x509_validity_window(const X509ValidityWindow& window,
+                                         const std::chrono::system_clock::time_point time) noexcept {
+    const auto rounded_down = std::chrono::floor<std::chrono::seconds>(time);
+    const auto rounded_up   = std::chrono::ceil<std::chrono::seconds>(time);
+    return rounded_down >= window.not_before && rounded_up <= window.not_after;
+}
+
+std::vector<std::uint8_t> sha256_of_x509(const X509* cert) {
+    if (!cert) {
+        throw std::runtime_error("sha256_of_x509: null X509");
+    }
+
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+    unsigned int digest_length = 0;
+    if (X509_digest(cert, EVP_sha256(), digest.data(), &digest_length) != 1) {
+        throw std::runtime_error("SHA-256 digest of X.509 certificate failed");
+    }
+    return std::vector<std::uint8_t>{digest.data(), digest.data() + digest_length};
+}
 
 std::optional<std::string> extract_x509_name_field(const X509_NAME* name, const int nid) {
     if (name == nullptr) {
@@ -42,60 +270,6 @@ std::optional<std::string> extract_x509_name_field(const X509_NAME* name, const 
     OPENSSL_free(utf8_buf);
 
     return result;
-}
-
-std::optional<std::string> extract_leaf_cn(const std::vector<std::vector<std::byte>>& x5chain) {
-    if (x5chain.empty()) {
-        throw std::runtime_error("extract_leaf_cn: x5chain has no leaf certificate to inspect");
-    }
-
-    const auto& leaf_der_bytes = x5chain[0];
-    if (leaf_der_bytes.empty()) {
-        throw std::runtime_error("extract_leaf_cn: leaf certificate entry is empty");
-    }
-
-    const auto* p = reinterpret_cast<const unsigned char*>(leaf_der_bytes.data());
-    X509Ptr leaf_der_ptr(d2i_X509(nullptr, &p, static_cast<long>(leaf_der_bytes.size())));
-    if (!leaf_der_ptr) {
-        throw std::runtime_error("extract_leaf_cn: leaf certificate failed to parse as DER-encoded X.509");
-    }
-
-    X509_NAME* subj = X509_get_subject_name(leaf_der_ptr.get());
-    return extract_x509_name_field(subj, NID_commonName);
-}
-
-std::vector<std::optional<std::string>> extract_subjects(const std::vector<std::vector<std::byte>>& x5chain) {
-    std::vector<std::optional<std::string>> subjects;
-
-    for (const auto& der_bytes : x5chain) {
-        if (der_bytes.empty()) {
-            subjects.emplace_back();
-            continue;
-        }
-
-        const unsigned char* p = reinterpret_cast<const unsigned char*>(der_bytes.data());
-        X509Ptr der_ptr(d2i_X509(nullptr, &p, static_cast<long>(der_bytes.size())));
-        if (!der_ptr) {
-            subjects.emplace_back();
-            continue;
-        }
-
-        BIOPtr bio(BIO_new(BIO_s_mem()));
-        if (!bio || X509_NAME_print_ex(bio.get(), X509_get_subject_name(der_ptr.get()), 0, XN_FLAG_ONELINE) <= 0) {
-            subjects.emplace_back();
-            continue;
-        }
-
-        char* buf          = nullptr;
-        const long buf_len = BIO_get_mem_data(bio.get(), &buf);
-        if (buf_len <= 0 || buf == nullptr) {
-            subjects.emplace_back();
-            continue;
-        }
-        subjects.emplace_back(std::string(buf, static_cast<std::size_t>(buf_len)));
-    }
-
-    return subjects;
 }
 
 std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey) {

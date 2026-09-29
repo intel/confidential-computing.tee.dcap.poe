@@ -6,6 +6,7 @@
 
 #include "id_owner/trust_verifier.h"
 
+#include "openssl_chain.h"
 #include "openssl_utils.h"
 #include "utils.h"
 #include "logging.h"
@@ -20,7 +21,9 @@
 #include <stdexcept>
 #include <ctime>
 #include <filesystem>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace intel::dcap::poe::eval {
@@ -56,12 +59,9 @@ namespace {
 }
 
 [[nodiscard]] std::string get_cert_sha256_fingerprint(X509* cert) {
-    unsigned char md[EVP_MAX_MD_SIZE];
-    unsigned int md_len = 0;
-    if (X509_digest(cert, EVP_sha256(), md, &md_len) != 1) {
-        throw std::runtime_error("Failed to compute SHA-256 fingerprint of certificate");
-    }
-    return shared::bytes_to_hex(std::span<const std::byte>(reinterpret_cast<const std::byte*>(md), md_len));
+    const auto digest = shared::sha256_of_x509(cert);
+    return shared::bytes_to_hex(
+        std::span<const std::byte>(reinterpret_cast<const std::byte*>(digest.data()), digest.size()));
 }
 
 // Parses a "CAdir" trust anchor directory by reading every regular file. Non-regular
@@ -80,15 +80,14 @@ void load_ca_directory(X509_STORE* store, const std::string& dir_path) {
             throw std::runtime_error("Failed to open trust anchor certificate file: " + file_path);
         }
 
-        shared::X509Ptr cert(PEM_read_bio_X509(file_bio.get(), nullptr, nullptr, nullptr));
+        shared::X509Ptr cert = shared::read_x509_pem(file_bio.get());
         if (!cert) {
             throw std::runtime_error("Trust anchor directory file is not a valid PEM certificate: " + file_path);
         }
 
         if (has_trailing_non_whitespace(file_bio.get())) {
             throw std::runtime_error(
-                "Trust anchor directory file must contain exactly one certificate, found trailing data: " +
-                file_path);
+                "Trust anchor directory file must contain exactly one certificate, found trailing data: " + file_path);
         }
 
         if (X509_STORE_add_cert(store, cert.get()) != 1) {
@@ -113,11 +112,11 @@ void verify_trust_anchor(const std::string& pem_chain, const std::string& anchor
         throw std::runtime_error("Failed to create memory BIO for certificate chain");
     }
     while (true) {
-        X509* cert = PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr);
+        shared::X509Ptr cert = shared::read_x509_pem(bio.get());
         if (!cert) {
             break;
         }
-        chain.emplace_back(cert);
+        chain.push_back(std::move(cert));
     }
 
     if (chain.empty()) {
@@ -153,35 +152,24 @@ void verify_trust_anchor(const std::string& pem_chain, const std::string& anchor
         throw std::runtime_error("Failed to load trust anchor from location: " + anchor_str);
     }
 
-    shared::X509StoreCtxPtr ctx(X509_STORE_CTX_new());
-    if (!ctx) {
-        throw std::runtime_error("Failed to create X509 store context");
-    }
-
-    shared::X509StackPtr untrusted(sk_X509_new_null());
-    if (!untrusted) {
-        throw std::runtime_error("Failed to allocate untrusted certificate stack");
-    }
-    for (std::size_t i = 1; i < chain.size(); ++i) {
-        if (sk_X509_push(untrusted.get(), chain[i].get()) <= 0) {
-            throw std::runtime_error("Failed to add certificate to untrusted stack");
-        }
-    }
-
-    if (X509_STORE_CTX_init(ctx.get(), store.get(), chain[0].get(), untrusted.get()) != 1) {
-        throw std::runtime_error("Failed to initialize X509 store context");
-    }
-
-    X509_STORE_CTX_set_time(ctx.get(), 0, verification_time);
+    shared::X509ChainVerificationOptions options = {
+        .verification_time = verification_time,
+    };
 
     poe_debug("verify_trust_anchor: invoking OpenSSL X509_verify_cert...");
-    const int res = X509_verify_cert(ctx.get());
-    int err       = X509_STORE_CTX_get_error(ctx.get());
-    poe_debug("verify_trust_anchor: X509_verify_cert returned code={}, error={}", res, err);
-    if (res != 1) {
-        const char* err_str = X509_verify_cert_error_string(err);
-        throw std::runtime_error(std::string("Certificate chain verification failed: ") +
-                                 (err_str ? err_str : "unknown error"));
+    try {
+        const auto result = shared::verify_x509_chain(chain, store.get(), options);
+        poe_debug("verify_trust_anchor: X509 path verification valid={}", result.valid);
+        if (!result.valid) {
+            std::string message = "Certificate chain verification failed";
+            if (result.message) {
+                message += ": ";
+                message += *result.message;
+            }
+            throw std::runtime_error(std::move(message));
+        }
+    } catch (const shared::ChainVerificationError& error) {
+        throw std::runtime_error(std::string("Failed to verify certificate chain internally: ") + error.what());
     }
 }
 

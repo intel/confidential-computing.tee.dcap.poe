@@ -9,16 +9,19 @@
 #include <openssl/bio.h>
 #include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
+#include <openssl/x509v3.h>
 #include <openssl/asn1.h>
 #include <openssl/evp.h>
 #include <openssl/ecdsa.h>
 #include <openssl/bn.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <string>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace intel::dcap::poe::shared {
@@ -79,19 +82,133 @@ struct BIGNUMDeleter {
         if (p) BN_free(p);
     }
 };
+struct BasicConstraintsDeleter {
+    void operator()(BASIC_CONSTRAINTS* p) const noexcept {
+        if (p) BASIC_CONSTRAINTS_free(p);
+    }
+};
+struct Asn1BitStringDeleter {
+    void operator()(ASN1_BIT_STRING* p) const noexcept {
+        if (p) ASN1_BIT_STRING_free(p);
+    }
+};
 
 // Smart pointer aliases
-using BIOPtr           = std::unique_ptr<BIO, BIODeleter>;
-using X509Ptr          = std::unique_ptr<X509, X509Deleter>;
-using X509StackPtr     = std::unique_ptr<STACK_OF(X509), X509StackDeleter>;
-using EVPMDCtxPtr      = std::unique_ptr<EVP_MD_CTX, EVPMDCtxDeleter>;
-using ECDSASigPtr      = std::unique_ptr<ECDSA_SIG, ECDSASigDeleter>;
-using X509StorePtr     = std::unique_ptr<X509_STORE, X509StoreDeleter>;
-using X509StoreCtxPtr  = std::unique_ptr<X509_STORE_CTX, X509StoreCtxDeleter>;
-using BIGNUMPtr        = std::unique_ptr<BIGNUM, BIGNUMDeleter>;
-using ASN1ObjectPtr    = std::unique_ptr<ASN1_OBJECT, ASN1ObjDeleter>;
-using ASN1TypeStackPtr = std::unique_ptr<STACK_OF(ASN1_TYPE), ASN1StackDeleter>;
-using EVPKeyPtr        = std::unique_ptr<EVP_PKEY, EVPKeyDeleter>;
+using BIOPtr              = std::unique_ptr<BIO, BIODeleter>;
+using X509Ptr             = std::unique_ptr<X509, X509Deleter>;
+using X509StackPtr        = std::unique_ptr<STACK_OF(X509), X509StackDeleter>;
+using EVPMDCtxPtr         = std::unique_ptr<EVP_MD_CTX, EVPMDCtxDeleter>;
+using ECDSASigPtr         = std::unique_ptr<ECDSA_SIG, ECDSASigDeleter>;
+using X509StorePtr        = std::unique_ptr<X509_STORE, X509StoreDeleter>;
+using X509StoreCtxPtr     = std::unique_ptr<X509_STORE_CTX, X509StoreCtxDeleter>;
+using BIGNUMPtr           = std::unique_ptr<BIGNUM, BIGNUMDeleter>;
+using BasicConstraintsPtr = std::unique_ptr<BASIC_CONSTRAINTS, BasicConstraintsDeleter>;
+using Asn1BitStringPtr    = std::unique_ptr<ASN1_BIT_STRING, Asn1BitStringDeleter>;
+using ASN1ObjectPtr       = std::unique_ptr<ASN1_OBJECT, ASN1ObjDeleter>;
+using ASN1TypeStackPtr    = std::unique_ptr<STACK_OF(ASN1_TYPE), ASN1StackDeleter>;
+using EVPKeyPtr           = std::unique_ptr<EVP_PKEY, EVPKeyDeleter>;
+
+/**
+ * Decoded diagnostics drained from OpenSSL's thread-local error queue.
+ *
+ * `text` contains the decoded descriptions of consumed entries, separated by
+ * semicolons. Entries without printable OpenSSL text are represented as
+ * `unknown OpenSSL error`. `allocation_failure` is true when any consumed entry
+ * has reason `ERR_R_MALLOC_FAILURE`.
+ */
+struct DecodedOpenSslErrors {
+    std::string text;
+    bool allocation_failure = false;
+};
+
+/**
+ * Drain and decode all diagnostics currently queued for this thread.
+ *
+ * OpenSSL's error queue is thread-local and stateful. This function consumes
+ * every queued entry so stale diagnostics cannot be attributed to a later
+ * operation.
+ */
+[[nodiscard]] DecodedOpenSslErrors decode_openssl_errors();
+
+/**
+ * Parse one complete DER-encoded X.509 certificate.
+ *
+ * Returns null when the input is empty, malformed, too large for OpenSSL's
+ * length parameter, or contains bytes after the certificate.
+ */
+[[nodiscard]] X509Ptr parse_x509_der(std::span<const std::byte> der);
+
+/**
+ * Read the next PEM-encoded X.509 certificate from a borrowed BIO.
+ *
+ * The BIO remains owned by the caller. A null result represents either an
+ * end-of-input or a PEM parse failure; callers that need to distinguish those
+ * cases can inspect the OpenSSL error queue.
+ */
+[[nodiscard]] X509Ptr read_x509_pem(BIO* bio);
+
+/**
+ * Parse one PEM-encoded X.509 certificate.
+ *
+ * Whitespace after the certificate is accepted; any other trailing content is
+ * rejected. The returned certificate owns its OpenSSL allocation.
+ */
+[[nodiscard]] X509Ptr parse_x509_pem(std::string_view pem);
+
+/**
+ * Parse one or more PEM-encoded X.509 certificates.
+ *
+ * Only whitespace may surround or separate complete certificate blocks. Empty
+ * input, non-whitespace content outside the blocks, incomplete PEM markers,
+ * and malformed certificates return std::nullopt. Each block is parsed with
+ * parse_x509_pem.
+ */
+[[nodiscard]] std::optional<std::vector<X509Ptr>> parse_x509_pem_bundle(std::string_view pem);
+
+/**
+ * Serialize an X.509 certificate as a PEM string.
+ *
+ * Returns std::nullopt when `cert` is null or OpenSSL cannot serialize it.
+ */
+[[nodiscard]] std::optional<std::string> serialize_x509_pem(const X509* cert);
+
+/**
+ * Convert an ASN.1 time to checked UTC whole seconds since the Unix epoch.
+ *
+ * ASN1_TIME_to_tm semantics are retained: fractional seconds are discarded.
+ * Invalid dates and values outside the representable int64 range return
+ * std::nullopt.
+ */
+[[nodiscard]] std::optional<std::int64_t> asn1_time_to_utc_seconds(const ASN1_TIME* time);
+
+struct X509ValidityWindow {
+    std::chrono::sys_seconds not_before;
+    std::chrono::sys_seconds not_after;
+};
+
+/**
+ * Extract an X.509 certificate's validity window.
+ *
+ * Returns std::nullopt when `cert` is null, either validity timestamp is
+ * missing or malformed, or the validity window is reversed.
+ */
+[[nodiscard]] std::optional<X509ValidityWindow> extract_x509_validity_window(const X509* cert);
+
+/**
+ * Check whether `time` falls within an X.509 validity window, inclusively.
+ *
+ * A reversed window is invalid. The comparison retains any fractional part of
+ * `time`, while validity timestamps are represented at whole-second precision.
+ */
+[[nodiscard]] bool is_time_within_x509_validity_window(const X509ValidityWindow& window,
+                                                       std::chrono::system_clock::time_point time) noexcept;
+
+/**
+ * Return the SHA-256 digest of the DER-encoded X.509 certificate.
+ *
+ * Throws std::runtime_error on a null certificate or digest failure.
+ */
+[[nodiscard]] std::vector<std::uint8_t> sha256_of_x509(const X509* cert);
 
 /**
  * Extract a field from an X.509 subject/issuer name by NID and return it as
@@ -101,30 +218,6 @@ using EVPKeyPtr        = std::unique_ptr<EVP_PKEY, EVPKeyDeleter>;
  * conversion fails.
  */
 [[nodiscard]] std::optional<std::string> extract_x509_name_field(const X509_NAME* name, int nid);
-
-/**
- * Extract the leaf certificate's subject commonName (NID_commonName) from an
- * x5chain, where `x5chain[0]` is the leaf (per RFC 9360 conventions).
- *
- * Returns std::nullopt if the leaf certificate parses successfully but the
- * commonName is not present in its subject.
- *
- * Throws std::runtime_error if `x5chain` is empty or the leaf entry fails to
- * parse as DER-encoded X.509 - there is no usable leaf certificate to
- * inspect in either case, which is a data-integrity problem rather than a
- * benign display gap.
- */
-[[nodiscard]] std::optional<std::string> extract_leaf_cn(const std::vector<std::vector<std::byte>>& x5chain);
-
-/**
- * Extract the one-line subject name of each certificate in an x5chain, in
- * chain order.
- *
- * Each element is std::nullopt if the corresponding DER entry fails to parse
- * as X.509. The returned vector always has the same size as `x5chain`.
- */
-[[nodiscard]] std::vector<std::optional<std::string>>
-extract_subjects(const std::vector<std::vector<std::byte>>& x5chain);
 
 /**
  * SHA-384 of the DER-encoded SubjectPublicKeyInfo of `pkey`. Always 48 bytes.

@@ -9,8 +9,9 @@
  * @brief Unit tests for the SignatureVerifier internal class.
  *
  * All test data is generated in SetUp() using OpenSSL so no external files
- * or pre-computed hex blobs are required.  A 2-cert chain (leaf → root) is
- * used so that X509_verify_cert() can find the trust anchor.
+ * or pre-computed hex blobs are required. A 2-cert baseline chain (leaf → root)
+ * is used so that X509_verify_cert() can find the trust anchor; one regression
+ * case also supplies an invalid intermediate.
  *
  * Covered scenarios:
  *   - Valid signature: verification succeeds and PEM chain is populated.
@@ -18,6 +19,7 @@
  *   - Empty x5chain: returns ERROR_CERT_CHAIN_INVALID.
  *   - Malformed DER certificate in chain: returns ERROR_CERT_CHAIN_INVALID.
  *   - Signature verified against wrong certificate: returns ERROR_SIGNATURE_INVALID.
+ *   - Invalid supplied intermediate signature: returns ERROR_CERT_CHAIN_INVALID.
  */
 
 #include "signature_verifier.h"
@@ -152,6 +154,7 @@ protected:
     CorimData empty_chain_corim_data{};  // x5chain is empty
     CorimData malformed_cert_corim_data{};
     CorimData wrong_key_corim_data{};
+    CorimData invalid_intermediate_corim_data{};
 
     void SetUp() override {
         // Generate root CA key + self-signed cert, and leaf key + cert signed by root.
@@ -163,12 +166,15 @@ protected:
         auto root_cert  = make_self_signed_cert(root_key.get(), "Test Root CA", true);
         auto leaf_cert  = make_signed_cert(leaf_key.get(), root_key.get(), root_cert.get(), "Test Leaf");
         auto wrong_cert = make_self_signed_cert(wrong_key.get(), "Wrong CA", true);
-        ASSERT_TRUE(root_cert && leaf_cert && wrong_cert);
+        auto invalid_intermediate_cert =
+            make_signed_cert(root_key.get(), wrong_key.get(), root_cert.get(), "Test Root CA");
+        ASSERT_TRUE(root_cert && leaf_cert && wrong_cert && invalid_intermediate_cert);
 
-        auto root_der  = cert_to_der(root_cert.get());
-        auto leaf_der  = cert_to_der(leaf_cert.get());
-        auto wrong_der = cert_to_der(wrong_cert.get());
-        ASSERT_FALSE(root_der.empty() || leaf_der.empty() || wrong_der.empty());
+        auto root_der                 = cert_to_der(root_cert.get());
+        auto leaf_der                 = cert_to_der(leaf_cert.get());
+        auto wrong_der                = cert_to_der(wrong_cert.get());
+        auto invalid_intermediate_der = cert_to_der(invalid_intermediate_cert.get());
+        ASSERT_FALSE(root_der.empty() || leaf_der.empty() || wrong_der.empty() || invalid_intermediate_der.empty());
 
         // Build a payload and Sig_Structure.
         const std::vector<std::byte> payload(64, std::byte{0xAB});
@@ -188,6 +194,11 @@ protected:
         valid_corim_data.signature.assign(reinterpret_cast<const std::byte*>(cose_signature.data()),
                                           reinterpret_cast<const std::byte*>(cose_signature.data()) +
                                               cose_signature.size());
+
+        // The leaf is signed by the real root. This same-name intermediate
+        // advertises the root key but was signed with the wrong private key.
+        invalid_intermediate_corim_data         = valid_corim_data;
+        invalid_intermediate_corim_data.x5chain = {leaf_der, invalid_intermediate_der, root_der};
 
         // ── tampered signature ─────────────────────────────────────────────
         tampered_sig_corim_data = valid_corim_data;
@@ -227,6 +238,14 @@ TEST_F(SignatureVerifierTest, ValidDataVerifiesAndPopulatesPem) {
     EXPECT_NE(pem_out.find("-----BEGIN CERTIFICATE-----"), std::string::npos);
     EXPECT_NE(max_cert_not_before, std::chrono::system_clock::time_point{});
     EXPECT_NE(min_cert_not_after, std::chrono::system_clock::time_point{});
+}
+
+TEST_F(SignatureVerifierTest, InvalidSuppliedIntermediateSignatureReturnsCertChainInvalid) {
+    std::string pem_out;
+    std::chrono::system_clock::time_point max_cert_not_before;
+    std::chrono::system_clock::time_point min_cert_not_after;
+    EXPECT_EQ(verifier.verify(invalid_intermediate_corim_data, pem_out, max_cert_not_before, min_cert_not_after),
+              PoeStatus::ERROR_CERT_CHAIN_INVALID);
 }
 
 TEST_F(SignatureVerifierTest, TamperedSignatureReturnsInvalid) {

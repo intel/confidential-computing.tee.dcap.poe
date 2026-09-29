@@ -99,7 +99,7 @@ struct PiidDebug {
         throw std::runtime_error("Failed to create memory BIO for signing certificate chain");
     }
 
-    shared::X509Ptr leaf(PEM_read_bio_X509(bio.get(), nullptr, nullptr, nullptr));
+    shared::X509Ptr leaf = shared::read_x509_pem(bio.get());
     if (!leaf) {
         throw std::runtime_error("Failed to parse leaf certificate from signing certificate chain");
     }

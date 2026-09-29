@@ -6,7 +6,7 @@
 
 #include "signature_verifier.h"
 #include "utility.h"
-#include "openssl_utils.h"
+#include "openssl_chain.h"
 
 #include <openssl/bio.h>
 #include <openssl/ec.h>
@@ -14,44 +14,18 @@
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/x509.h>
-#include <openssl/x509_vfy.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 namespace intel::dcap::poe::eval_lib {
 
 namespace {
-
-// ── Parse a single DER-encoded certificate ───────────────────────────────────
-shared::X509Ptr parse_der_cert(const std::vector<std::byte>& der) {
-    const auto* begin = reinterpret_cast<const unsigned char*>(der.data());
-    const auto* p     = begin;
-    shared::X509Ptr cert(d2i_X509(nullptr, &p, static_cast<long>(der.size())));
-    // d2i_X509 advances p to the first byte after the parsed certificate.
-    // Reject any DER buffer that has trailing bytes past the certificate end —
-    // a conformant DER certificate must consume the entire input.
-    if (cert && p != begin + der.size()) {
-        return shared::X509Ptr{nullptr};
-    }
-    return cert;
-}
-
-// ── Convert a certificate to PEM string ─────────────────────────────────────
-std::string cert_to_pem(const shared::X509Ptr& cert) {
-    shared::BIOPtr bio(BIO_new(BIO_s_mem()));
-    if (!bio || PEM_write_bio_X509(bio.get(), cert.get()) != 1) {
-        return {};
-    }
-    BUF_MEM* buf = nullptr;
-    if (BIO_get_mem_ptr(bio.get(), &buf) != 1 || !buf) {
-        return {};
-    }
-    return std::string(buf->data, buf->length);
-}
 
 // ── Convert COSE raw r||s signature to DER ECDSA_SIG ─────────────────────────
 // COSE (RFC 8152) encodes ECDSA signatures as r || s (each half-len bytes).
@@ -147,7 +121,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
     std::vector<shared::X509Ptr> certs;
     certs.reserve(corim_data.x5chain.size());
     for (const auto& der : corim_data.x5chain) {
-        auto cert = parse_der_cert(der);
+        auto cert = shared::parse_x509_der(der);
         if (!cert) {
             return PoeStatus::ERROR_CERT_CHAIN_INVALID;
         }
@@ -163,44 +137,26 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
         }
     }
 
-    // TODO: Maybe this information should land in README.md
-    // ── 4. Build an X.509 store with ONLY the embedded root as trust anchor ──
-    shared::X509StorePtr store(X509_STORE_new());
-    if (!store) {
+    // ── 4. Verify against the terminal embedded certificate as the trust anchor ──
+    std::span<const shared::X509Ptr> path_chain = certs;
+    std::span<const shared::X509Ptr> trusted    = certs;
+    if (certs.size() > 1U) {
+        trusted = std::span<const shared::X509Ptr>(certs.data() + certs.size() - 1U, 1U);
+    }
+
+    shared::X509ChainVerificationOptions path_options = {
+        .verification_time    = std::nullopt,
+        .allow_partial_chain  = true,
+        .validate_chain_edges = true,
+    };
+
+    shared::X509ChainVerificationResult path_result;
+    try {
+        path_result = shared::verify_x509_chain(path_chain, trusted, path_options);
+    } catch (const shared::ChainVerificationError&) {
         return PoeStatus::ERROR_INTERNAL;
     }
-
-    // Add only the root certificate (last in the chain) to the trusted store.
-    if (X509_STORE_add_cert(store.get(), certs.back().get()) != 1) {
-        return PoeStatus::ERROR_CERT_CHAIN_INVALID;
-    }
-
-    // Build an untrusted stack for intermediate certificates (certs[1]..certs[n-2]).
-    shared::X509StackPtr untrusted_chain(nullptr);
-    if (certs.size() > 2) {
-        untrusted_chain.reset(sk_X509_new_null());
-        if (!untrusted_chain) {
-            return PoeStatus::ERROR_INTERNAL;
-        }
-        for (std::size_t i = 1; i + 1 < certs.size(); ++i) {
-            if (sk_X509_push(untrusted_chain.get(), certs[i].get()) == 0) {
-                return PoeStatus::ERROR_INTERNAL;
-            }
-        }
-    }
-
-    shared::X509StoreCtxPtr store_ctx(X509_STORE_CTX_new());
-    if (!store_ctx || X509_STORE_CTX_init(store_ctx.get(), store.get(), certs[0].get(), untrusted_chain.get()) != 1) {
-        return PoeStatus::ERROR_INTERNAL;
-    }
-
-    // Disable system wall-clock time checking for certificate verification.
-    X509_VERIFY_PARAM* param = X509_STORE_CTX_get0_param(store_ctx.get());
-    if (param) {
-        X509_VERIFY_PARAM_set_flags(param, X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_PARTIAL_CHAIN);
-    }
-
-    if (X509_verify_cert(store_ctx.get()) != 1) {
+    if (!path_result.valid) {
         return PoeStatus::ERROR_CERT_CHAIN_INVALID;
     }
 
@@ -307,7 +263,7 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
     // ── 8. Build PEM output (leaf first, root last) ───────────────────────────
     std::string pem;
     for (const auto& cert : certs) {
-        const std::string cert_pem = cert_to_pem(cert);
+        const std::string cert_pem = shared::serialize_x509_pem(cert.get()).value_or(std::string{});
         if (cert_pem.empty()) {
             return PoeStatus::ERROR_INTERNAL;
         }

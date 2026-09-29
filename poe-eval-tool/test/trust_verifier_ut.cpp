@@ -189,7 +189,12 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_ChainVerificationExpired_Throws) {
     // Use a verification time in the future (e.g. 15 days later) when the certs are expired
     std::time_t expired_time = std::time(nullptr) + (3600 * 24 * 15);
 
-    EXPECT_THROW({ verify_trust_anchor(pem_chain, anchor_path.string(), expired_time); }, std::runtime_error);
+    try {
+        verify_trust_anchor(pem_chain, anchor_path.string(), expired_time);
+        FAIL() << "expected certificate path verification to fail";
+    } catch (const std::runtime_error& error) {
+        EXPECT_NE(std::string(error.what()).find("certificate has expired"), std::string::npos);
+    }
 }
 
 TEST_F(TrustVerifierUT, VerifyTrustAnchor_InvalidAnchorPath_Throws) {
@@ -293,11 +298,31 @@ TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorMultiCertFile_Throws) {
     auto ca_dir = tmp_dir / "ca_dir_dual_cert_file";
     std::filesystem::create_directories(ca_dir);
 
-    // Two concatenated certs in a single file: this should be rejected even though
-    // the first cert is the correct anchor.
+    // A CAdir file must contain exactly one certificate.
     shared::write_file(ca_dir / "bundle.pem", cert_to_pem(ca_cert.get()) + cert_to_pem(other_cert.get()));
 
     EXPECT_THROW({ verify_trust_anchor(pem_chain, ca_dir.string(), std::time(nullptr)); }, std::runtime_error);
+}
+
+TEST_F(TrustVerifierUT, VerifyTrustAnchor_FileAnchorMultiCertFile_Succeeds) {
+    auto ca_key  = generate_key();
+    auto ca_cert = create_certificate(ca_key.get(), nullptr, "TestCADual", "TestCADual", 10, true);
+
+    auto other_key  = generate_key();
+    auto other_cert = create_certificate(other_key.get(), nullptr, "UnrelatedCADual", "UnrelatedCADual", 10, true);
+
+    auto leaf_key  = generate_key();
+    auto leaf_cert = create_certificate(leaf_key.get(), ca_key.get(), "TestLeafDual", "TestCADual", 5);
+
+    std::string pem_chain = cert_to_pem(leaf_cert.get()) + cert_to_pem(ca_cert.get());
+
+    auto ca_dir = tmp_dir / "ca_dir_dual_cert_file";
+    std::filesystem::create_directories(ca_dir);
+
+    // OpenSSL's file loader accepts a bundle containing multiple certificates.
+    shared::write_file(ca_dir / "bundle.pem", cert_to_pem(ca_cert.get()) + cert_to_pem(other_cert.get()));
+
+    EXPECT_NO_THROW({ verify_trust_anchor(pem_chain, (ca_dir / "bundle.pem").string(), std::time(nullptr)); });
 }
 
 TEST_F(TrustVerifierUT, VerifyTrustAnchor_DirectoryAnchorIgnoresSubdirectory_Succeeds) {
