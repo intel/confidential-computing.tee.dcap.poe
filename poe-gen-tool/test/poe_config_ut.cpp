@@ -60,9 +60,12 @@ TEST_F(PoeConfigTest, FullConfig_ParsedIntoSections) {
         "  script:\n"
         "    timeout-seconds: 45\n"
         "    passthrough-env: [HOME, PATH]\n"
-        "verify-prids:\n"
-        "  trusted-prid-provider: /usr/bin/prids\n"
-        "  pcm-trust-anchor: /anchor.pem\n");
+        "verify-devid:\n"
+        "  trusted-devid-provider: file:/usr/bin/device-id-inventory\n"
+        "  pcm-trust-anchor: /anchor.pem\n"
+        "  script:\n"
+        "    timeout-seconds: 12\n"
+        "    passthrough-env: [INVENTORY_API_TOKEN_FILE]\n");
 
     const auto cfg = load_poe_config(path);
     EXPECT_EQ(cfg.signer.x5chain.value_or(""), "/chain.pem");
@@ -79,9 +82,15 @@ TEST_F(PoeConfigTest, FullConfig_ParsedIntoSections) {
     EXPECT_EQ(*cfg.sign.script.timeoutSeconds, 45);
     ASSERT_EQ(cfg.sign.script.passthroughEnv.size(), 2u);
     EXPECT_EQ(cfg.sign.script.passthroughEnv[0], "HOME");
-    EXPECT_EQ(cfg.verifyPrids.trustedPridProvider.value_or(""),
-              "/usr/bin/prids");
-    EXPECT_EQ(cfg.verifyPrids.pcmTrustAnchor.value_or(""), "/anchor.pem");
+    EXPECT_EQ(cfg.sign.script.passthroughEnv[1], "PATH");
+    EXPECT_EQ(cfg.verifyDeviceIds.trustedDeviceIdProvider.value_or(""),
+              "file:/usr/bin/device-id-inventory");
+    EXPECT_EQ(cfg.verifyDeviceIds.pcmTrustAnchor.value_or(""), "/anchor.pem");
+    ASSERT_TRUE(cfg.verifyDeviceIds.script.timeoutSeconds.has_value());
+    EXPECT_EQ(*cfg.verifyDeviceIds.script.timeoutSeconds, 12);
+    ASSERT_EQ(cfg.verifyDeviceIds.script.passthroughEnv.size(), 1u);
+    EXPECT_EQ(cfg.verifyDeviceIds.script.passthroughEnv[0],
+              "INVENTORY_API_TOKEN_FILE");
 }
 
 TEST_F(PoeConfigTest, KidDefaultsToAuto_WhenOmitted) {
@@ -134,6 +143,15 @@ TEST_F(PoeConfigTest, UnknownKeyInSection_Throws) {
             write("config-schema-version: 1\nsigner:\n  bogus-key: v\n"));
     });
     EXPECT_NE(msg.find("bogus-key"), std::string::npos);
+}
+
+TEST_F(PoeConfigTest, UnknownKeyInVerifyDeviceIdsSection_Throws) {
+    const auto msg = thrown_message([&] {
+        load_poe_config(write("config-schema-version: 1\n"
+                              "verify-devid:\n  bogus-key: v\n"));
+    });
+    EXPECT_NE(msg.find("bogus-key"), std::string::npos);
+    EXPECT_NE(msg.find("verify-devid"), std::string::npos);
 }
 
 TEST_F(PoeConfigTest, MultipleViolations_ReportedInOnePass) {

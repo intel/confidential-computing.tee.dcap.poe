@@ -175,7 +175,7 @@ PoeConfig load_poe_config(const std::string& path) {
     reject_unknown_keys(
         doc, "<root>",
         {"config-schema-version", "signer", "endorsement", "sign",
-         "verify-prids"},
+         "verify-devid"},
         errs);
 
     PoeConfig cfg;
@@ -220,16 +220,17 @@ PoeConfig load_poe_config(const std::string& path) {
         cfg.sign.script = parse_script(sign, "sign", errs);
     }
 
-    if (const YAML::Node vp = section_map(doc, "verify-prids", errs)) {
+    if (const YAML::Node verify = section_map(doc, "verify-devid", errs)) {
         reject_unknown_keys(
-            vp, "verify-prids",
-            {"trusted-prid-provider", "pcm-trust-anchor", "script"}, errs);
-        cfg.verifyPrids.trustedPridProvider = read_string(
-            vp, "trusted-prid-provider", "verify-prids.trusted-prid-provider",
+            verify, "verify-devid",
+            {"trusted-devid-provider", "pcm-trust-anchor", "script"},
             errs);
-        cfg.verifyPrids.pcmTrustAnchor = read_string(
-            vp, "pcm-trust-anchor", "verify-prids.pcm-trust-anchor", errs);
-        cfg.verifyPrids.script = parse_script(vp, "verify-prids", errs);
+        cfg.verifyDeviceIds.trustedDeviceIdProvider = read_string(
+            verify, "trusted-devid-provider",
+            "verify-devid.trusted-devid-provider", errs);
+        cfg.verifyDeviceIds.pcmTrustAnchor = read_string(
+            verify, "pcm-trust-anchor", "verify-devid.pcm-trust-anchor", errs);
+        cfg.verifyDeviceIds.script = parse_script(verify, "verify-devid", errs);
     }
 
     if (!errs.empty()) {

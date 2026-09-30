@@ -11,9 +11,9 @@
 
 namespace intel::dcap::poe::gen {
 
-/// `script:` sub-section shared by the `sign` and `verify-prids` sections.
+/// `script:` sub-section shared by the `sign` and `verify-devid` sections.
 /// `timeoutSeconds` is left unset here so each consumer can apply its own
-/// section default (sign: 30, verify-prids: 10).
+/// section default (sign: 30, verify-devid: 10).
 struct ScriptConfig {
     std::optional<int>       timeoutSeconds;
     std::vector<std::string> passthroughEnv;
@@ -44,19 +44,19 @@ struct SignConfig {
     ScriptConfig               script;
 };
 
-/// `verify-prids:` section.
-struct VerifyPridsConfig {
-    std::optional<std::string> trustedPridProvider;
+/// `verify-devid:` section.
+struct VerifyDeviceIdsConfig {
+    std::optional<std::string> trustedDeviceIdProvider;
     std::optional<std::string> pcmTrustAnchor;
     ScriptConfig               script;
 };
 
 /// Parsed poe-gen-tool configuration.
 struct PoeConfig {
-    SignerConfig      signer;
-    EndorsementConfig endorsement;
-    SignConfig        sign;
-    VerifyPridsConfig verifyPrids;
+    SignerConfig          signer;
+    EndorsementConfig     endorsement;
+    SignConfig            sign;
+    VerifyDeviceIdsConfig verifyDeviceIds;
 };
 
 /// Load and validate a configuration file.
