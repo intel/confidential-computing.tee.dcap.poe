@@ -272,7 +272,7 @@ std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
     auto arr = cbor_arr(4);
     arr_push(arr.get(), cbor_tstr("Signature1"));
     arr_push(arr.get(), cbor_bstr(protected_bstr));
-    arr_push(arr.get(), cbor_bstr_copy(nullptr, 0));   // external_aad
+    arr_push(arr.get(), cbor_bstr(std::span<const uint8_t>{}));   // external_aad
     arr_push(arr.get(), cbor_bstr(payload_bstr));
     return serialize(std::move(arr));
 }

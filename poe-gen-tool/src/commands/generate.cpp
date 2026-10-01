@@ -14,17 +14,14 @@
 #include "key_loader.h"
 #include "commands/platform_ids.h"
 #include "config/poe_config.h"
-#include "utility.h"
-#include "utils.h"
 #include "rfc3339.h"
 
-#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
 #include <iostream>
-#include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -38,7 +35,7 @@ namespace {
 constexpr std::string_view kDebugCnPrefix = "[DEBUG] ";
 constexpr std::string_view kPiidToken     = "{PIID}";
 
-std::string replace_piid_token(const std::string& in, const std::string& piid_hex) {
+std::string replace_piid_token(std::string_view in, std::string_view piid_hex) {
     std::string out;
     out.reserve(in.size());
     std::size_t i = 0;
@@ -86,6 +83,22 @@ void warn_if_debug_leaf_cn(const std::optional<std::string>& leaf_cn) {
                   << "); the resulting POE is not suitable for production "
                      "use.\n";
     }
+}
+
+std::optional<KeyId> resolve_explicit_kid(std::string_view config_kid, std::string_view param_kid) {
+    if (!param_kid.empty()) {
+        return KeyId::parse(param_kid);
+    }
+
+    if (config_kid.empty() || config_kid == "auto") {
+        return std::nullopt;
+    }
+
+    return KeyId::parse(config_kid);
+}
+
+std::span<const uint8_t> as_uint8_span(std::span<const std::byte> bytes) {
+    return {reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()};
 }
 
 }  // namespace
@@ -153,11 +166,14 @@ ExitCode run_generate(const GenerateParams& params) {
         ? cfg.signer.name.value_or(std::string{}) : params.signerName;
     std::string owner_name  = params.ownerName.empty()
         ? cfg.endorsement.ownerName.value_or(std::string{}) : params.ownerName;
-    // signer.kid defaults to "auto", which means derive rather than supply.
-    const std::string config_kid =
-        cfg.signer.kid == "auto" ? std::string{} : cfg.signer.kid;
-    const std::string explicit_kid =
-        params.kid.empty() ? config_kid : params.kid;
+
+    std::optional<KeyId> explicit_kid;
+    try {
+        explicit_kid = resolve_explicit_kid(cfg.signer.kid, params.kid);
+    } catch (const std::invalid_argument& e) {
+        return report_error(e.what(), ExitCode::Input);
+    }
+
     std::string refresh_uri = params.refreshUri.empty()
         ? cfg.endorsement.refreshUri.value_or(std::string{})
         : params.refreshUri;
@@ -211,27 +227,30 @@ ExitCode run_generate(const GenerateParams& params) {
         owner_name = signer_name;
     }
 
-    std::vector<uint8_t> kid_bytes;
+    std::optional<KeyId> selected_kid;
     enum class KidSource { kExplicit, kDerivedFromPubkey, kDerivedFromChain };
     KidSource kid_source = KidSource::kExplicit;
 
     auto accept_or_validate_kid =
-        [&](const std::vector<uint8_t>& derived_kid,
-            const std::string& source_path,
+        [&](std::span<const uint8_t> derived_kid_bytes,
+            std::string_view source_path,
             const char* subject_label,
             KidSource derived_source) -> std::optional<ExitCode> {
-        if (explicit_kid.empty()) {
-            kid_bytes  = derived_kid;
+
+        std::optional<KeyId> derived_kid;
+        try {
+            derived_kid = KeyId::from_bytes(std::as_bytes(derived_kid_bytes));
+        } catch (const std::invalid_argument& e) {
+            return report_error(e.what(), ExitCode::Input);
+        }
+
+        if (!explicit_kid.has_value()) {
+            selected_kid = std::move(*derived_kid);
             kid_source = derived_source;
             return std::nullopt;
         }
-        std::vector<uint8_t> user_kid;
-        try {
-            user_kid = decode_kid(explicit_kid);
-        } catch (const std::exception& e) {
-            return report_error(e.what(), ExitCode::Input);
-        }
-        if (!params.noCheckKid && user_kid != derived_kid) {
+
+        if (!params.noCheckKid && explicit_kid != derived_kid) {
             std::cerr << "[WARN] --kid does not match the "
                          "COSE Key Thumbprint of";
             if (*subject_label) std::cerr << ' ' << subject_label;
@@ -239,7 +258,8 @@ ExitCode run_generate(const GenerateParams& params) {
                       << "'; using the supplied --kid as-is (pass "
                          "--no-check-kid to silence)\n";
         }
-        kid_bytes = std::move(user_kid);
+
+        selected_kid = std::move(*explicit_kid);
         return std::nullopt;
     };
 
@@ -263,18 +283,14 @@ ExitCode run_generate(const GenerateParams& params) {
             return *rc;
         }
     } else {
-        if (explicit_kid.empty() || signer_name.empty() || owner_name.empty()) {
+        if (!explicit_kid.has_value() || signer_name.empty() || owner_name.empty()) {
             std::cerr << "[ERROR]: neither --x5chain nor --pubkey supplied; "
                          "the identity-only path requires --kid, "
                          "--signer-name AND --owner-name to all be set "
                          "(directly or via config)\n";
             return ExitCode::Input;
         }
-        try {
-            kid_bytes = decode_kid(explicit_kid);
-        } catch (const std::exception& e) {
-            return report_error(e.what(), ExitCode::Input);
-        }
+        selected_kid = std::move(*explicit_kid);
     }
 
     if (signer_name.empty()) {
@@ -290,13 +306,14 @@ ExitCode run_generate(const GenerateParams& params) {
         return ExitCode::Input;
     }
 
-    PlatformIdentifiers platform_ids{};
+    std::optional<PlatformIdentifiers> platform_ids_opt;
     try {
-        platform_ids = parse_platform_identifiers(params.inputFile);
+        platform_ids_opt = parse_platform_identifiers(params.inputFile);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
-    const std::string piid_hex_upper = bytes_to_hex(platform_ids.piid);
+    const auto& platform_ids = platform_ids_opt.value();
+    const auto& piid = platform_ids.piid;
 
     std::time_t issue_ts = 0;
     std::time_t exp_ts   = 0;
@@ -409,7 +426,7 @@ ExitCode run_generate(const GenerateParams& params) {
     }
 
     if (!refresh_uri.empty()) {
-        refresh_uri = replace_piid_token(refresh_uri, piid_hex_upper);
+        refresh_uri = replace_piid_token(refresh_uri, piid.text());
         if (!looks_like_absolute_uri(refresh_uri)) {
             std::cerr << "[ERROR]: --refresh-uri is not a syntactically valid "
                          "absolute URI (post {PIID} substitution): '"
@@ -421,9 +438,9 @@ ExitCode run_generate(const GenerateParams& params) {
     std::vector<uint8_t> ctx_bytes;
     try {
         auto prot_bytes = serialize(
-            build_protected_header_map(kid_bytes, signer_name, refresh_uri));
+            build_protected_header_map(as_uint8_span(selected_kid->bytes()), signer_name, refresh_uri));
         auto payload_bytes = serialize(
-            build_tagged_corim(issue_ts, exp_ts, platform_ids.piid, owner_name));
+            build_tagged_corim(issue_ts, exp_ts, as_uint8_span(piid.bytes()), owner_name));
 
         const std::size_t map_size = 5;
         CborItem ctx_map = cbor_map(map_size);
@@ -477,10 +494,10 @@ ExitCode run_generate(const GenerateParams& params) {
         << out_path << '\n'
         << "     signer-name : " << signer_name << '\n'
         << "     owner-name  : " << owner_name  << '\n'
-        << "     kid         : " << bytes_to_hex(kid_bytes)
-        << " (" << kid_bytes.size() << " B, " << kid_src_label << ")\n"
-        << "     piid        : " << piid_hex_upper
-        << " (" << platform_ids.piid.size() << " B)\n"
+        << "     kid         : " << selected_kid.value()
+        << " (" << selected_kid->size() << " B, " << kid_src_label << ")\n"
+        << "     piid        : " << piid
+        << " (" << piid.size() << " B)\n"
         << "     not-before  : " << to_rfc3339(issue_ts) << '\n'
         << "     not-after   : " << to_rfc3339(exp_ts)   << '\n'
         << "     refresh-uri : "

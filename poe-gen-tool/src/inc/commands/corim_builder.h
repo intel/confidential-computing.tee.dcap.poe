@@ -8,6 +8,7 @@
 #include "cbor_helpers.h"
 
 #include <ctime>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,20 +29,20 @@ namespace intel::dcap::poe::gen {
  * The refresh-uri uses a profile-private text label "tee.refresh-uri" carried
  * via the COSE protected header extension point and wrapped in tag 32 (uri).
  */
-cbor_helpers::CborItem build_protected_header_map(const std::vector<uint8_t>& kid_bytes,
+cbor_helpers::CborItem build_protected_header_map(std::span<const uint8_t> kid_bytes,
                                                    const std::string& signer_name,
                                                    const std::string& url);
 
 /**
  * Build the CoMID structure for a single platform instance.
  */
-cbor_helpers::CborItem build_comid(const std::vector<uint8_t>& piid, const std::string& owner);
+cbor_helpers::CborItem build_comid(std::span<const uint8_t> piid, const std::string& owner);
 
 /**
  * Build the tagged CoRIM payload #6.501({0:id, 1:[comid], 3:profile, 4:validity}).
  */
 cbor_helpers::CborItem build_tagged_corim(std::time_t issue_ts, std::time_t exp_ts,
-                                           const std::vector<uint8_t>& piid,
+                                           std::span<const uint8_t> piid,
                                            const std::string& owner);
 
 }  // namespace intel::dcap::poe::gen

@@ -48,9 +48,8 @@ namespace intel::dcap::poe::gen {
 [[nodiscard]] std::vector<uint8_t> read_file_bytes(const std::string& path);
 
 // Thin adapter over poe-shared's bytes_to_hex
-[[nodiscard]] inline std::string bytes_to_hex(const std::vector<uint8_t>& bytes, bool upper = true) {
-    return intel::dcap::poe::shared::bytes_to_hex(
-        std::as_bytes(std::span<const uint8_t>(bytes)), upper);
+[[nodiscard]] inline std::string bytes_to_hex(std::span<const uint8_t> bytes, bool upper = true) {
+    return intel::dcap::poe::shared::bytes_to_hex(std::as_bytes(bytes), upper);
 }
 
 // Default output path for a final signed CoRIM: strip the input's extension

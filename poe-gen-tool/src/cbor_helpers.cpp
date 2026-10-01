@@ -46,13 +46,10 @@ CborItem cbor_tag(uint64_t tag, CborItem inner) {
 // copies the bytes internally, so casting away const is safe — the data is
 // never written through. Centralizing the cast here keeps every other call
 // site `const`-clean.
-CborItem cbor_bstr_copy(const uint8_t* data, size_t size) {
-    auto* p = const_cast<unsigned char*>(static_cast<const unsigned char*>(data));
-    return make_item(cbor_build_bytestring(p, size), "byte-string");
-}
-
-CborItem cbor_bstr(const std::vector<uint8_t>& data) {
-    return cbor_bstr_copy(data.data(), data.size());
+CborItem cbor_bstr(std::span<const uint8_t> data) {
+    auto* p = const_cast<unsigned char*>(
+        static_cast<const unsigned char*>(static_cast<const void*>(data.data())));
+    return make_item(cbor_build_bytestring(p, data.size()), "byte-string");
 }
 
 CborItem cbor_encode_negint8(uint8_t val) {

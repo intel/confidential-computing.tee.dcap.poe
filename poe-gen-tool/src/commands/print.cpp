@@ -9,6 +9,8 @@
 #include "constants.h"
 #include "cose_utils.h"
 #include "error_io.h"
+#include "format.h"
+#include "id_types.h"
 #include "utility.h"
 #include "openssl_utils.h"
 #include "commands/platform_ids.h"
@@ -41,9 +43,23 @@ namespace shared = intel::dcap::poe::shared;
 
 // ─── Formatting helpers ─
 
-// Re-encode a hex string as uppercase, unseparated hex (validates via bytes).
+// Re-encode a hex string as uppercase, unseparated hex
 std::string hex_upper(std::string_view hex) {
-    return bytes_to_hex(hex_to_bytes(hex));
+    if (hex.size() % 2 != 0)
+        throw std::invalid_argument("hex string has odd length");
+
+    std::string out;
+    out.reserve(hex.size());
+    for (const char c : hex) {
+        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
+            out.push_back(c);
+        } else if (c >= 'a' && c <= 'f') {
+            out.push_back(static_cast<char>(c - ('a' - 'A')));
+        } else {
+            throw std::invalid_argument(std::string("Invalid hex character: ") + c);
+        }
+    }
+    return out;
 }
 
 std::string alg_name(int64_t alg) {
@@ -206,11 +222,14 @@ json build_identifiers_model(const std::vector<uint8_t>& bytes, const std::strin
     const auto& piid_val = doc.at("platformInstanceId");
     if (!piid_val.is_string())
         throw std::runtime_error("'" + path + "': 'platformInstanceId' must be a string");
-    const auto piid = hex_to_bytes(piid_val.get<std::string>());
-    if (piid.size() != kPiidLenLegacy && piid.size() != kPiidLenCoEV)
-        throw std::runtime_error(
-            "'" + path + "': 'platformInstanceId' must be " + std::to_string(kPiidLenLegacy) +
-            " or " + std::to_string(kPiidLenCoEV) + " bytes; got " + std::to_string(piid.size()));
+    std::string piid_text;
+    try {
+        const auto piid = PlatformInstanceId::parse(piid_val.get<std::string>());
+        piid_text = std::string(piid.text());
+    } catch (const std::invalid_argument& error) {
+        throw std::runtime_error(shared::format(
+            "Invalid 'platformInstanceId' in '{}': {}", path, error.what()));
+    }
 
     json out = json::object();
     out["kind"] = "identifiers";
@@ -220,7 +239,7 @@ json build_identifiers_model(const std::vector<uint8_t>& bytes, const std::strin
             throw std::runtime_error("'" + path + "': 'syntaxVersion' must be an integer");
         out["syntaxVersion"] = sv.get<int>();
     }
-    out["platformInstanceId"] = bytes_to_hex(piid);
+    out["platformInstanceId"] = piid_text;
     if (doc.contains("deviceIds")) {
         if (!doc.at("deviceIds").is_array())
             throw std::runtime_error("'" + path + "': 'deviceIds' must be an array");

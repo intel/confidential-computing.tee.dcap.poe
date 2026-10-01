@@ -10,40 +10,10 @@
 
 #include <nlohmann/json.hpp>
 
-#include <ctime>      // std::time_t, std::tm
 #include <stdexcept>
 #include <string>
 
 namespace intel::dcap::poe::gen {
-
-std::vector<uint8_t> hex_to_bytes(std::string_view hex) {
-    if (hex.size() % 2 != 0)
-        throw std::invalid_argument("platformInstanceId hex string has odd length");
-    std::vector<uint8_t> out;
-    out.reserve(hex.size() / 2);
-    for (size_t i = 0; i < hex.size(); i += 2) {
-        unsigned int byte = 0;
-        for (size_t j = 0; j < 2; ++j) {
-            const char c = hex[i + j];
-            byte <<= 4;
-            if (c >= '0' && c <= '9')      byte |= static_cast<unsigned>(c - '0');
-            else if (c >= 'a' && c <= 'f') byte |= static_cast<unsigned>(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') byte |= static_cast<unsigned>(c - 'A' + 10);
-            else throw std::invalid_argument(shared::format("Invalid hex character: {}", c));
-        }
-        out.push_back(static_cast<uint8_t>(byte));
-    }
-    return out;
-}
-
-std::vector<uint8_t> decode_kid(const std::string& kid_hex) {
-    if (kid_hex.size() != kKidLenBytes * 2) {
-        throw std::invalid_argument(shared::format(
-            "kid must be {} hex chars (SHA-384 of the signing public key); got {}",
-            kKidLenBytes * 2, kid_hex.size()));
-    }
-    return hex_to_bytes(kid_hex);
-}
 
 PlatformIdentifiers parse_platform_identifiers(const std::string& path) {
     const auto input = shared::read_file<std::string>(
@@ -83,13 +53,13 @@ PlatformIdentifiers parse_platform_identifiers(const std::string& path) {
         throw std::runtime_error(
             shared::format("'platformInstanceId' must be a string in '{}'", path));
     }
-    auto piid = hex_to_bytes(val.get<std::string>());
-    if (piid.size() != kPiidLenLegacy && piid.size() != kPiidLenCoEV) {
+
+    try {
+        return PlatformIdentifiers{PlatformInstanceId::parse(val.get<std::string>())};
+    } catch (const std::invalid_argument& error) {
         throw std::runtime_error(shared::format(
-            "'platformInstanceId' must be {} bytes (legacy) or {} bytes (CoEV); got {} bytes",
-            kPiidLenLegacy, kPiidLenCoEV, piid.size()));
+            "Invalid 'platformInstanceId' in '{}': {}", path, error.what()));
     }
-    return PlatformIdentifiers{std::move(piid)};
 }
 
 }  // namespace intel::dcap::poe::gen

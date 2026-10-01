@@ -112,6 +112,22 @@ TEST_F(PrintTest, Identifiers_MissingPiid_ReturnsInput) {
     EXPECT_EQ(run_print(pp), ExitCode::Input);
 }
 
+TEST_F(PrintTest, Identifiers_MalformedPiid_ReturnsInputAndIncludesPath) {
+    const auto p = write_json("ids.json", R"({"platformInstanceId":"not-a-piid"})");
+    PrintParams pp;
+    pp.inputFile = p.string();
+
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_print(pp);
+    }
+    EXPECT_EQ(rc, ExitCode::Input);
+    EXPECT_NE(err.str().find("platformInstanceId"), std::string::npos);
+    EXPECT_NE(err.str().find(p.string()), std::string::npos);
+}
+
 TEST_F(PrintTest, Identifiers_DeviceIdsSurfaced) {
     const auto p = write_json("ids.json",
         R"({"platformInstanceId":")" + kPiidHexUpper +

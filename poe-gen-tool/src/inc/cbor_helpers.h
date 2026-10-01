@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <ctime>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,12 +48,7 @@ CborItem cbor_arr(size_t n);
 CborItem cbor_tag(uint64_t tag, CborItem inner);
 
 // Build a CBOR byte-string copying the input bytes.
-CborItem cbor_bstr_copy(const uint8_t* data, size_t size);
-CborItem cbor_bstr(const std::vector<uint8_t>& data);
-template <size_t N>
-CborItem cbor_bstr(const std::array<uint8_t, N>& data) {
-    return cbor_bstr_copy(data.data(), data.size());
-}
+CborItem cbor_bstr(std::span<const uint8_t> data);
 
 // Encode a CBOR negative integer N = -(val + 1).
 //   cbor_encode_negint8(34) → -35,  cbor_encode_negint8(100) → -101

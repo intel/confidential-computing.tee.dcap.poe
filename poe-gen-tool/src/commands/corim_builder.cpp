@@ -84,11 +84,12 @@ CborItem wrap_in_cbor_array(CborItem item) {
 }
 
 // triples/4 = {10: [[conditions, endorsements]]}
-CborItem build_triples(const std::vector<uint8_t>& piid, const std::string& owner) {
+CborItem build_triples(std::span<const uint8_t> piid, const std::string& owner) {
     CborItem conditions = wrap_in_cbor_array(build_env_with_measurement(
         build_class_id_environment(kClassOid),
         "tee.poe.platform-binding",
-        cbor_encode_negint8(100), cbor_bstr(piid)));            // -101: tee.platform-instance-id
+        cbor_encode_negint8(100),
+        cbor_bstr(piid)));  // -101: tee.platform-instance-id
 
     CborItem endorsements = wrap_in_cbor_array(build_env_with_measurement(
         build_class_id_environment(kEndorsementOid),
@@ -106,7 +107,7 @@ CborItem build_triples(const std::vector<uint8_t>& piid, const std::string& owne
 
 }  // namespace
 
-CborItem build_protected_header_map(const std::vector<uint8_t>& kid_bytes,
+CborItem build_protected_header_map(std::span<const uint8_t> kid_bytes,
                                     const std::string& signer_name,
                                     const std::string& url) {
     const size_t n = url.empty() ? 4UL : 5UL;
@@ -143,7 +144,7 @@ CborItem build_protected_header_map(const std::vector<uint8_t>& kid_bytes,
     return map;
 }
 
-CborItem build_comid(const std::vector<uint8_t>& piid, const std::string& owner) {
+CborItem build_comid(std::span<const uint8_t> piid, const std::string& owner) {
     // Bootstrap: triples first, then tag-id = UUIDv8(SHA-384(CDE(triples))).
     CborItem triples = build_triples(piid, owner);
     const auto tag_uuid = sha384_truncated_uuidv8(triples.get());
@@ -159,7 +160,7 @@ CborItem build_comid(const std::vector<uint8_t>& piid, const std::string& owner)
 }
 
 CborItem build_tagged_corim(std::time_t issue_ts, std::time_t exp_ts,
-                             const std::vector<uint8_t>& piid,
+                             std::span<const uint8_t> piid,
                              const std::string& owner) {
     const auto comid_bytes = serialize(build_comid(piid, owner));
 
