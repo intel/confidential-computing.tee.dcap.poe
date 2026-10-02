@@ -23,7 +23,7 @@ uuid-type  = bytes .size 16   ; untagged UUID (any version)
 
 ; --- Profile identifier (RFC 4151 tag URI).
 
-poe-profile-id = "tag:intel.com,2026:tee.poe#1.0"
+poe-profile-id = #6.32("tag:intel.com,2026:tee.poe#1.0")
 
 ; --- OID byte strings (informational; literal pinning is
 ; --- normative in prose, not in CDDL).
@@ -91,7 +91,7 @@ poe-tagged-unsigned-corim-map = #6.501(poe-unsigned-corim-map)
 poe-unsigned-corim-map = {
   0 => uuid-type / tstr,             ; id (SHOULD UUIDv8; MAY tstr)
   1 => [ poe-tagged-concise-mid-tag ],   ; tags: exactly one
-  3 => poe-profile-id,              ; profile (tstr; see Profile)
+  3 => poe-profile-id,              ; profile (uri; see Profile)
   4 => poe-validity-map,            ; rim-validity (REQUIRED)
   ? 2 => [ + any ],                 ; dependent-rims: optional,
                                     ; informational, verifier-ignored

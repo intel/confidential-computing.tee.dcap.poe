@@ -613,8 +613,11 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
 
     cbor_item_t* prof = map_lookup_uint(corim, 3);
     ASSERT_NE(prof, nullptr);
-    ASSERT_TRUE(cbor_isa_string(prof));
-    EXPECT_EQ(read_tstr(prof), "tag:intel.com,2026:tee.poe#1.0");
+    ASSERT_TRUE(cbor_isa_tag(prof));
+    EXPECT_EQ(cbor_tag_value(prof), 32u);
+    cbor_item_t* prof_uri = cbor_helpers::tag_item_view(prof);
+    ASSERT_TRUE(cbor_isa_string(prof_uri));
+    EXPECT_EQ(read_tstr(prof_uri), "tag:intel.com,2026:tee.poe#1.0");
 
     cbor_item_t* validity = map_lookup_uint(corim, 4);
     ASSERT_NE(validity, nullptr);

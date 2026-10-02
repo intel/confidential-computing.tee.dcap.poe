@@ -127,6 +127,7 @@ PoeStatus CorimParser::parse(std::span<const std::byte> corim_bytes, CorimData& 
         if (!validate_profile_version(corim->payload.profile)) {
             return PoeStatus::ERROR_CORIM_PARSE_FAILED;
         }
+        tmp.legacyProfileEncoding = corim->payload.legacyProfileEncoding;
 
         // --- x5chain (DER-encoded certificates, leaf first) ---
         for (const auto& der : corim->header.unprotectedHeader.x5b) {

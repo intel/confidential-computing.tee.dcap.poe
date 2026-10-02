@@ -140,7 +140,11 @@ json decode_corim_payload(const std::vector<uint8_t>& bytes) {
         out["corimId"] = bytes_to_hex(as_bstr(id, "corim-id"));
     }
     if (cbor_item_t* profile = map_get(corim, 3)) {
-        out["profile"] = as_tstr(profile, "profile");
+        cbor_item_t* profile_value = profile;
+        if (cbor_isa_tag(profile)) {
+            profile_value = unwrap_tag(profile, 32, "profile");
+        }
+        out["profile"] = as_tstr(profile_value, "profile");
     }
     if (cbor_item_t* validity = map_get(corim, 4)) {
         cbor_item_t* vm = as_map(validity, "rim-validity");

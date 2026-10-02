@@ -42,6 +42,9 @@ struct CorimData {
     /// Platform Instance Identifier claim.
     std::string platformInstanceId;
 
+    /// True when the profile used the accepted legacy untagged text-string encoding.
+    bool legacyProfileEncoding = false;
+
     std::string ownerName;
 
     std::string signerName;

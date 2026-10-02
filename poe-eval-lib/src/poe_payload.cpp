@@ -334,7 +334,11 @@ PoePayload PoePayload::parse(const cbor::CborValue& payload_cbor) {
     if (!profile_version.has_value()) {
         poe_throw_error<cbor::ParseException>("CoRIM profile is missing");
     }
-    payload.profile = profile_version->as_string();
+    const bool profile_is_tagged_uri = profile_version->is_tag();
+    const auto& profile_value =
+        profile_is_tagged_uri ? profile_version->as_tag(cbor::CborTagId::kUri) : *profile_version;
+    payload.profile               = profile_value.as_string();
+    payload.legacyProfileEncoding = !profile_is_tagged_uri;
 
     payload.rimValidity = get_validity(payload_cbor);
 

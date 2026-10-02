@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace intel::dcap::poe::eval {
 
@@ -87,6 +88,7 @@ protected:
     ExpectedData expected_data;
     std::optional<test::ScopedEnvVar> config_env;
     test::ScopedEnvVar trust_warning_env{"POE_NO_TRUST_VERIFICATION_WARNINGS", std::nullopt};
+    test::ScopedEnvVar backward_compat_warning_env{"POE_NO_BACKWARD_COMPAT_WARNINGS", std::nullopt};
 
     void SetUp() override {
         shared::set_verbosity_level(shared::LogLevel::kWarn);
@@ -94,15 +96,14 @@ protected:
         well_formed_poe_path =
             test::copy_test_data("corim.well_formed.signed.cbor", tmp_dir / "corim.well_formed.signed.cbor").string();
         matched_kid_poe_path =
-            test::copy_test_data("corim.matched_kid_valid.signed.cbor", tmp_dir / "corim.matched_kid_valid.signed.cbor")
-                .string();
+            test::copy_test_data("corim.matched_kid.signed.cbor", tmp_dir / "corim.matched_kid.signed.cbor").string();
         mismatch_piid_poe_path =
             test::copy_test_data("corim.mismatch_piid.signed.cbor", tmp_dir / "corim.mismatch_piid.signed.cbor")
                 .string();
         quote_path    = test::copy_test_data("quote.sgx_v3.dat", tmp_dir / "quote.sgx_v3.dat").string();
         expected_data = ExpectedData{
             .signingCertChainPem   = load_test_data_as_string("corim.well_formed.signing_chain.pem"),
-            .rootFingerprint       = "0C478EA804C05B53874206448E855F80A0A1B965E9FC9EB4CF150AACA0230074",
+            .rootFingerprint       = "D31B5F3A3CC5BF5D250A5B451F708F9C813DF6EF16D07CC648C1C853F288F18E",
             .ownerName             = "Intel POE Test Owner",
             .signerName            = "Intel POE Test Signer",
             .platformInstanceId    = "0102030405060708090A0B0C0D0E0F10",
@@ -370,10 +371,63 @@ TEST_F(IdOwnerTest, UnanchoredRunSuppressesWarningWhenEnvSet) {
     EXPECT_EQ(result.stderrText.find("cert chain not anchored"), std::string::npos);
 }
 
+TEST_F(IdOwnerTest, LegacyProfileVerificationFailureDoesNotWarn) {
+    const test::ScopedEnvVar suppress_trust_warnings("POE_NO_TRUST_VERIFICATION_WARNINGS", "1");
+    const std::string legacy_poe_path =
+        test::copy_test_data("corim.profile.bare_string.cbor", tmp_dir / "corim.profile.bare_string.cbor").string();
+
+    auto options           = make_run_options(legacy_poe_path, quote_path);
+    options.noCheckKid     = true;
+    const RunResult result = run_json(options);
+
+    ASSERT_NE(result.exitCode, ExitCode::kSuccess);
+    EXPECT_TRUE(result.stderrText.empty());
+}
+
+TEST_F(IdOwnerTest, LegacyProfileVerificationSucceedsAndWarnsOnce) {
+    const std::string legacy_poe_path =
+        test::copy_test_data("corim.profile.bare_string.signed.cbor", tmp_dir / "corim.profile.bare_string.signed.cbor")
+            .string();
+    const test::ScopedEnvVar suppress_trust_warnings("POE_NO_TRUST_VERIFICATION_WARNINGS", "1");
+
+    auto options           = make_run_options(legacy_poe_path, quote_path);
+    options.noCheckKid     = true;
+    const RunResult result = run_json(options);
+
+    ASSERT_EQ(result.exitCode, ExitCode::kSuccess) << result.stdoutText;
+    EXPECT_NE(result.stderrText.find("POE_NO_BACKWARD_COMPAT_WARNINGS=1"), std::string::npos);
+    EXPECT_NE(result.stderrText.find("legacy"), std::string::npos);
+}
+
+TEST_F(IdOwnerTest, LegacyProfileVerificationSucceedsWithoutWarningWhenSuppressed) {
+    const test::ScopedEnvVar suppress_backward_compat_warnings("POE_NO_BACKWARD_COMPAT_WARNINGS", "1");
+    const test::ScopedEnvVar suppress_trust_warnings("POE_NO_TRUST_VERIFICATION_WARNINGS", "1");
+    const std::string legacy_poe_path =
+        test::copy_test_data("corim.profile.bare_string.signed.cbor", tmp_dir / "corim.profile.bare_string.signed.cbor")
+            .string();
+    auto options           = make_run_options(legacy_poe_path, quote_path);
+    options.noCheckKid     = true;
+    const RunResult result = run_json(options);
+
+    ASSERT_EQ(result.exitCode, ExitCode::kSuccess) << result.stdoutText;
+    EXPECT_TRUE(result.stderrText.empty());
+}
+
+TEST_F(IdOwnerTest, TaggedProfileEmitsNoLegacyWarning) {
+    const test::ScopedEnvVar suppress_trust_warnings("POE_NO_TRUST_VERIFICATION_WARNINGS", "1");
+
+    auto options           = make_run_options(well_formed_poe_path, quote_path);
+    options.noCheckKid     = true;
+    const RunResult result = run_json(options);
+
+    ASSERT_EQ(result.exitCode, ExitCode::kSuccess) << result.stdoutText;
+    EXPECT_TRUE(result.stderrText.empty());
+}
+
 TEST_F(IdOwnerTest, WellFormedCorimEmitsKidMismatchWarningByDefault) {
     constexpr std::string_view EXPECTED_KID = "01";
     constexpr std::string_view EXPECTED_THUMBPRINT =
-        "5A6E8963D6CE3C79B5AB40071A7BB98B1CAEB94806B8161E4345D77A96B2BC231E1B8F5015060ECBB36CC87E1D0FE7E4";
+        "9D740249A5EDABD387E8748D9686967E2DE9AC9224865092619752DB57A3401B4FCEA748B6849439BBCDF9A812690BA5";
 
     const RunResult result = run_json(make_run_options(well_formed_poe_path, quote_path));
 

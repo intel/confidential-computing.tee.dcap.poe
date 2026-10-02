@@ -177,7 +177,8 @@ CborItem build_tagged_corim(std::time_t issue_ts, std::time_t exp_ts,
             map_add(corim.get(), cbor_u(0), cbor_bstr(*id));
         }
         map_add(corim.get(), cbor_u(1), std::move(tags));
-        map_add(corim.get(), cbor_u(3), cbor_tstr("tag:intel.com,2026:tee.poe#1.0"));
+        map_add(corim.get(), cbor_u(3),
+                cbor_tag(32, cbor_tstr("tag:intel.com,2026:tee.poe#1.0")));  // 32 = URI (RFC 8949), matches base $profile-type-choice
         map_add(corim.get(), cbor_u(4), std::move(validity));
         return corim;
     };

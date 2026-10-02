@@ -54,6 +54,14 @@ TEST_F(CorimParserTest, WellFormedCorimPopulatesAllFields) {
     EXPECT_FALSE(out.signerName.empty());
     EXPECT_NE(out.issuedAt, std::chrono::system_clock::time_point{});
     EXPECT_NE(out.expiresAt, std::chrono::system_clock::time_point{});
+    EXPECT_FALSE(out.legacyProfileEncoding);
+}
+
+TEST_F(CorimParserTest, LegacyBareStringProfileSucceedsAndIsMarked) {
+    const auto corim_bytes = test::load_test_data("corim.profile.bare_string.cbor");
+    CorimData out{};
+    ASSERT_EQ(parser.parse(std::span{corim_bytes}, out), PoeStatus::OK);
+    EXPECT_TRUE(out.legacyProfileEncoding);
 }
 
 TEST_F(CorimParserTest, MissingX5chainReturnsCertChainInvalid) {

@@ -46,6 +46,7 @@ namespace intel::dcap::poe::eval {
 namespace {
 
 constexpr const char* SUPPRESS_TRUST_VERIFICATION_WARNINGS_ENV = "POE_NO_TRUST_VERIFICATION_WARNINGS";
+constexpr const char* SUPPRESS_BACKWARD_COMPAT_WARNINGS_ENV    = "POE_NO_BACKWARD_COMPAT_WARNINGS";
 
 // Emits `msg` (with a "disable this warning via env var" suffix appended) via poe_warn, unless
 // POE_NO_TRUST_VERIFICATION_WARNINGS=1 is set, in which case logging is skipped entirely.
@@ -56,6 +57,30 @@ void verification_warning(std::string_view msg) {
     }
     poe_warn("{} To disable this warning, set the {}=1 environment variable.", msg,
              SUPPRESS_TRUST_VERIFICATION_WARNINGS_ENV);
+}
+
+void warn_about_legacy_profile_encoding(const std::vector<std::byte>& poe_bytes) {
+    const char* env_value = std::getenv(SUPPRESS_BACKWARD_COMPAT_WARNINGS_ENV);
+    if (env_value != nullptr && std::string_view(env_value) == "1") {
+        return;
+    }
+
+    eval_lib::CorimData corim_data;
+    eval_lib::CorimParser corim_parser;
+    try {
+        if (corim_parser.parse(std::span{poe_bytes}, corim_data) != PoeStatus::OK ||
+            !corim_data.legacyProfileEncoding) {
+            return;
+        }
+    } catch (...) {
+        // This warning probe must not change the verifier's handling of its input.
+        return;
+    }
+
+    poe_warn("The legacy untagged CoRIM profile encoding is nonconforming and is accepted only as a temporary "
+             "compatibility measure; use CBOR tag 32 (URI) instead. Set {}=1 to suppress this warning; support for "
+             "the legacy encoding will be removed in a future version.",
+             SUPPRESS_BACKWARD_COMPAT_WARNINGS_ENV);
 }
 
 // Carries the ToolStatus (and, when relevant, extra JSON fields) needed to emit a failure,
@@ -278,6 +303,7 @@ void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
 
         PoeOutput output{};
         verify_platform_owner(poe_bytes, quote_bytes, output);
+        warn_about_legacy_profile_encoding(poe_bytes);
 
         poe_debug("run_id_owner: IdentifyPlatformOwner succeeded. Owner={}, Signer={}, PIID={}", output.ownerName,
                   output.signerName, output.platformInstanceId);

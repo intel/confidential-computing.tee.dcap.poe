@@ -56,13 +56,13 @@ TEST(CorimEmitterTest, EmitsUppercaseKid) {
     testing::internal::CaptureStdout();
     emit_corim_json(cd);
     const std::string json_out = testing::internal::GetCapturedStdout();
-    EXPECT_NE(json_out.find("\"kid\": \"5A6E8963D6CE3C79B5AB40071A7BB98B1CAEB94806B8161E4345D77A96B2BC231E1B8F5015060ECBB36CC87E1D0FE7E4\""),
+    EXPECT_NE(json_out.find("\"kid\": \"9D740249A5EDABD387E8748D9686967E2DE9AC9224865092619752DB57A3401B4FCEA748B6849439BBCDF9A812690BA5\""),
               std::string::npos);
 
     testing::internal::CaptureStdout();
     emit_corim_human_readable(cd);
     const std::string text_out = testing::internal::GetCapturedStdout();
-    EXPECT_NE(text_out.find("5A6E8963D6CE3C79B5AB40071A7BB98B1CAEB94806B8161E4345D77A96B2BC231E1B8F5015060ECBB36CC87E1D0FE7E4"),
+    EXPECT_NE(text_out.find("9D740249A5EDABD387E8748D9686967E2DE9AC9224865092619752DB57A3401B4FCEA748B6849439BBCDF9A812690BA5"),
               std::string::npos);
 }
 

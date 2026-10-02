@@ -75,6 +75,7 @@ struct PoeCoMID {
 struct PoePayload {
     std::string id;
     std::string profile;
+    bool legacyProfileEncoding = false;
     cbor::CorimValidity rimValidity;
     PoeCoMID poeComid;
 
