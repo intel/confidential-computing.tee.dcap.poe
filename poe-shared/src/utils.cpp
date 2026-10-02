@@ -10,6 +10,16 @@
 
 namespace intel::dcap::poe::shared {
 
+std::span<const std::byte> string_as_bytes(std::string_view value) noexcept {
+    if (value.empty()) return {};
+    return std::as_bytes(std::span<const char>{value.data(), value.size()});
+}
+
+std::string_view bytes_as_string(std::span<const std::byte> bytes) noexcept {
+    if (bytes.empty()) return {};
+    return std::string_view{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
 std::string bytes_to_hex(std::span<const std::byte> bytes, bool uppercase) {
     std::string hex;
     hex.reserve(bytes.size() * 2);

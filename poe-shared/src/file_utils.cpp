@@ -5,6 +5,7 @@
  */
 
 #include "file_utils.h"
+#include "utils.h"
 
 #include <algorithm>
 #include <array>
@@ -96,7 +97,7 @@ template <FileContent Content>
     if constexpr (std::same_as<Content, std::vector<std::byte>>) {
         return bytes;
     } else if constexpr (std::same_as<Content, std::string>) {
-        return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+        return std::string{bytes_as_string(bytes)};
     } else {
         const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
         return {data, data + bytes.size()};
