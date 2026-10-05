@@ -11,6 +11,7 @@
  */
 #include "utility.h"
 
+#include "constants.h"
 #include "file_utils.h"
 #include "format.h"
 #include "openssl_utils.h"
@@ -58,8 +59,6 @@ constexpr std::size_t QE_VENDOR_ID_OFFSET = 12;
 constexpr std::size_t QE_VENDOR_ID_LENGTH = 16;
 
 constexpr size_t MAX_ALLOWED_FILE_SIZE = size_t{20} * 1024 * 1024;  // 20 MB
-
-constexpr int OUTPUT_SYNTAX_VERSION = 1;
 
 constexpr std::string_view platform_manifest_guid = "178E874B49E44AA599BB3057170925B4";
 constexpr std::string_view platform_info_guid = "84947ac684404189902a7e76cd658926";
@@ -197,7 +196,7 @@ std::optional<std::string> getExtension(std::string_view pckCert) {
 
         return shared::format(
             "{{\"syntaxVersion\" : {}, \"platformInstanceId\" : \"{}\"}}",
-            OUTPUT_SYNTAX_VERSION, toUppercase(sgx_exts.platformInstanceId));
+            constants::kIdentifiersSyntaxVersion, toUppercase(sgx_exts.platformInstanceId));
     } catch (const shared::SgxExtensionAbsentException&) {
         std::cerr << "ERROR: SGX Extension subtree not found.\n";
         return std::nullopt;
@@ -342,7 +341,7 @@ std::optional<std::string> retrievePIIDAndPRIDsFromPM(std::string_view filename,
     }
 
     std::ostringstream oss;
-    oss << "{\n  \"syntaxVersion\" : " << OUTPUT_SYNTAX_VERSION << ",\n  \"platformInstanceId\" : \"";
+    oss << "{\n  \"syntaxVersion\" : " << constants::kIdentifiersSyntaxVersion << ",\n  \"platformInstanceId\" : \"";
     oss << extractUpperHexField(fileBuffer, pos + HEADER_LENGTH * 2, PIID_LENGTH)
         << "\"";
 

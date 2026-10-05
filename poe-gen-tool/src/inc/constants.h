@@ -42,6 +42,9 @@ inline constexpr int kMaxValidityDays = 36500;
 /// Maximum total DER size (in bytes) accepted for the x5chain bundle.
 inline constexpr std::size_t kMaxX5ChainEncodedBytes = 10240;
 
+/// Maximum encoded identifiers JSON document size.
+inline constexpr std::size_t kMaxIdentifiersJsonBytes = 1024U * 1024U;
+
 /// Outer CBOR tag wrapping the ctx envelope. ASCII "POEc" (big-endian).
 inline constexpr std::uint64_t kPoeCtxTag = 1347372387;
 
@@ -49,6 +52,9 @@ inline constexpr std::uint64_t kPoeCtxTag = 1347372387;
 /// (RFC 9052 section 2). Emitted by cat-sig/sign/issue and required by
 /// poe-eval-lib's parser.
 inline constexpr std::uint64_t kCoseSign1Tag = 18;
+
+/// Current platform identifiers JSON syntax version.
+inline constexpr int kIdentifiersSyntaxVersion = 1;
 
 /// Current ctx envelope schema version.
 inline constexpr std::uint64_t kCtxSyntaxVersion = 1;

@@ -13,7 +13,6 @@
 #include "id_types.h"
 #include "utility.h"
 #include "openssl_utils.h"
-#include "commands/platform_ids.h"
 #include "rfc3339.h"
 
 #include <cbor.h>

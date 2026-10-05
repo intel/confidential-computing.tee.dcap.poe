@@ -11,8 +11,9 @@
 #include "constants.h"
 #include "commands/corim_builder.h"
 #include "error_io.h"
+#include "file_utils.h"
+#include "platform_identifiers/parser.h"
 #include "key_loader.h"
-#include "commands/platform_ids.h"
 #include "config/poe_config.h"
 #include "rfc3339.h"
 
@@ -306,14 +307,21 @@ ExitCode run_generate(const GenerateParams& params) {
         return ExitCode::Input;
     }
 
-    std::optional<PlatformIdentifiers> platform_ids_opt;
+    std::vector<std::byte> identifiers_bytes;
     try {
-        platform_ids_opt = parse_platform_identifiers(params.inputFile);
+        identifiers_bytes = shared::read_file<std::vector<std::byte>>(
+            params.inputFile, constants::kMaxIdentifiersJsonBytes, /*not_empty=*/true);
     } catch (const std::exception& e) {
         return report_error(e.what(), ExitCode::Input);
     }
-    const auto& platform_ids = platform_ids_opt.value();
-    const auto& piid = platform_ids.piid;
+
+    std::optional<PlatformIdentifiers> parsed_identifiers;
+    try {
+        parsed_identifiers = parse_identifiers(identifiers_bytes);
+    } catch (const IdentifiersParseError& e) {
+        return report_error(e.what(), ExitCode::Input);
+    }
+    const auto& piid = parsed_identifiers->piid();
 
     std::time_t issue_ts = 0;
     std::time_t exp_ts   = 0;

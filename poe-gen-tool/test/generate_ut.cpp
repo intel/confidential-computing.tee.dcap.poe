@@ -10,8 +10,6 @@
 #include "constants.h"
 #include "commands/generate.h"
 #include "key_loader.h"
-#include "commands/platform_ids.h"
-#include "config/poe_config.h"
 #include "temp_dir.h"
 #include "file_utils.h"
 #include "format.h"
@@ -23,7 +21,6 @@
 #include <filesystem>
 #include <memory>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
