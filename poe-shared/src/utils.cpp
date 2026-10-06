@@ -9,6 +9,15 @@
 #include <span>
 
 namespace intel::dcap::poe::shared {
+namespace {
+
+[[nodiscard]] int base64_value(const char character) noexcept {
+    constexpr std::string_view BASE_64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto position                        = BASE_64_ALPHABET.find(character);
+    return position == std::string_view::npos ? -1 : static_cast<int>(position);
+}
+
+}  // namespace
 
 std::span<const std::byte> string_as_bytes(std::string_view value) noexcept {
     if (value.empty()) return {};
@@ -30,6 +39,58 @@ std::string bytes_to_hex(std::span<const std::byte> bytes, bool uppercase) {
         hex += digits[b & 0x0F];
     }
     return hex;
+}
+
+std::optional<std::vector<std::byte>> decode_base64(const std::string_view encoded) {
+    if (encoded.size() % 4U != 0U) {
+        return std::nullopt;
+    }
+
+    const std::size_t quantum_count = encoded.size() / 4U;
+    const std::size_t maximum_decoded_size = quantum_count * 3U;
+
+    std::vector<std::byte> decoded;
+    decoded.reserve(maximum_decoded_size);
+
+    for (std::size_t index = 0; index < encoded.size(); index += 4U) {
+        const bool last_quantum = index == encoded.size() - 4U;
+        const int first         = base64_value(encoded[index]);
+        const int second        = base64_value(encoded[index + 1U]);
+        if (first < 0 || second < 0) {
+            return std::nullopt;
+        }
+
+        const char third_character  = encoded[index + 2U];
+        const char fourth_character = encoded[index + 3U];
+        if (third_character == '=') {
+            if (!last_quantum || fourth_character != '=' || (second & 0x0F) != 0) {
+                return std::nullopt;
+            }
+            decoded.push_back(static_cast<std::byte>((first << 2) | (second >> 4)));
+            continue;
+        }
+
+        const int third = base64_value(third_character);
+        if (third < 0) {
+            return std::nullopt;
+        }
+        decoded.push_back(static_cast<std::byte>((first << 2) | (second >> 4)));
+        decoded.push_back(static_cast<std::byte>((second << 4) | (third >> 2)));
+
+        if (fourth_character == '=') {
+            if (!last_quantum || (third & 0x03) != 0) {
+                return std::nullopt;
+            }
+            continue;
+        }
+
+        const int fourth = base64_value(fourth_character);
+        if (fourth < 0) {
+            return std::nullopt;
+        }
+        decoded.push_back(static_cast<std::byte>((third << 6) | fourth));
+    }
+    return decoded;
 }
 
 }  // namespace intel::dcap::poe::shared

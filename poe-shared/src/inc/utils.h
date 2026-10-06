@@ -7,9 +7,11 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace intel::dcap::poe::shared {
 
@@ -34,5 +36,12 @@ namespace intel::dcap::poe::shared {
  * Supports uppercase or lowercase output.
  */
 [[nodiscard]] std::string bytes_to_hex(std::span<const std::byte> bytes, bool uppercase = true);
+
+/**
+ * Strictly decodes standard padded Base64.
+ *
+ * Whitespace, URL-safe characters, unpadded input, non-final padding, and non-zero pad bits are rejected.
+ */
+[[nodiscard]] std::optional<std::vector<std::byte>> decode_base64(std::string_view encoded);
 
 }  // namespace intel::dcap::poe::shared
