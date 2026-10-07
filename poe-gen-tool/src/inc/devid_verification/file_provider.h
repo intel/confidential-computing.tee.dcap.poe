@@ -1,0 +1,37 @@
+/*
+ * Copyright(c) 2026 Intel Corporation
+ * SPDX-License-Identifier: BSD-3-Clause
+ */
+
+#pragma once
+
+#include "exit_codes.h"
+#include "id_types.h"
+
+#include <filesystem>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace intel::dcap::poe::gen {
+
+class FileProviderError final : public std::runtime_error {
+public:
+    FileProviderError(ExitCode exit_code, std::string diagnostic);
+
+    [[nodiscard]] ExitCode exit_code() const noexcept { return exit_code_; }
+
+private:
+    ExitCode exit_code_;
+};
+
+/// File-backed provider settings after configuration and CLI precedence are
+/// resolved. Provider execution is deliberately deferred.
+struct FileProvider {
+    std::filesystem::path path;
+
+    [[nodiscard]] std::vector<bool> verify(std::span<const DeviceId> device_ids) const;
+};
+
+}  // namespace intel::dcap::poe::gen
