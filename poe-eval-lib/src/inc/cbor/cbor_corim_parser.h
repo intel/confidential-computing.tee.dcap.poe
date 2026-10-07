@@ -48,7 +48,16 @@ public:
 
         corim_base->header.protectedHeader.algId       = protected_header[1].as_int32();
         corim_base->header.protectedHeader.contentType = protected_header[3].as_string();
-        corim_base->header.protectedHeader.kid         = protected_header[4].as_bytes();
+
+        // kid (COSE label 4) is a non-critical hint that MAY sit in either the
+        // protected or the unprotected bucket, but in exactly one. Read whichever
+        // carries it; reject both-present or neither as a parse-class failure.
+        auto kid_prot   = protected_header.get(static_cast<int64_t>(4));
+        auto kid_unprot = cose[1].get(static_cast<int64_t>(4));
+        if (kid_prot.has_value() == kid_unprot.has_value()) {
+            throw ParseException("kid (COSE label 4) must appear in exactly one header bucket");
+        }
+        corim_base->header.protectedHeader.kid = (kid_prot.has_value() ? kid_prot : kid_unprot)->as_bytes();
 
         auto signer_name_opt = protected_header.get_value_by_path({15, 1});
         if (!signer_name_opt.has_value() || !signer_name_opt->is_string()) {

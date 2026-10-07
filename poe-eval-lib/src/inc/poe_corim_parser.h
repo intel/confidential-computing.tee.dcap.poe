@@ -36,7 +36,7 @@ struct CorimData {
     /// Algorithm ID used for signing (from the COSE protected header)
     int32_t algId;
 
-    /// Key identifier from the COSE protected header.
+    /// Key identifier from the COSE header (protected or unprotected).
     std::vector<std::byte> kid;
 
     /// Platform Instance Identifier claim.

@@ -433,7 +433,7 @@ TEST_F(IdOwnerTest, WellFormedCorimEmitsKidMismatchWarningByDefault) {
 
     EXPECT_EQ(result.exitCode, ExitCode::kSuccess);
     EXPECT_NE(result.stderrText.find("kid mismatch"), std::string::npos);
-    EXPECT_NE(result.stderrText.find("protected header (" + std::string{EXPECTED_KID} + ")"), std::string::npos);
+    EXPECT_NE(result.stderrText.find("COSE header (" + std::string{EXPECTED_KID} + ")"), std::string::npos);
     EXPECT_NE(result.stderrText.find("signing public key (" + std::string{EXPECTED_THUMBPRINT} + ")"),
               std::string::npos);
 }

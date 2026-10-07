@@ -316,7 +316,7 @@ void write_cert_out(const std::string& cert_out, const PoeOutput& output) {
                 if (!kid_result.matched) {
                     std::string hex_kid        = shared::bytes_to_hex(std::as_bytes(std::span(kid_result.kid)));
                     std::string hex_thumbprint = shared::bytes_to_hex(std::as_bytes(std::span(kid_result.thumbprint)));
-                    poe_warn("kid mismatch: the key identifier in the CoRIM protected header ({}) does not match "
+                    poe_warn("kid mismatch: the key identifier in the CoRIM COSE header ({}) does not match "
                              "the SHA-384 COSE Key Thumbprint of the signing public key ({}).",
                              hex_kid, hex_thumbprint);
                 }

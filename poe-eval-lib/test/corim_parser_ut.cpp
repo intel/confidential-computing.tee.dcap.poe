@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 using namespace intel::dcap::poe;
@@ -23,9 +24,12 @@ protected:
 
     const std::vector<std::byte> empty_bytes{};
     const std::vector<std::byte> truncated_bytes{std::byte{0xD2}, std::byte{0x84}};  // partial COSE_Sign1
-    const std::vector<std::byte> well_formed_corim_bytes     = test::load_test_data("corim.well_formed.cbor");
-    const std::vector<std::byte> corim_missing_x5chain_bytes = test::load_test_data("corim.no_x5chain.cbor");
-    const std::vector<std::byte> corim_missing_piid_bytes    = test::load_test_data("corim.no_piid.cbor");
+    const std::vector<std::byte> well_formed_corim_bytes        = test::load_test_data("corim.well_formed.cbor");
+    const std::vector<std::byte> corim_missing_x5chain_bytes    = test::load_test_data("corim.no_x5chain.cbor");
+    const std::vector<std::byte> corim_missing_piid_bytes       = test::load_test_data("corim.no_piid.cbor");
+    const std::vector<std::byte> corim_kid_in_unprotected_bytes = test::load_test_data("corim.kid_in_unprotected.cbor");
+    const std::vector<std::byte> corim_no_kid_bytes             = test::load_test_data("corim.no_kid.cbor");
+    const std::vector<std::byte> corim_kid_in_both_bytes        = test::load_test_data("corim.kid_in_both.cbor");
 };
 
 // ─── Tests ────────────────────────────────────────────────────────────────────
@@ -40,6 +44,22 @@ TEST_F(CorimParserTest, TruncatedInputReturnsParseFailed) {
     CorimData out{};
     const auto status = parser.parse(std::span{truncated_bytes}, out);
     EXPECT_EQ(status, PoeStatus::ERROR_CORIM_PARSE_FAILED);
+}
+
+TEST_F(CorimParserTest, KidInUnprotectedHeaderSucceeds) {
+    CorimData out{};
+    ASSERT_EQ(parser.parse(std::span{corim_kid_in_unprotected_bytes}, out), PoeStatus::OK);
+    EXPECT_EQ(out.kid, (std::vector<std::byte>{std::byte{0x01}}));
+}
+
+TEST_F(CorimParserTest, KidInNeitherHeaderReturnsParseFailed) {
+    CorimData out{};
+    EXPECT_EQ(parser.parse(std::span{corim_no_kid_bytes}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
+}
+
+TEST_F(CorimParserTest, KidInBothHeadersReturnsParseFailed) {
+    CorimData out{};
+    EXPECT_EQ(parser.parse(std::span{corim_kid_in_both_bytes}, out), PoeStatus::ERROR_CORIM_PARSE_FAILED);
 }
 
 TEST_F(CorimParserTest, WellFormedCorimPopulatesAllFields) {
