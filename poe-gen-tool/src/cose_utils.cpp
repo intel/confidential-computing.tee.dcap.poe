@@ -11,6 +11,7 @@
 #include "openssl_utils.h"
 
 #include <cbor.h>
+#include <cbor/common.h>
 #include <openssl/bio.h>
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
@@ -33,6 +34,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,10 +71,6 @@ using BnPtr       = std::unique_ptr<BIGNUM,     OsslDeleter<BIGNUM,     BN_free>
 // ECDSA P-384 signature dimensions.
 constexpr std::size_t kEs384HalfSize    = 48;
 constexpr std::size_t kEs384RawSigSize  = 2 * kEs384HalfSize;
-
-// Scratch size for an OpenSSL curve name (e.g. "secp384r1"); ample for any
-// named curve OpenSSL reports.
-constexpr std::size_t kGroupNameBufSize = 80;
 
 // Convert a raw ES384 signature to ASN.1 DER.
 std::vector<uint8_t> ecdsa_raw_to_der(const std::vector<uint8_t>& raw) {
@@ -264,6 +262,40 @@ std::optional<std::vector<uint8_t>> extract_protected_header_kid(
     const auto* data = cbor_bytestring_handle(value);
     const auto length = cbor_bytestring_length(value);
     return std::vector<uint8_t>(data, data + length);
+}
+
+std::string cose_algorithm_name(std::int64_t alg) {
+    switch (alg) {
+        case -51: return "ESP384";
+        case -35: return "ES384";
+        default:  return "alg(" + std::to_string(alg) + ")";
+    }
+}
+
+std::string protected_header_algorithm_name(const std::vector<uint8_t>& protected_bstr) {
+    constexpr std::uint64_t kCoseHeaderLabelAlg = 1;
+
+    cbor_load_result load_result{};
+    CborLoaded header(cbor_load(protected_bstr.data(), protected_bstr.size(), &load_result));
+    if (load_result.error.code != CBOR_ERR_NONE ||
+        load_result.read != protected_bstr.size() ||
+        !header || !cbor_isa_map(header.get())) {
+        return "unknown";
+    }
+
+    cbor_item_t* value = find_value_for_key(header.get(), kCoseHeaderLabelAlg);
+    if (!value) return "unknown";
+
+    if (!cbor_isa_uint(value) && !cbor_isa_negint(value)) return "unknown";
+    const std::uint64_t alg = cbor_get_int(value);
+
+    if (alg > std::numeric_limits<std::int64_t>::max()) return "unknown";
+
+    if (cbor_isa_negint(value)) {
+        return cose_algorithm_name(-1 - static_cast<std::int64_t>(alg));
+    }
+
+    return cose_algorithm_name(static_cast<std::int64_t>(alg));
 }
 
 std::vector<uint8_t> compute_tbs(const std::vector<uint8_t>& protected_bstr,
@@ -530,21 +562,6 @@ bool looks_like_encrypted_pem(const std::uint8_t* data, std::size_t size) {
 
 }  // namespace
 
-// True when pkey is an EC key on curve P-384 (the only curve ES384 accepts).
-bool is_ec_p384(EVP_PKEY* pkey) {
-    if (!pkey) return false;
-    if (EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC) {
-        return false;
-    }
-    char group[kGroupNameBufSize] = {0};
-    std::size_t len = 0;
-    if (EVP_PKEY_get_group_name(pkey, group, sizeof(group), &len) != 1) {
-        return false;
-    }
-    const std::string_view name(group, len);
-    return name == "P-384" || name == "secp384r1";
-}
-
 EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
     LockedBuffer pem = read_file_into_locked_buffer(path);
     BioPtr bio{BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size()))};
@@ -563,7 +580,7 @@ EvpPkeyPtr load_ec_p384_private_key(const std::string& path) {
         throw std::runtime_error(
             "failed to load PEM private key from '" + path + "' (not a valid PEM)");
     }
-    if (!is_ec_p384(pkey.get())) {
+    if (!shared::is_ec_p384(pkey.get())) {
         throw std::runtime_error(
             "private key '" + path + "' is not an EC P-384 key (ES384 requires P-384)");
     }
@@ -581,7 +598,7 @@ std::vector<uint8_t> cose_key_thumbprint_sha384(EVP_PKEY* pkey) {
     if (!pkey) {
         throw std::runtime_error("cose_key_thumbprint: null EVP_PKEY");
     }
-    if (!is_ec_p384(pkey)) {
+    if (!shared::is_ec_p384(pkey)) {
         throw std::runtime_error("COSE Key Thumbprint requires an EC P-384 key (ES384)");
     }
 

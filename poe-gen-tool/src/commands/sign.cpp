@@ -107,7 +107,8 @@ ExitCode run_sign(const SignParams& params) {
                   << "  payload      : " << env.payload_bstr.size()   << " bytes\n"
                   << "  x5chain      : " << shipping.der.size()        << " cert(s)\n"
                   << "  sign1        : " << sign1_bytes.size()        << " bytes\n"
-                  << "  sign         : OK (ES384)\n"
+                  << "  sign         : OK ("
+                  << protected_header_algorithm_name(env.protected_bstr) << ")\n"
                   << "  self-verify  : OK (vs x5chain[0])\n";
     }
     return ExitCode::Success;

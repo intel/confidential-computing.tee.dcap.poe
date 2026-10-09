@@ -19,6 +19,7 @@
  *   - Empty x5chain: returns ERROR_CERT_CHAIN_INVALID.
  *   - Malformed DER certificate in chain: returns ERROR_CERT_CHAIN_INVALID.
  *   - Signature verified against wrong certificate: returns ERROR_SIGNATURE_INVALID.
+ *   - Non-P-384 384-bit key: returns ERROR_SIGNATURE_INVALID for both ESP384 and ES384.
  *   - Invalid supplied intermediate signature: returns ERROR_CERT_CHAIN_INVALID.
  */
 
@@ -188,7 +189,7 @@ protected:
 
         // ── valid CorimData ────────────────────────────────────────────────
         valid_corim_data.x5chain = {leaf_der, root_der};
-        valid_corim_data.algId   = -35;
+        valid_corim_data.algId   = -51;
         valid_corim_data.sigStructure.assign(reinterpret_cast<const std::byte*>(sig_struct.data()),
                                              reinterpret_cast<const std::byte*>(sig_struct.data()) + sig_struct.size());
         valid_corim_data.signature.assign(reinterpret_cast<const std::byte*>(cose_signature.data()),
@@ -229,7 +230,7 @@ TEST_F(SignatureVerifierTest, EmptyX5ChainReturnsCertChainInvalid) {
               PoeStatus::ERROR_CERT_CHAIN_INVALID);
 }
 
-TEST_F(SignatureVerifierTest, ValidDataVerifiesAndPopulatesPem) {
+TEST_F(SignatureVerifierTest, ValidESP384AlgorithmVerifiesAndPopulatesPem) {
     std::string pem_out;
     std::chrono::system_clock::time_point max_cert_not_before;
     std::chrono::system_clock::time_point min_cert_not_after;
@@ -246,6 +247,48 @@ TEST_F(SignatureVerifierTest, InvalidSuppliedIntermediateSignatureReturnsCertCha
     std::chrono::system_clock::time_point min_cert_not_after;
     EXPECT_EQ(verifier.verify(invalid_intermediate_corim_data, pem_out, max_cert_not_before, min_cert_not_after),
               PoeStatus::ERROR_CERT_CHAIN_INVALID);
+}
+
+TEST_F(SignatureVerifierTest, ValidLegacyES384AlgorithmVerifiesAndPopulatesPem) {
+    CorimData legacy_es384_corim_data = valid_corim_data;
+    legacy_es384_corim_data.algId     = -35;
+    std::string pem_out;
+    std::chrono::system_clock::time_point max_cert_not_before;
+    std::chrono::system_clock::time_point min_cert_not_after;
+    ASSERT_EQ(verifier.verify(legacy_es384_corim_data, pem_out, max_cert_not_before, min_cert_not_after),
+              PoeStatus::OK);
+    EXPECT_FALSE(pem_out.empty());
+    EXPECT_NE(pem_out.find("-----BEGIN CERTIFICATE-----"), std::string::npos);
+    EXPECT_NE(max_cert_not_before, std::chrono::system_clock::time_point{});
+    EXPECT_NE(min_cert_not_after, std::chrono::system_clock::time_point{});
+}
+
+TEST_F(SignatureVerifierTest, BrainpoolP384KeyReturnsSignatureInvalidForBothAlgorithms) {
+    UniqueEVPKey brainpool_key(EVP_EC_gen("brainpoolP384r1"), &EVP_PKEY_free);
+    ASSERT_TRUE(brainpool_key) << "EVP_EC_gen brainpoolP384r1 failed";
+    ASSERT_EQ(EVP_PKEY_get_bits(brainpool_key.get()), 384);
+
+    auto brainpool_cert = make_self_signed_cert(brainpool_key.get(), "Brainpool P-384 Leaf", true);
+    ASSERT_TRUE(brainpool_cert);
+    const auto brainpool_der = cert_to_der(brainpool_cert.get());
+    ASSERT_FALSE(brainpool_der.empty());
+
+    CorimData brainpool_corim_data = valid_corim_data;
+    brainpool_corim_data.x5chain   = {brainpool_der};
+    const auto signature           = sign_cose(brainpool_key.get(), brainpool_corim_data.sigStructure);
+    ASSERT_EQ(signature.size(), 96u);
+    brainpool_corim_data.signature.assign(reinterpret_cast<const std::byte*>(signature.data()),
+                                          reinterpret_cast<const std::byte*>(signature.data()) + signature.size());
+
+    for (const std::int32_t alg_id : {-51, -35}) {
+        brainpool_corim_data.algId = alg_id;
+        std::string pem_out;
+        std::chrono::system_clock::time_point max_cert_not_before;
+        std::chrono::system_clock::time_point min_cert_not_after;
+        EXPECT_EQ(verifier.verify(brainpool_corim_data, pem_out, max_cert_not_before, min_cert_not_after),
+                  PoeStatus::ERROR_SIGNATURE_INVALID)
+            << "algId=" << alg_id;
+    }
 }
 
 TEST_F(SignatureVerifierTest, TamperedSignatureReturnsInvalid) {

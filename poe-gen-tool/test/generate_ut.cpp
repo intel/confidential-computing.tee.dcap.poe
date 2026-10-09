@@ -566,7 +566,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
     cbor_item_t* alg = map_lookup_uint(prot.get(), 1);
     ASSERT_NE(alg, nullptr);
     ASSERT_TRUE(cbor_isa_negint(alg));
-    EXPECT_EQ(cbor_get_int(alg), 34u);  // -(34+1) = -35
+    EXPECT_EQ(cbor_get_int(alg), 50u);  // CBOR negative-integer argument 50 encodes -51 (ESP384)
 
     cbor_item_t* kid = map_lookup_uint(prot.get(), 4);
     ASSERT_NE(kid, nullptr);

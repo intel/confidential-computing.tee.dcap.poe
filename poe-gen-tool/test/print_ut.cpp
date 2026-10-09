@@ -175,12 +175,27 @@ TEST_F(PrintTest, Ctx_Autodetect_SurfacesFields) {
     ASSERT_EQ(run_print(pp), ExitCode::Success);
     const auto j = json::parse(cap.str());
     EXPECT_EQ(j.at("kind"), "ctx");
-    EXPECT_EQ(j.at("protected").at("algName"), "ES384");
+    EXPECT_EQ(j.at("protected").at("alg"), -51);
+    EXPECT_EQ(j.at("protected").at("algName"), "ESP384");
     EXPECT_EQ(j.at("protected").at("signerName"), kSigner);
     EXPECT_EQ(j.at("corim").at("platformInstanceId"), kPiidHexUpper);
     EXPECT_EQ(j.at("corim").at("ownerName"), kOwner);
     ASSERT_TRUE(j.at("x5chain").at("present").get<bool>());
     EXPECT_EQ(j.at("x5chain").at("subjects").at(0), "PoE Test Leaf");
+}
+
+TEST_F(PrintTest, Ctx_LegacyES384AlgorithmName) {
+    const auto p = write_bytes("poe.ctx.cbor",
+        test_helpers::build_ctx(test_helpers::kProt, make_payload_bytes()));
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("protected").at("alg"), -35);
+    EXPECT_EQ(j.at("protected").at("algName"), "ES384");
 }
 
 TEST_F(PrintTest, Ctx_DeferredX5chain) {
@@ -247,7 +262,8 @@ TEST_F(PrintTest, SignedCorim_Autodetect_SurfacesFields) {
     EXPECT_EQ(j.at("kind"), "signed-corim");
     EXPECT_TRUE(j.at("signaturePresent").get<bool>());
     EXPECT_EQ(j.at("signatureBytes"), 96);
-    EXPECT_EQ(j.at("protected").at("algName"), "ES384");
+    EXPECT_EQ(j.at("protected").at("alg"), -51);
+    EXPECT_EQ(j.at("protected").at("algName"), "ESP384");
     EXPECT_EQ(j.at("protected").at("signerName"), kSigner);
     EXPECT_EQ(j.at("protected").at("refreshUri"), kRefreshUri);
     EXPECT_EQ(j.at("corim").at("platformInstanceId"), kPiidHexUpper);

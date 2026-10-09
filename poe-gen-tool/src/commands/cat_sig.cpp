@@ -101,7 +101,9 @@ ExitCode run_cat_sig(const CatSigParams& params) {
                   << "  payload      : " << env.payload_bstr.size()   << " bytes\n"
                   << "  x5chain      : " << shipping.der.size()        << " cert(s)\n"
                   << "  sign1        : " << sign1_bytes.size()        << " bytes\n"
-                  << "  verify       : OK (ES384 vs x5chain[0])\n";
+                  << "  verify       : OK ("
+                  << protected_header_algorithm_name(env.protected_bstr)
+                  << " vs x5chain[0])\n";
     }
     return ExitCode::Success;
 }

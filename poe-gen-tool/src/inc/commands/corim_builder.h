@@ -17,7 +17,7 @@ namespace intel::dcap::poe::gen {
 /**
  * Build the COSE protected header map (not yet serialized to bstr).
  *
- *   { 1: -35,                          ; alg-id ES384
+ *   { 1: -51,                          ; alg-id ESP384
  *     3: "application/rim+cbor",       ; content-type
  *     4: kid_bytes,                    ; kid (COSE Key Thumbprint, SHA-384, 48 B)
  *     15: { 1: signer_name },          ; CWT-Claims (iss); sole REQUIRED carrier

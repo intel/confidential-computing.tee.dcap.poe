@@ -113,8 +113,8 @@ CborItem build_protected_header_map(std::span<const uint8_t> kid_bytes,
     const size_t n = url.empty() ? 4UL : 5UL;
     CborItem map = cbor_map(n);
 
-    // 1: -35  (alg-id ES384 / ECDSA P-384) — spec: hardcoded in first instance.
-    map_add(map.get(), cbor_u(1), cbor_encode_negint8(34));  // -(34+1) = -35
+    // 1: -51  (alg-id ESP384 / ECDSA P-384) — Intel producer MUST emit ESP384.
+    map_add(map.get(), cbor_u(1), cbor_encode_negint8(50));  // -(50+1) = -51
 
     // 3: "application/rim+cbor"
     map_add(map.get(), cbor_u(3), cbor_tstr("application/rim+cbor"));

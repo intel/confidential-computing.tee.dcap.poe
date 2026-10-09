@@ -42,6 +42,18 @@ TEST(RequireRawEs384Signature, CorrectRawSize_Returned) {
     EXPECT_EQ(require_raw_es384_signature(raw), raw);
 }
 
+TEST(ProtectedHeaderAlgorithmName, DecodesKnownAndUnknownAlgorithms) {
+    EXPECT_EQ(cose_algorithm_name(-51), "ESP384");
+    EXPECT_EQ(cose_algorithm_name(-35), "ES384");
+    EXPECT_EQ(cose_algorithm_name(999), "alg(999)");
+    EXPECT_EQ(protected_header_algorithm_name({0xA1, 0x01, 0x38, 0x32}), "ESP384");
+    EXPECT_EQ(protected_header_algorithm_name({0xA1, 0x01, 0x38, 0x22}), "ES384");
+    EXPECT_EQ(protected_header_algorithm_name({0xA1, 0x01, 0x19, 0x03, 0xE7}), "alg(999)");
+    EXPECT_EQ(protected_header_algorithm_name({0xA0}), "unknown");
+    EXPECT_EQ(protected_header_algorithm_name({0xA1, 0x01, 0x60}), "unknown");
+    EXPECT_EQ(protected_header_algorithm_name({0xFF}), "unknown");
+}
+
 // ─── subject_common_name ─────────────────────────────────────────────────────
 
 TEST(SubjectCommonName, GarbageDer_ReturnsNullopt) {

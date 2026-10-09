@@ -61,10 +61,6 @@ std::string hex_upper(std::string_view hex) {
     return out;
 }
 
-std::string alg_name(int64_t alg) {
-    return alg == -35 ? "ES384" : "alg(" + std::to_string(alg) + ")";
-}
-
 json parse_json(const std::vector<uint8_t>& bytes, const std::string& path) {
     try {
         return json::parse(bytes.begin(), bytes.end());
@@ -84,7 +80,7 @@ json decode_protected(const std::vector<uint8_t>& bytes) {
     if (cbor_item_t* alg = map_get(map, 1)) {
         const int64_t a = read_alg(alg);
         out["alg"]     = a;
-        out["algName"] = alg_name(a);
+        out["algName"] = cose_algorithm_name(a);
     }
     if (cbor_item_t* ct = map_get(map, 3)) {
         if (cbor_isa_string(ct) && !cbor_string_is_indefinite(ct)) {

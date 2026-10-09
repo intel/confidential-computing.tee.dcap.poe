@@ -18,8 +18,8 @@ namespace intel::dcap::poe::eval_lib {
  * @brief Verifies the COSE_Sign1 signature of a signed CoRIM.
  *
  * Uses the certificate chain (x5chain) embedded in the CoRIM to verify the
- * ECDSA signature over the serialised Sig_Structure.  The hash algorithm is
- * inferred from the EC curve of the leaf certificate (P-256→SHA-256, P-384→SHA-384, P-521→SHA-512).
+ * ECDSA signature over the serialised Sig_Structure. Accepts ESP384 (COSE alg -51)
+ * and legacy ES384 (COSE alg -35); both require a P-384 leaf key and SHA-384.
  */
 class SignatureVerifier {
 public:

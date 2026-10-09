@@ -166,13 +166,13 @@ PoeStatus SignatureVerifier::verify(const CorimData& corim_data, std::string& ce
         return PoeStatus::ERROR_CERT_CHAIN_INVALID;
     }
 
-    // Validate that the algId in the protected header matches the leaf certificate's key algorithm/curve.
-    // We enforce ECDSA P-384 (alg-id = -35).
-    if (corim_data.algId != -35) {
+    // Validate that the algId in the protected header is one of the two admitted
+    // P-384/SHA-384 COSE code points: ESP384 (-51, preferred) or ES384 (-35, legacy).
+    if (corim_data.algId != -51 && corim_data.algId != -35) {
         return PoeStatus::ERROR_SIGNATURE_INVALID;
     }
 
-    if (EVP_PKEY_base_id(pub_key.get()) != EVP_PKEY_EC || EVP_PKEY_get_bits(pub_key.get()) != 384) {
+    if (!shared::is_ec_p384(pub_key.get())) {
         return PoeStatus::ERROR_SIGNATURE_INVALID;
     }
 

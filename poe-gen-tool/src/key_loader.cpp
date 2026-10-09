@@ -5,7 +5,7 @@
 
 #include "key_loader.h"
 
-#include "cose_utils.h"     // is_ec_p384, cose_key_thumbprint_sha384 (+ shared RAII owners)
+#include "cose_utils.h"     // cose_key_thumbprint_sha384 (+ shared RAII owners)
 #include "openssl_utils.h"
 
 #include <openssl/bio.h>
@@ -47,7 +47,7 @@ std::optional<std::string> extract_common_name(X509* cert) {
 // EC key on curve P-384. Reject anything else here so a bad --pubkey is caught
 // at generate time, mirroring assert_leaf_supports_es384 for the x5chain path.
 void assert_pubkey_is_es384(EVP_PKEY* pkey, const std::string& path) {
-    if (!is_ec_p384(pkey)) {
+    if (!shared::is_ec_p384(pkey)) {
         throw_with_path(
             "public key is not an EC P-384 key (ES384 requires P-384) in", path);
     }

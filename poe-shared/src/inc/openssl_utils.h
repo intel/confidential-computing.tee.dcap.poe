@@ -232,6 +232,14 @@ struct X509ValidityWindow {
 [[nodiscard]] std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey);
 
 /**
+ * Check whether `pkey` is an EC key on the NIST P-384 curve.
+ *
+ * Returns false for null or non-EC keys, other curves, or when OpenSSL cannot
+ * read the named group.
+ */
+[[nodiscard]] bool is_ec_p384(EVP_PKEY* pkey);
+
+/**
  * Safely converts an ASN1_STRING (using standard opaque getters) into
  * a standard read-only byte span.
  */

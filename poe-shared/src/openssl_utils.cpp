@@ -272,6 +272,21 @@ std::optional<std::string> extract_x509_name_field(const X509_NAME* name, const 
     return result;
 }
 
+bool is_ec_p384(EVP_PKEY* pkey) {
+    if (!pkey || EVP_PKEY_get_base_id(pkey) != EVP_PKEY_EC) {
+        return false;
+    }
+
+    char group[80] = {0};
+    std::size_t group_name_len = 0;
+    if (EVP_PKEY_get_group_name(pkey, group, sizeof(group), &group_name_len) != 1) {
+        return false;
+    }
+
+    const std::string_view name(group, group_name_len);
+    return name == "P-384" || name == "secp384r1";
+}
+
 std::vector<std::uint8_t> sha384_of_spki(EVP_PKEY* pkey) {
     if (!pkey) {
         throw std::runtime_error("sha384_of_spki: null EVP_PKEY");

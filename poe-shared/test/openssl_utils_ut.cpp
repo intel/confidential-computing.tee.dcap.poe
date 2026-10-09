@@ -57,6 +57,29 @@ TEST(OpenSslAliasTest, OwnsExtensionValuesWithMatchingOpenSslDeleters) {
     ASSERT_NE(key_usage, nullptr);
 }
 
+TEST(IsEcP384Test, AcceptsNistP384) {
+    EVPKeyPtr pkey{EVP_EC_gen("P-384")};
+    ASSERT_TRUE(pkey);
+
+    EXPECT_TRUE(is_ec_p384(pkey.get()));
+}
+
+TEST(IsEcP384Test, RejectsBrainpoolP384) {
+    EVPKeyPtr pkey{EVP_EC_gen("brainpoolP384r1")};
+    ASSERT_TRUE(pkey);
+    ASSERT_EQ(EVP_PKEY_get_bits(pkey.get()), 384);
+
+    EXPECT_FALSE(is_ec_p384(pkey.get()));
+}
+
+TEST(IsEcP384Test, RejectsNonEcAndNullKeys) {
+    EXPECT_FALSE(is_ec_p384(nullptr));
+
+    EVPKeyPtr pkey{EVP_RSA_gen(2048)};
+    ASSERT_TRUE(pkey);
+    EXPECT_FALSE(is_ec_p384(pkey.get()));
+}
+
 TEST(ParseX509DerTest, RequiresFullInputConsumption) {
     auto key  = test::generate_key();
     auto cert = test::create_self_signed_cert("strict.example.com", key.get());

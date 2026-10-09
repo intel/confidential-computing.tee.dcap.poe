@@ -96,6 +96,16 @@ struct CtxX5Chain {
 [[nodiscard]] std::optional<std::vector<uint8_t>> extract_protected_header_kid(
     const std::vector<uint8_t>& protected_bstr);
 
+// COSE algorithm display name shared by `print` and signing diagnostics.
+// Unknown integer IDs are rendered as `alg(<id>)`.
+[[nodiscard]] std::string cose_algorithm_name(std::int64_t alg);
+
+// Best-effort name for protected-header `alg` (label 1). Returns "unknown"
+// when the header or algorithm metadata is missing or malformed; this is for
+// diagnostics only and does not participate in sign/verify policy.
+[[nodiscard]] std::string protected_header_algorithm_name(
+    const std::vector<uint8_t>& protected_bstr);
+
 // Signing-key locator surfaced by `derive-tbs` so the operator can route the
 // TBS to the correct external-signer slot without re-parsing the ctx envelope.
 //   kidHex              : hex of the frozen protected-header kid (label 4);
@@ -161,9 +171,6 @@ struct SigningKeyLocator {
 // Verify that `pkey` is the private counterpart of the public key in `cert_der`.
 // Throws on mismatch or malformed certificate.
 void assert_key_matches_cert(EVP_PKEY* pkey, const std::vector<uint8_t>& cert_der);
-
-// True when pkey is an EC key on curve P-384 (the only curve ES384 accepts).
-[[nodiscard]] bool is_ec_p384(EVP_PKEY* pkey);
 
 // COSE Key Thumbprint of an EC P-384 public key, SHA-384 (RFC 9679): SHA-384 over
 // the canonical CBOR COSE_Key { 1: 2, -1: 2, -2: <X>, -3: <Y> }. This is the

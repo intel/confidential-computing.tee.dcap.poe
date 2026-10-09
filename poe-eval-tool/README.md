@@ -88,8 +88,8 @@ Examples:
 `id-owner` performs the following checks, in order, and fails closed on the
 first one that does not pass:
 
-1. Parses the signed CoRIM and verifies its `ES384` signature against the
-   embedded `x5chain`.
+1. Parses the signed CoRIM and verifies its `ESP384` (`-51`) or legacy
+   `ES384` (`-35`) signature against the embedded `x5chain`.
 2. Cross-validates the Platform Instance ID (PIID) between the CoRIM
    endorsement and the supplied quote.
 3. (Unless `--no-check-kid` is given) cross-checks the CoRIM's `kid`

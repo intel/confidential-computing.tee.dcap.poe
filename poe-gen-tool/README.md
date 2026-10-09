@@ -34,7 +34,8 @@ Commands:
   derive-tbs  Derive COSE Sig_Structure (to-be-signed) bytes from poe.ctx.cbor
   cat-sig     Assemble the final signed CoRIM from poe.ctx.cbor + external
               raw ECDSA P-384 signature
-  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)
+  sign        Sign poe.ctx.cbor in-process with a local PEM key
+              (ECDSA P-384 / SHA-384)
   genkey      Generate a debug ES384 chain (root + leaf) for local testing
   prepare     Run extract -> generate -> derive-tbs in one step (external-signing flow)
   issue       Run extract -> generate -> sign in one step (local in-process signing)
@@ -602,9 +603,9 @@ Examples:
 ```
 
 `sign` is the in-process counterpart of the `derive-tbs` + `cat-sig` pair:
-it reads the unsigned `poe.ctx.cbor`, signs it locally with `ES384`
-(`ECDSA P-384 / SHA-384`) using the supplied PEM key, and writes the same
-wire-format untagged `COSE_Sign1` CoRIM that `cat-sig` would produce.
+it reads the unsigned `poe.ctx.cbor`, signs it locally with ECDSA P-384 / SHA-384
+using the supplied PEM key, and writes the same wire-format untagged
+`COSE_Sign1` CoRIM that `cat-sig` would produce.
 
 Use `sign` when the private key material is available on the same host
 running the tool. When the key lives in an external signer (the key file

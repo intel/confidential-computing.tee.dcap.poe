@@ -270,8 +270,8 @@ void show_sign_usage(const cxxopts::Options& options) {
     std::cout << "  " << VER_PRODUCTNAME_STR
               << " sign --signature-provider key:signer.key --out poe.signed.corim poe.ctx.cbor\n\n";
     std::cout << "Notes:\n"
-              << "  Signs the ctx envelope in-process with ES384 and writes the\n"
-              << "  final untagged COSE_Sign1 CoRIM. The 'key:' provider takes a\n"
+              << "  Signs the ctx envelope in-process with ECDSA P-384 / SHA-384 and writes\n"
+              << "  the final untagged COSE_Sign1 CoRIM. The 'key:' provider takes a\n"
               << "  PEM EC P-384 private key; the 'script:' provider is not yet\n"
               << "  supported. The signer cert chain comes from the ctx envelope,\n"
               << "  or from --x5chain when the ctx is deferred ('generate\n"
@@ -332,7 +332,8 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  generate    Build unsigned CoRIM (poe.ctx.cbor) from platform identifiers\n";
     std::cout << "  derive-tbs  Derive COSE Sig_Structure bytes from poe.ctx.cbor for external signing\n";
     std::cout << "  cat-sig     Assemble final signed CoRIM from poe.ctx.cbor + external raw signature\n";
-    std::cout << "  sign        Sign poe.ctx.cbor in-process with a local PEM key (ES384)\n";
+    std::cout << "  sign        Sign poe.ctx.cbor in-process with a local PEM key\n"
+              << "              (ECDSA P-384 / SHA-384)\n";
     std::cout << "  genkey      Generate a debug ES384 chain (root + leaf) for local testing\n";
     std::cout << "  prepare     Run extract -> generate -> derive-tbs in one step (external-signing flow)\n";
     std::cout << "  print       Pretty-print any tool artefact (JSON or CBOR) for inspection\n";
