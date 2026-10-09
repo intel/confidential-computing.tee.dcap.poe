@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/intel/confidential-computing.tee.dcap.poe/poe-gen-tool/schemas-internal/extract-output-with-devid-provenance-annotations.schema.json",
+  "title": "Intel(R) Platform Ownership Endorsement Generator - verify-devid command Output",
+  "description": "JSON output produced by the Intel(R) Platform Ownership Endorsement Generator (poe-gen-tool) 'verify-devid' command. It contains the extract output shape and a deviceIdProvenanceVerification annotation.",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../schemas/extract-output.schema.json"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "deviceIdProvenanceVerification": {
+          "$ref": "#/$defs/deviceIdProvenanceVerification"
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "deviceIdProvenanceVerification": {
+      "type": "object",
+      "description": "Provenance-verification annotation added by the poe-gen-tool 'verify-devid' mode. Absent from a plain 'extract' document. Consumers decide on 'result' alone; 'checks' is explanatory metadata.",
+      "required": [
+        "result",
+        "checks"
+      ],
+      "properties": {
+        "result": {
+          "type": "string",
+          "description": "The sole gate signal. 'verified' = ownership vouched for; 'rejected' = at least one device ID not owned; 'unverified' = ownership deliberately not checked (authenticity-only PCM path).",
+          "enum": [
+            "verified",
+            "rejected",
+            "unverified"
+          ]
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional RFC 3339 UTC timestamp of when the tool ran the verification. Present on every run; excluded from any reproducible / byte-for-byte comparison of the output."
+        },
+        "checks": {
+          "type": "object",
+          "description": "Per-check outcome breakdown. Explanatory only; never a substitute for 'result'.",
+          "required": [
+            "sourceAuthenticity",
+            "ownership"
+          ],
+          "properties": {
+            "sourceAuthenticity": {
+              "type": "object",
+              "description": "Did the input's origin cryptographically authenticate?",
+              "required": [
+                "outcome",
+                "mechanism",
+                "revocation"
+              ],
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "skipped",
+                    "not-applicable"
+                  ]
+                },
+                "mechanism": {
+                  "type": "string",
+                  "description": "How the origin was authenticated. Free string so future mechanisms are new values, not a schema break. Current values: 'pcm-signature', 'none'.",
+                  "examples": [
+                    "pcm-signature",
+                    "none"
+                  ]
+                },
+                "revocation": {
+                  "type": "string",
+                  "description": "Whether the signing chain's revocation status was checked. 'manual' in phase 2B - the tool runs no CRL/OCSP; the caller runs it against signingCertChainPem. 'not-applicable' when there is no chain.",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "manual",
+                    "not-applicable"
+                  ]
+                },
+                "certChainAnchorVerified": {
+                  "type": "boolean",
+                  "description": "Present only for a 'pcm' input. True iff --pcm-trust-anchor was supplied and the PCM signing chain anchored to it; false when the anchor was omitted (signature still verified against the inline chain). Same field as the poe-eval-tool 'id-owner --json' envelope."
+                },
+                "signingCertChainPem": {
+                  "type": "string",
+                  "description": "Present only for a 'pcm' input. The PCM signing chain as a leaf-to-root PEM bundle (concatenated certificate blocks), echoed so the caller can run the manual revocation check. Same field name and format as the poe-eval-tool 'id-owner --json' envelope."
+                }
+              }
+            },
+            "ownership": {
+              "type": "object",
+              "description": "Does the operator own the device IDs?",
+              "required": [
+                "outcome",
+                "mechanism"
+              ],
+              "properties": {
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "pass",
+                    "fail",
+                    "skipped"
+                  ]
+                },
+                "mechanism": {
+                  "type": "string",
+                  "description": "The resolved --trusted-devid-provider scheme, or 'none' when skipped. Free string for future provider schemes. Current values: 'file', 'script', 'none'.",
+                  "examples": [
+                    "file",
+                    "script",
+                    "none"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": true,
+  "examples": [
+    {
+      "syntaxVersion": 1,
+      "platformInstanceId": "0A0B0C0D0E0F101112131415161718FF",
+      "deviceIds": [
+        "A1B2C3D4E5F60718293A4B5C6D7E8F90",
+        "B2C3D4E5F6071829304A5B6C7D8E9FA0"
+      ],
+      "deviceIdProvenanceVerification": {
+        "result": "verified",
+        "verifiedAt": "2026-08-31T22:42:49Z",
+        "checks": {
+          "sourceAuthenticity": {
+            "outcome": "not-applicable",
+            "mechanism": "none",
+            "revocation": "not-applicable"
+          },
+          "ownership": {
+            "outcome": "pass",
+            "mechanism": "script"
+          }
+        }
+      }
+    },
+    {
+      "syntaxVersion": 1,
+      "platformInstanceId": "0A0B0C0D0E0F101112131415161718FF",
+      "deviceIds": [
+        "A1B2C3D4E5F60718293A4B5C6D7E8F90"
+      ],
+      "deviceIdProvenanceVerification": {
+        "result": "unverified",
+        "verifiedAt": "2026-08-31T22:42:49Z",
+        "checks": {
+          "sourceAuthenticity": {
+            "outcome": "pass",
+            "mechanism": "pcm-signature",
+            "certChainAnchorVerified": false,
+            "revocation": "manual",
+            "signingCertChainPem": "-----BEGIN CERTIFICATE-----\n...leaf...\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n...root...\n-----END CERTIFICATE-----\n"
+          },
+          "ownership": {
+            "outcome": "skipped",
+            "mechanism": "none"
+          }
+        }
+      }
+    }
+  ]
+}
