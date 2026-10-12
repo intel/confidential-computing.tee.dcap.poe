@@ -108,11 +108,20 @@ std::chrono::system_clock::time_point parse_rfc3339(const std::string& s) {
     const int offset_minutes =
         (fields.offset == "Z" || fields.offset == "z") ? 0 : parse_offset_minutes(s, fields.offset);
 
-    const std::chrono::sys_days days{ymd};
-    const auto local_tp = days + std::chrono::hours{hour} + std::chrono::minutes{min} + std::chrono::seconds{sec};
+    // Keep the calculation at second resolution until after the UTC offset is applied and
+    // the result is checked against system_clock's range; converting earlier may overflow.
+    const std::chrono::sys_seconds utc_tp = std::chrono::sys_days{ymd} + std::chrono::hours{hour} +
+                                            std::chrono::minutes{min} + std::chrono::seconds{sec} -
+                                            std::chrono::minutes{offset_minutes};
 
-    // Convert from the supplied offset to UTC: UTC = local - offset.
-    return std::chrono::system_clock::time_point{local_tp} - std::chrono::minutes{offset_minutes};
+    const auto earliest_utc = std::chrono::ceil<std::chrono::seconds>(std::chrono::system_clock::time_point::min());
+    const auto latest_utc   = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::time_point::max());
+
+    if (utc_tp < earliest_utc || utc_tp > latest_utc) {
+        throw rfc3339_error(s, "timestamp out of range for system_clock");
+    }
+
+    return std::chrono::system_clock::time_point{utc_tp};
 }
 
 std::string format_rfc3339(std::chrono::system_clock::time_point tp) {

@@ -97,6 +97,25 @@ TEST(ParseRfc3339Test, LeapYearFeb29_Accepted) {
     EXPECT_NO_THROW(parse_rfc3339("2024-02-29T00:00:00Z"));
 }
 
+TEST(ParseRfc3339Test, TimestampOutsideSystemClockRange_Throws) {
+    EXPECT_THROW(parse_rfc3339("0001-01-01T00:00:00Z"), std::invalid_argument);
+    EXPECT_THROW(parse_rfc3339("2825-01-01T00:00:00Z"), std::invalid_argument);
+    EXPECT_THROW(parse_rfc3339("9999-12-31T23:59:59Z"), std::invalid_argument);
+}
+
+TEST(ParseRfc3339Test, WholeSecondSystemClockBounds_Accepted) {
+    const auto earliest = std::chrono::system_clock::time_point{
+        std::chrono::ceil<std::chrono::seconds>(std::chrono::system_clock::time_point::min())};
+    const auto latest = std::chrono::system_clock::time_point{
+        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::time_point::max())};
+
+    const auto earliest_text = format_rfc3339(earliest);
+    const auto latest_text   = format_rfc3339(latest);
+
+    EXPECT_EQ(parse_rfc3339(earliest_text), earliest);
+    EXPECT_EQ(parse_rfc3339(latest_text), latest);
+}
+
 TEST(ParseRfc3339Test, NonLeapYearFeb29_Throws) {
     EXPECT_THROW(parse_rfc3339("2026-02-29T00:00:00Z"), std::invalid_argument);
 }

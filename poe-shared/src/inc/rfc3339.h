@@ -24,7 +24,8 @@ namespace intel::dcap::poe::shared {
  * A bare "YYYY-MM-DD" date (with no time/offset) is NOT accepted.
  * This parser accepts a strict subset of the RFC 3339 grammar: leap seconds
  * (second == 60) are NOT accepted; second must be in 00-59.
- * Throws std::invalid_argument on bad input.
+ * Throws std::invalid_argument on bad input or if the UTC instant is outside
+ * system_clock's representable range.
  */
 std::chrono::system_clock::time_point parse_rfc3339(const std::string& s);
 
