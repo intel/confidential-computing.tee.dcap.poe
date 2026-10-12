@@ -10,6 +10,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -123,6 +124,39 @@ TEST(DecodeBase64Test, RejectsNonCanonicalInput) {
     for (const auto value : invalid) {
         EXPECT_FALSE(decode_base64(value).has_value()) << value;
     }
+}
+
+TEST(DecodeHexTest, DecodesMixedCaseInput) {
+    const auto decoded = decode_hex("00aBfF");
+
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_EQ(*decoded, (std::vector<std::byte>{std::byte{0x00}, std::byte{0xAB}, std::byte{0xFF}}));
+}
+
+TEST(DecodeHexTest, AcceptsEmptyInput) {
+    const auto decoded = decode_hex("");
+
+    ASSERT_TRUE(decoded.has_value());
+    EXPECT_TRUE(decoded->empty());
+}
+
+TEST(DecodeHexTest, RejectsOddLengthAndInvalidInput) {
+    constexpr std::array<std::string_view, 4> invalid{"0", "000", "gg", "00 "};
+
+    for (const auto value : invalid) {
+        EXPECT_FALSE(decode_hex(value).has_value()) << value;
+    }
+}
+
+TEST(ToUint8BytesTest, ConvertsAllByteValues) {
+    const std::vector<std::byte> bytes{
+        std::byte{0x00},
+        std::byte{0x0F},
+        std::byte{0xA5},
+        std::byte{0xFF},
+    };
+
+    EXPECT_EQ(to_uint8_bytes(bytes), (std::vector<std::uint8_t>{0x00, 0x0F, 0xA5, 0xFF}));
 }
 
 }  // namespace intel::dcap::poe::shared

@@ -7,6 +7,7 @@
 #include "test_data_loader.h"
 #include "file_utils.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -55,6 +56,27 @@ std::filesystem::path resolve_test_data_path(std::string_view relative_path) {
 std::vector<std::byte> load_test_data(std::string_view relative_path) {
     const std::filesystem::path path = resolve_test_data_path(relative_path);
     return shared::read_file(path);
+}
+
+std::vector<std::string> load_test_data_lines(std::string_view relative_path) {
+    const std::vector<std::byte> bytes = load_test_data(relative_path);
+    std::vector<std::string> lines;
+
+    const std::byte newline = std::byte{static_cast<unsigned char>('\n')};
+    auto line_begin         = bytes.cbegin();
+    while (line_begin != bytes.cend()) {
+        const auto line_end = std::find(line_begin, bytes.cend(), newline);
+        if (line_begin != line_end) {
+            lines.emplace_back(reinterpret_cast<const char*>(&*line_begin), line_end - line_begin);
+        }
+
+        line_begin = line_end;
+        if (line_begin != bytes.cend()) {
+            ++line_begin;
+        }
+    }
+
+    return lines;
 }
 
 std::filesystem::path copy_test_data(std::string_view relative_path, const std::filesystem::path& destination) {

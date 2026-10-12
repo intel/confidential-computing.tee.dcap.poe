@@ -16,23 +16,8 @@
 #include <vector>
 
 namespace intel::dcap::poe::gen {
+
 namespace {
-
-[[nodiscard]] bool is_hex_digit(char c) noexcept {
-    const auto value = static_cast<unsigned char>(c);
-
-    return (value >= static_cast<unsigned char>('0') && value <= static_cast<unsigned char>('9')) ||
-           (value >= static_cast<unsigned char>('a') && value <= static_cast<unsigned char>('f')) ||
-           (value >= static_cast<unsigned char>('A') && value <= static_cast<unsigned char>('F'));
-}
-
-[[nodiscard]] unsigned int hex_value(char c) noexcept {
-    if (c >= '0' && c <= '9') return static_cast<unsigned int>(c - '0');
-
-    if (c >= 'a' && c <= 'f') return static_cast<unsigned int>(c - 'a' + 10);
-
-    return static_cast<unsigned int>(c - 'A' + 10);
-}
 
 template <typename Traits>
 [[nodiscard]] bool is_allowed_size(std::size_t size) noexcept {
@@ -53,26 +38,6 @@ template <typename Traits>
     return out.str();
 }
 
-template <typename Traits>
-[[nodiscard]] std::vector<std::byte> decode_hex(std::string_view text) {
-    std::vector<std::byte> bytes;
-    bytes.reserve(text.size() / 2);
-
-    for (std::size_t index = 0; index + 1 < text.size(); index += 2) {
-        const char high = text[index];
-        const char low  = text[index + 1];
-
-        if (!is_hex_digit(high) || !is_hex_digit(low)) {
-            const char invalid_char = !is_hex_digit(high) ? high : low;
-            throw std::invalid_argument(shared::format("Invalid hex character: {}", invalid_char));
-        }
-
-        bytes.push_back(std::byte{static_cast<unsigned char>((hex_value(high) << 4) | hex_value(low))});
-    }
-
-    return bytes;
-}
-
 }  // namespace
 
 template <typename Traits>
@@ -86,7 +51,11 @@ HexId<Traits> HexId<Traits>::parse(std::string_view text) {
         throw std::invalid_argument(shared::format("{} must be {} hex characters; got {}", Traits::label,
                                                    allowed_sizes_text<Traits>(true), text.size()));
     }
-    return HexId<Traits>(decode_hex<Traits>(text));
+    auto decoded = shared::decode_hex(text);
+    if (!decoded.has_value()) {
+        throw std::invalid_argument(shared::format("{} contains a non-hexadecimal character", Traits::label));
+    }
+    return HexId<Traits>(std::move(*decoded));
 }
 
 template <typename Traits>

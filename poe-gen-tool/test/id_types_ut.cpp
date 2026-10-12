@@ -109,16 +109,6 @@ TEST(IdTypesTest, PlatformInstanceIdValidatesWidthsAndHex) {
     }
 }
 
-TEST(IdTypesTest, InvalidHexCharacterIsReported) {
-    std::string error_message;
-    try {
-        (void)PlatformInstanceId::parse(std::string(31, 'a') + "g");
-    } catch (const std::invalid_argument& e) {
-        error_message = e.what();
-    }
-    EXPECT_EQ(error_message, "Invalid hex character: g");
-}
-
 TEST(IdTypesTest, DeviceIdCanonicalizesAndExposesBytes) {
     const auto device                     = DeviceId::parse("00112233445566778899aabbccddeeff");
     const std::vector<std::byte> expected = {

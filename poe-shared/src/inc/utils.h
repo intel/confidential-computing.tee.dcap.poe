@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -43,5 +44,17 @@ namespace intel::dcap::poe::shared {
  * Whitespace, URL-safe characters, unpadded input, non-final padding, and non-zero pad bits are rejected.
  */
 [[nodiscard]] std::optional<std::vector<std::byte>> decode_base64(std::string_view encoded);
+
+/**
+ * Strictly decodes hexadecimal text.
+ *
+ * Mixed-case hexadecimal digits are accepted; odd-length and invalid input are rejected.
+ */
+[[nodiscard]] std::optional<std::vector<std::byte>> decode_hex(std::string_view encoded);
+
+/**
+ * Converts bytes to an unsigned 8-bit byte vector.
+ */
+[[nodiscard]] std::vector<std::uint8_t> to_uint8_bytes(std::span<const std::byte> bytes);
 
 }  // namespace intel::dcap::poe::shared

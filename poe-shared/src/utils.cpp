@@ -17,6 +17,13 @@ namespace {
     return position == std::string_view::npos ? -1 : static_cast<int>(position);
 }
 
+[[nodiscard]] int hex_value(const char character) noexcept {
+    if (character >= '0' && character <= '9') return character - '0';
+    if (character >= 'a' && character <= 'f') return character - 'a' + 10;
+    if (character >= 'A' && character <= 'F') return character - 'A' + 10;
+    return -1;
+}
+
 }  // namespace
 
 std::span<const std::byte> string_as_bytes(std::string_view value) noexcept {
@@ -91,6 +98,38 @@ std::optional<std::vector<std::byte>> decode_base64(const std::string_view encod
         decoded.push_back(static_cast<std::byte>((third << 6) | fourth));
     }
     return decoded;
+}
+
+std::optional<std::vector<std::byte>> decode_hex(const std::string_view encoded) {
+    if (encoded.size() % 2U != 0U) {
+        return std::nullopt;
+    }
+
+    const std::size_t decoded_size = encoded.size() / 2U;
+    std::vector<std::byte> decoded;
+    if (decoded_size > decoded.max_size()) {
+        return std::nullopt;
+    }
+    decoded.reserve(decoded_size);
+
+    for (std::size_t index = 0; index + 1 < encoded.size(); index += 2U) {
+        const int high = hex_value(encoded[index]);
+        const int low  = hex_value(encoded[index + 1U]);
+        if (high < 0 || low < 0) {
+            return std::nullopt;
+        }
+        decoded.push_back(static_cast<std::byte>((high << 4) | low));
+    }
+    return decoded;
+}
+
+std::vector<std::uint8_t> to_uint8_bytes(const std::span<const std::byte> bytes) {
+    std::vector<std::uint8_t> result;
+    result.reserve(bytes.size());
+    for (const std::byte byte : bytes) {
+        result.push_back(std::to_integer<std::uint8_t>(byte));
+    }
+    return result;
 }
 
 }  // namespace intel::dcap::poe::shared

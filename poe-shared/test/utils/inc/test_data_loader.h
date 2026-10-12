@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -20,6 +21,9 @@ namespace intel::dcap::poe::test {
 // Throws std::invalid_argument for invalid source paths and std::runtime_error (naming the
 // resolved path) if the file cannot be read.
 std::vector<std::byte> load_test_data(std::string_view relative_path);
+
+// Reads a text fixture and returns its non-empty LF-delimited lines.
+std::vector<std::string> load_test_data_lines(std::string_view relative_path);
 
 // Copies a binary fixture from poe-shared/test/data/ (or a subdirectory of it) to destination
 // and returns the destination path.
