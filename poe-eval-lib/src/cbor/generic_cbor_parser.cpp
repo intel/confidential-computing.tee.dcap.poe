@@ -396,9 +396,8 @@ CborArray GenericCborParser::parse_array(const cbor_item_t* item, size_t& depth)
     result.reserve(array_size);
 
     for (size_t i = 0; i < array_size; ++i) {
-        cbor_item_t* elem = cbor_array_get(item, i);
-        result.push_back(parse_value(elem, depth));
-        cbor_decref(&elem);
+        cbor_item_uptr elem(cbor_array_get(item, i));
+        result.push_back(parse_value(elem.get(), depth));
     }
 
     return result;
@@ -463,9 +462,9 @@ CborTag GenericCborParser::parse_tag(const cbor_item_t* item, size_t& depth) {
         throw ParseException("Item is not a CBOR tag");
     }
 
-    uint64_t tag             = cbor_tag_value(item);
-    cbor_item_t* tagged_item = cbor_tag_item(item);
-    CborValue value          = parse_value(tagged_item, depth);
+    uint64_t tag = cbor_tag_value(item);
+    cbor_item_uptr tagged_item(cbor_tag_item(item));
+    CborValue value = parse_value(tagged_item.get(), depth);
 
     return CborTag(tag, std::move(value));
 }
