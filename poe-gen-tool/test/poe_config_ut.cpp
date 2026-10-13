@@ -14,7 +14,9 @@
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
+#include <variant>
 
 namespace intel::dcap::poe::gen {
 
@@ -220,6 +222,86 @@ TEST_F(PoeConfigTest, ResolveConfigPath_NoneFound_ReturnsEmpty) {
     const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", (tmpDir / "does-not-exist.cfg").string());
 
     EXPECT_TRUE(resolve_config_path().empty());
+}
+
+TEST(ConfigSourceTest, NulloptMapsToMonostate) {
+    const auto source = make_config_source(std::nullopt);
+
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(source));
+}
+
+TEST(ConfigSourceTest, ExplicitPathMapsToString) {
+    const auto source = make_config_source(std::optional<std::string>{"explicit.cfg"});
+
+    ASSERT_TRUE(std::holds_alternative<std::string>(source));
+    EXPECT_EQ(std::get<std::string>(source), "explicit.cfg");
+}
+
+TEST(ConfigSourceTest, EngagedEmptyPathMapsToEmptyString) {
+    const auto source = make_config_source(std::optional<std::string>{std::string{}});
+
+    ASSERT_TRUE(std::holds_alternative<std::string>(source));
+    EXPECT_TRUE(std::get<std::string>(source).empty());
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_ExplicitPathWinsOverEnvironment) {
+    const auto environment_path = write(
+        "config-schema-version: 1\nsigner:\n  name: Environment\n", "environment.cfg");
+    const auto explicit_path = write(
+        "config-schema-version: 1\nsigner:\n  name: Explicit\n", "explicit.cfg");
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", environment_path);
+
+    const auto cfg = resolve_config(ConfigSource{explicit_path});
+
+    EXPECT_EQ(cfg.signer.name.value_or(""), "Explicit");
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_ExplicitMissingPathDoesNotUseEnvironment) {
+    const auto environment_path = write(
+        "config-schema-version: 1\nsigner:\n  name: Environment\n", "environment.cfg");
+    const auto explicit_path = (tmpDir / "missing.cfg").string();
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", environment_path);
+
+    EXPECT_THROW(resolve_config(ConfigSource{explicit_path}),
+                 std::runtime_error);
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_ExplicitEmptyPathDoesNotUseEnvironment) {
+    const auto environment_path = write(
+        "config-schema-version: 1\nsigner:\n  name: Environment\n", "environment.cfg");
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", environment_path);
+
+    EXPECT_THROW(resolve_config(ConfigSource{std::string{}}),
+                 std::runtime_error);
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_MonostateUsesEnvironment) {
+    const auto environment_path = write(
+        "config-schema-version: 1\nsigner:\n  name: Environment\n", "environment.cfg");
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", environment_path);
+
+    const auto cfg = resolve_config(ConfigSource{std::monostate{}});
+
+    EXPECT_EQ(cfg.signer.name.value_or(""), "Environment");
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_NoCandidateReturnsDefaultConfig) {
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", (tmpDir / "does-not-exist.cfg").string());
+
+    const auto cfg = resolve_config(ConfigSource{std::monostate{}});
+
+    EXPECT_EQ(cfg.signer.kid, "auto");
+    EXPECT_FALSE(cfg.signer.name.has_value());
+}
+
+TEST_F(PoeConfigTest, ResolveConfig_SnapshotIsReturnedWithoutDiscovery) {
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", "");
+    PoeConfig snapshot;
+    snapshot.signer.name = "Snapshot";
+
+    const auto cfg = resolve_config(ConfigSource{snapshot});
+
+    EXPECT_EQ(cfg.signer.name.value_or(""), "Snapshot");
 }
 
 }  // namespace intel::dcap::poe::gen

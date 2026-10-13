@@ -7,6 +7,7 @@
 
 #include <string>
 
+#include "config/poe_config.h"
 #include "exit_codes.h"
 
 namespace intel::dcap::poe::gen {
@@ -14,7 +15,7 @@ namespace intel::dcap::poe::gen {
 struct GenerateParams {
     std::string inputFile;
     std::string outFile;
-    std::string configFile;
+    ConfigSource config;
     std::string signerName;
     std::string ownerName;
     std::string kid;

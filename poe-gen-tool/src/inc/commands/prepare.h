@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "commands/extract.h"  // InputType
@@ -18,16 +19,17 @@ namespace intel::dcap::poe::gen {
  * `prepare` is a convenience orchestration of the default external-signing
  * flow. It chains, in-process:
  *
- *     extract  ->  generate  ->  derive-tbs
+ *     extract  ->  optional device-ID verification  ->  generate  ->  derive-tbs
  *
  * producing both the unsigned ctx envelope (poe.ctx.cbor) and the COSE
  * Sig_Structure to be signed externally (poe.tbs.cbor). It deliberately
  * stops at the process boundary: the operator signs poe.tbs.cbor with their
  * external signer and finishes with `cat-sig`.
  *
- * The fields mirror the union of the `extract` and `generate` parameters; no
- * artefact-construction logic lives here -- each stage is delegated to the
- * existing `run_extract` / `run_generate` / `run_derive_tbs` entry points.
+ * The fields mirror the union of the `extract` and `generate` parameters plus
+ * the optional trusted device-ID provider gate; no artefact-construction logic
+ * lives here -- each stage is delegated to the existing `run_extract` /
+ * `run_generate` / `run_derive_tbs` entry points.
  */
 struct PrepareParams {
     // -- extract stage ----------------------------------------------------
@@ -36,7 +38,7 @@ struct PrepareParams {
     bool        includeDeviceIds = false;   ///< PM-only --deviceids opt-in
 
     // -- generate stage ---------------------------------------------------
-    std::string configFile;                 ///< path to poe-gen-tool.cfg
+    std::optional<std::string> configFile;  ///< path to poe-gen-tool.cfg
     std::string signerName;                 ///< overrides config signer_name
     std::string ownerName;                  ///< overrides config owner
     std::string kid;                        ///< overrides config / auto-derive
@@ -51,6 +53,10 @@ struct PrepareParams {
     bool        noCheckKid                = false;  ///< skip --kid cross-check
     bool        allowValidityExceedsChain = true;   ///< WARN vs refuse
 
+    // -- optional device-ID verification gate ----------------------------
+    std::optional<std::string> trustedDevidProvider;
+    std::optional<int>         trustedDevidProviderTimeout;
+
     // -- output paths -----------------------------------------------------
     std::string outCtxFile;                 ///< default: poe.ctx.cbor
     std::string outTbsFile;                 ///< default: poe.tbs.cbor
@@ -59,7 +65,8 @@ struct PrepareParams {
 };
 
 /**
- * Run the `prepare` meta-command: extract -> generate -> derive-tbs.
+ * Run the `prepare` meta-command: extract -> optional verification -> generate
+ * -> derive-tbs.
  *
  * On success both `outCtxFile` and `outTbsFile` are written and Success is
  * returned. If any stage fails, its exit-code class is surfaced unchanged and

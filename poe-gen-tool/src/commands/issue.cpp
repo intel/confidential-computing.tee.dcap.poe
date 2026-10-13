@@ -85,7 +85,7 @@ ExitCode run_issue(const IssueParams& params) {
         GenerateParams gp;
         gp.inputFile                 = temp_json;
         gp.outFile                   = temp_ctx;
-        gp.configFile                = params.configFile;
+        gp.config                    = make_config_source(params.configFile);
         gp.signerName                = params.signerName;
         gp.ownerName                 = params.ownerName;
         gp.kid                       = params.kid;

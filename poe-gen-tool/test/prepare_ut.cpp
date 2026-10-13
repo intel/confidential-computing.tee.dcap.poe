@@ -88,6 +88,7 @@ TEST(PrepareParseTest, InputFileOnly_Defaults) {
     // Type left unresolved at parse time; run_prepare autodetects.
     EXPECT_EQ(opts.inputType, InputType::kNone);
     EXPECT_FALSE(opts.includeDeviceIds);
+    EXPECT_FALSE(opts.generate.configFile.has_value());
     EXPECT_TRUE(opts.prepare.outCtxFile.empty());
     EXPECT_TRUE(opts.prepare.outTbsFile.empty());
 }
@@ -124,7 +125,8 @@ TEST(PrepareParseTest, GenerateFlags_Parsed) {
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.fileName,                 "manifest.bin");
-    EXPECT_EQ(opts.generate.configFile,      "custom.yml");
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_EQ(*opts.generate.configFile,     "custom.yml");
     EXPECT_EQ(opts.generate.signerName,      "Intel Corp");
     EXPECT_EQ(opts.generate.ownerName,       "My Owner");
     EXPECT_EQ(opts.generate.kid,             kValidKidHex);
@@ -133,6 +135,15 @@ TEST(PrepareParseTest, GenerateFlags_Parsed) {
     EXPECT_EQ(opts.generate.refreshUri,      "https://example.com/corim/{PIID}");
     EXPECT_EQ(opts.generate.x5chainFile,     "chain.pem");
     EXPECT_TRUE(opts.generate.stripSelfSignedRoot);
+}
+
+TEST(PrepareParseTest, ConfigEmptyValue_IsEngaged) {
+    auto r = runParse({"poe-gen-tool", "prepare", "--config", "", "manifest.bin"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+
+    const auto& opts = std::get<ParsedOptions>(r);
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_TRUE(opts.generate.configFile->empty());
 }
 
 TEST(PrepareParseTest, LifetimeDays_Parsed) {
@@ -161,6 +172,25 @@ TEST(PrepareParseTest, OutCtxOutTbs_Parsed) {
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.prepare.outCtxFile, "a.ctx");
     EXPECT_EQ(opts.prepare.outTbsFile, "b.tbs");
+}
+
+TEST(PrepareParseTest, DeviceIdVerificationOptions_Parsed) {
+    auto r = runParse({"poe-gen-tool", "prepare",
+                       "--trusted-devid-provider", "file:inventory",
+                       "--trusted-devid-provider-timeout", "17", "manifest.bin"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+    const auto& opts = std::get<ParsedOptions>(r);
+    ASSERT_TRUE(opts.prepare.trustedDevidProvider.has_value());
+    EXPECT_EQ(*opts.prepare.trustedDevidProvider, "file:inventory");
+    ASSERT_TRUE(opts.prepare.trustedDevidProviderTimeout.has_value());
+    EXPECT_EQ(*opts.prepare.trustedDevidProviderTimeout, 17);
+}
+
+TEST(PrepareParseTest, PcmTrustAnchor_IsNotAccepted) {
+    auto r = runParse({"poe-gen-tool", "prepare", "--pcm-trust-anchor",
+                       "anchor.pem", "manifest.bin"});
+    ASSERT_TRUE(std::holds_alternative<ExitCode>(r));
+    EXPECT_EQ(std::get<ExitCode>(r), ExitCode::Input);
 }
 
 // --- prepare -- run_prepare integration tests --------------------------------
@@ -216,6 +246,136 @@ TEST_F(PrepareTest, HappyPath_PM_ProducesCtxAndTbs) {
     EXPECT_TRUE(std::filesystem::exists(p.outTbsFile));
     EXPECT_GT(std::filesystem::file_size(p.outCtxFile), 0U);
     EXPECT_GT(std::filesystem::file_size(p.outTbsFile), 0U);
+}
+
+TEST_F(PrepareTest, PiidOnlyProvider_IsDormant) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto cfg = write("provider.cfg",
+                           std::string("config-schema-version: 1\n"
+                                       "signer:\n"
+                                       "  name: Test Signer\n"
+                                       "  kid: \"") + kValidKidHex + "\"\n"
+                                       "endorsement:\n  owner-name: Test Owner\n"
+                                       "verify-devid:\n"
+                                       "  trusted-devid-provider: file:inventory\n");
+    auto p = baseParams(pm, cfg);
+
+    std::ostringstream sink;
+    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Success);
+    EXPECT_TRUE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_TRUE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, DeviceIdsWithoutProvider_UsesPlainHandoff) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto cfg = writeConfig();
+    auto p = baseParams(pm, cfg);
+    p.includeDeviceIds = true;
+
+    std::ostringstream sink;
+    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Success);
+    EXPECT_TRUE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_TRUE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, ActiveCliProviderDelegationFailureStopsBeforeGenerate) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto cfg = writeConfig();
+    auto p = baseParams(pm, cfg);
+    p.includeDeviceIds     = true;
+    p.trustedDevidProvider = "file:" + (tmpDir / "missing-inventory").string();
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Operational);
+    EXPECT_FALSE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_FALSE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, InvalidProviderConfigIsRejectedBeforeExtraction) {
+    const auto cfg = write("invalid-provider.cfg",
+                           "config-schema-version: 1\n"
+                           "verify-devid:\n"
+                           "  trusted-devid-provider: script:relative/provider\n");
+    PrepareParams p = baseParams((tmpDir / "missing.hex").string(), cfg);
+    p.trustedDevidProvider = "file:cli-inventory";
+
+    std::ostringstream out;
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Input);
+    EXPECT_NE(err.str().find("Invalid verify-devid options"), std::string::npos);
+    EXPECT_NE(err.str().find("script path must be absolute"), std::string::npos);
+    EXPECT_FALSE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_FALSE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, MissingExplicitConfig_DoesNotUseEnvironment) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto fallback_path = writeConfig();
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", fallback_path);
+    PrepareParams p = baseParams(pm, (tmpDir / "missing.cfg").string());
+
+    std::ostringstream sink;
+    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_FALSE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, ExplicitEmptyConfig_DoesNotUseEnvironment) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto fallback_path = writeConfig();
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", fallback_path);
+    PrepareParams p = baseParams(pm, "");
+
+    ASSERT_TRUE(p.configFile.has_value());
+    EXPECT_TRUE(p.configFile->empty());
+
+    std::ostringstream sink;
+    StreamRestoreGuard guard(std::cout.rdbuf(sink.rdbuf()), std::cerr.rdbuf(sink.rdbuf()));
+
+    EXPECT_EQ(run_prepare(p), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_FALSE(std::filesystem::exists(p.outTbsFile));
+}
+
+TEST_F(PrepareTest, ActiveProviderDelegationFailureStopsBeforeGenerateAndCleansWorkspace) {
+    const auto pm = write("manifest.hex", buildMinimalValidPM());
+    const auto cfg = write("provider.cfg",
+                           std::string("config-schema-version: 1\n"
+                                       "signer:\n"
+                                       "  name: Test Signer\n"
+                                       "  kid: \"") + kValidKidHex + "\"\n"
+                                       "endorsement:\n  owner-name: Test Owner\n"
+                                       "verify-devid:\n"
+                                       "  trusted-devid-provider: file:inventory\n");
+    auto p = baseParams(pm, cfg);
+    p.includeDeviceIds = true;
+
+    const auto scratch = tmpDir / "provider-tmproot";
+    std::filesystem::create_directories(scratch);
+    std::ostringstream out;
+    std::ostringstream err;
+    ExitCode rc;
+    {
+        const test::ScopedEnvVar tmpdir("TMPDIR", scratch.string());
+        StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_prepare(p);
+    }
+
+    EXPECT_NE(rc, ExitCode::Success);
+    EXPECT_FALSE(std::filesystem::exists(p.outCtxFile));
+    EXPECT_FALSE(std::filesystem::exists(p.outTbsFile));
+    EXPECT_TRUE(std::filesystem::is_empty(scratch));
 }
 
 TEST_F(PrepareTest, HappyPath_Verbose_EmitsProgressLogs) {

@@ -239,6 +239,24 @@ PoeConfig load_poe_config(const std::string& path) {
     return cfg;
 }
 
+ConfigSource make_config_source(std::optional<std::string> explicit_path) {
+    if (!explicit_path) return std::monostate{};
+    return ConfigSource{std::move(*explicit_path)};
+}
+
+PoeConfig resolve_config(const ConfigSource& config_source) {
+    if (const auto* explicit_path = std::get_if<std::string>(&config_source)) {
+        return load_poe_config(*explicit_path);
+    }
+    if (const auto* snapshot = std::get_if<PoeConfig>(&config_source)) {
+        return *snapshot;
+    }
+
+    const std::string config_path = resolve_config_path();
+    if (config_path.empty()) return {};
+    return load_poe_config(config_path);
+}
+
 std::string resolve_config_path() {
     return intel::dcap::poe::shared::resolve_config_path(
         "POE_GEN_TOOL_CONFIG", POE_DEFAULT_CONFIG, std::string(constants::kDefaultConfigFileName));

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 #include "commands/extract.h"  // InputType
@@ -37,7 +38,7 @@ struct IssueParams {
     bool        includeDeviceIds = false;   ///< PM-only --deviceids opt-in
 
     // -- generate stage ---------------------------------------------------
-    std::string configFile;                 ///< path to poe-gen-tool.yml
+    std::optional<std::string> configFile;  ///< path to poe-gen-tool.yml
     std::string signerName;                 ///< overrides config signer_name
     std::string ownerName;                  ///< overrides config owner
     std::string kid;                        ///< overrides config / auto-derive

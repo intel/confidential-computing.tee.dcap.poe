@@ -79,6 +79,7 @@ TEST(IssueParseTest, InputAndKey_Defaults) {
     // Type left unresolved at parse time; run_issue autodetects.
     EXPECT_EQ(opts.inputType, InputType::kNone);
     EXPECT_FALSE(opts.includeDeviceIds);
+    EXPECT_FALSE(opts.generate.configFile.has_value());
     EXPECT_TRUE(opts.outFile.empty());
 }
 
@@ -116,7 +117,8 @@ TEST(IssueParseTest, GenerateFlags_Parsed) {
     const auto& opts = std::get<ParsedOptions>(r);
     EXPECT_EQ(opts.fileName,             "manifest.bin");
     EXPECT_EQ(opts.keyFile,              "signer.key");
-    EXPECT_EQ(opts.generate.configFile,  "custom.yml");
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_EQ(*opts.generate.configFile, "custom.yml");
     EXPECT_EQ(opts.generate.signerName,  "Intel Corp");
     EXPECT_EQ(opts.generate.ownerName,   "My Owner");
     EXPECT_EQ(opts.generate.kid,         "key-001");
@@ -125,6 +127,16 @@ TEST(IssueParseTest, GenerateFlags_Parsed) {
     EXPECT_EQ(opts.generate.refreshUri,  "https://example.com/corim/{PIID}");
     EXPECT_EQ(opts.generate.x5chainFile, "chain.pem");
     EXPECT_TRUE(opts.generate.stripSelfSignedRoot);
+}
+
+TEST(IssueParseTest, ConfigEmptyValue_IsEngaged) {
+    auto r = runParse({"poe-gen-tool", "issue", "--config", "",
+                       "--signature-provider", "key:signer.key", "manifest.bin"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+
+    const auto& opts = std::get<ParsedOptions>(r);
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_TRUE(opts.generate.configFile->empty());
 }
 
 TEST(IssueParseTest, LifetimeDays_Parsed) {

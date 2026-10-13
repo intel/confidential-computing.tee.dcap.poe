@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace intel::dcap::poe::gen {
@@ -59,6 +60,10 @@ struct PoeConfig {
     VerifyDeviceIdsConfig verifyDeviceIds;
 };
 
+using ConfigSource = std::variant<std::monostate, std::string, PoeConfig>;
+
+ConfigSource make_config_source(std::optional<std::string> explicit_path);
+
 /// Load and validate a configuration file.
 ///
 /// The file must be a single YAML mapping carrying `config-schema-version: 1`.
@@ -66,6 +71,13 @@ struct PoeConfig {
 /// collected and reported in one pass. Throws std::runtime_error on any schema
 /// violation, parse error, or wrong scalar type.
 PoeConfig load_poe_config(const std::string& path);
+
+/// Resolve and load configuration. A monostate uses the environment and
+/// build-time search order; when no candidate exists, the default PoeConfig is
+/// returned. A string is used as an explicit path as-is and never falls back to
+/// a default, including an empty string. A PoeConfig is returned as an already-
+/// resolved snapshot.
+PoeConfig resolve_config(const ConfigSource& config_source);
 
 /// Resolve the configuration file path from the environment and build-time
 /// search order: $POE_GEN_TOOL_CONFIG, then the packaged POE_DEFAULT_CONFIG

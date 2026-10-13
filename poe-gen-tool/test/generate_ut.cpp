@@ -10,6 +10,7 @@
 #include "constants.h"
 #include "commands/generate.h"
 #include "key_loader.h"
+#include "scoped_env_var.h"
 #include "temp_dir.h"
 #include "file_utils.h"
 #include "format.h"
@@ -19,7 +20,6 @@
 
 #include <cstring>
 #include <filesystem>
-#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -52,6 +52,16 @@ TEST(GenerateParseTest, GenerateWithInputFile_ReturnsOptions) {
     EXPECT_TRUE(opts.outFile.empty());
     EXPECT_TRUE(opts.generate.signerName.empty());
     EXPECT_TRUE(opts.generate.ownerName.empty());
+    EXPECT_FALSE(opts.generate.configFile.has_value());
+}
+
+TEST(GenerateParseTest, ConfigEmptyValue_IsEngaged) {
+    auto r = runParse({"poe-gen-tool", "generate", "--config", "", "platform_identifiers.json"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(r));
+
+    const auto& opts = std::get<ParsedOptions>(r);
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_TRUE(opts.generate.configFile->empty());
 }
 
 TEST(GenerateParseTest, GenerateAllFlags_Parsed) {
@@ -78,7 +88,8 @@ TEST(GenerateParseTest, GenerateAllFlags_Parsed) {
     EXPECT_EQ(opts.generate.notBefore,     "2026-01-01T00:00:00Z");
     EXPECT_EQ(opts.generate.notAfter,      "2027-01-01T00:00:00Z");
     EXPECT_EQ(opts.generate.refreshUri,    "https://example.com/corim");
-    EXPECT_EQ(opts.generate.configFile,    "custom.yml");
+    ASSERT_TRUE(opts.generate.configFile.has_value());
+    EXPECT_EQ(*opts.generate.configFile, "custom.yml");
 }
 
 TEST(GenerateParseTest, GenerateShortFlags_Parsed) {
@@ -156,12 +167,41 @@ TEST_F(GenerateTest, ValidInput_ProducesNonEmptyOutputFile) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = out_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_TRUE(std::filesystem::exists(out_path));
     EXPECT_GT(std::filesystem::file_size(out_path), 0U);
+}
+
+TEST_F(GenerateTest, ConfigSnapshot_PreventsReloadingChangedConfig) {
+    const auto ids_path = write_platform_ids();
+    const auto cfg_path = write_config();
+    const auto out_path = (tmpDir / "out.cbor").string();
+    const auto snapshot = load_poe_config(cfg_path);
+
+    shared::write_file(
+        cfg_path, shared::format(
+                      "config-schema-version: 1\n"
+                      "signer:\n"
+                      "  name: Changed Signer\n"
+                      "  kid: \"{}\"\n"
+                      "endorsement:\n"
+                      "  owner-name: Changed Owner\n",
+                      kValidKidHex));
+
+    GenerateParams gp;
+    gp.inputFile      = ids_path;
+    gp.config         = snapshot;
+    gp.outFile        = out_path;
+
+    std::ostringstream err;
+    StreamRestoreGuard guard(std::cout.rdbuf(), std::cerr.rdbuf());
+    std::cerr.rdbuf(err.rdbuf());
+    EXPECT_EQ(run_generate(gp), ExitCode::Success);
+    EXPECT_NE(err.str().find("Test Signer"), std::string::npos);
+    EXPECT_EQ(err.str().find("Changed Signer"), std::string::npos);
 }
 
 TEST_F(GenerateTest, MissingSigner_ReturnsError) {
@@ -178,7 +218,7 @@ TEST_F(GenerateTest, MissingSigner_ReturnsError) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = out_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
@@ -188,21 +228,43 @@ TEST_F(GenerateTest, MissingInputFile_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = (tmpDir / "nonexistent.json").string();
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
 
 TEST_F(GenerateTest, ExplicitConfigNonexistent_ReturnsError) {
     const auto ids_path = write_platform_ids();
+    const auto fallback_path = write_config();
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", fallback_path);
+
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = (tmpDir / "typoed-poe-gen-tool.yml").string();
+    gp.config = (tmpDir / "typoed-poe-gen-tool.yml").string();
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.signerName = "Sig";
     gp.ownerName  = "Own";
     gp.kid        = kValidKidHex;
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
+}
+
+TEST_F(GenerateTest, ExplicitEmptyConfig_DoesNotUseEnvironment) {
+    const auto ids_path = write_platform_ids();
+    const auto fallback_path = write_config();
+    const test::ScopedEnvVar env("POE_GEN_TOOL_CONFIG", fallback_path);
+
+    GenerateParams gp;
+    gp.inputFile  = ids_path;
+    gp.config = std::string{};
+    gp.outFile    = (tmpDir / "out.cbor").string();
+    gp.signerName = "Sig";
+    gp.ownerName  = "Own";
+    gp.kid        = kValidKidHex;
+    ASSERT_TRUE(std::holds_alternative<std::string>(gp.config));
+    EXPECT_TRUE(std::get<std::string>(gp.config).empty());
+
+    EXPECT_EQ(run_generate(gp), ExitCode::Input);
+    EXPECT_FALSE(std::filesystem::exists(gp.outFile));
 }
 
 TEST_F(GenerateTest, CLIOverridesConfig) {
@@ -212,7 +274,7 @@ TEST_F(GenerateTest, CLIOverridesConfig) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = out_path;
     gp.signerName = "CLI Signer";
     gp.ownerName  = "CLI Owner";
@@ -227,7 +289,7 @@ TEST_F(GenerateTest, OutputToDirectory_ReturnsError) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = tmpDir.path().string();  // a directory, not a file
 
     EXPECT_EQ(run_generate(gp), ExitCode::Operational);
@@ -239,7 +301,7 @@ TEST_F(GenerateTest, DefaultOutPath_DerivedFromInputBasename) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
     const auto expected = (tmpDir / "platform_ids.ctx.cbor").string();
@@ -252,7 +314,7 @@ TEST_F(GenerateTest, PiidWrongLength_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -263,7 +325,7 @@ TEST_F(GenerateTest, Piid32Bytes_CoEV_Accepted) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
     EXPECT_GT(std::filesystem::file_size(gp.outFile), 0U);
@@ -274,7 +336,7 @@ TEST_F(GenerateTest, PiidOddLengthHex_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -284,7 +346,7 @@ TEST_F(GenerateTest, PiidNonHex_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -294,7 +356,7 @@ TEST_F(GenerateTest, MalformedJson_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -304,7 +366,7 @@ TEST_F(GenerateTest, JsonMissingPlatformInstanceId_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -315,7 +377,7 @@ TEST_F(GenerateTest, JsonPiidNotString_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -327,7 +389,7 @@ TEST_F(GenerateTest, FutureSyntaxVersion_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -341,7 +403,7 @@ TEST_F(GenerateTest, KidWrongLength_ReturnsError) {
                   "endorsement:\n  owner-name: o\n");
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -358,7 +420,7 @@ TEST_F(GenerateTest, KidNonHex_ReturnsError) {
                       non_hex_kid));
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
 }
@@ -368,7 +430,7 @@ TEST_F(GenerateTest, ExpirationBeforeIssue_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.notBefore  = "2027-01-01T00:00:00Z";
     gp.notAfter   = "2026-01-01T00:00:00Z";
@@ -380,7 +442,7 @@ TEST_F(GenerateTest, ExpirationEqualsIssue_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.notBefore  = "2026-01-01T00:00:00Z";
     gp.notAfter   = "2026-01-01T00:00:00Z";
@@ -392,7 +454,7 @@ TEST_F(GenerateTest, InvalidNotBefore_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.notBefore  = "not-a-date";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
@@ -403,7 +465,7 @@ TEST_F(GenerateTest, NotAfterAndLifetimeDays_SameTier_Fails) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile      = ids_path;
-    gp.configFile     = cfg_path;
+    gp.config     = cfg_path;
     gp.outFile        = (tmpDir / "out.cbor").string();
     gp.notAfter       = "2027-01-01T00:00:00Z";
     gp.lifetimeDays   = 30;
@@ -416,7 +478,7 @@ TEST_F(GenerateTest, LifetimeDays_Only_Accepted) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile       = ids_path;
-    gp.configFile      = cfg_path;
+    gp.config      = cfg_path;
     gp.outFile         = (tmpDir / "out.cbor").string();
     gp.lifetimeDays    = 90;
     gp.lifetimeDaysSet = true;
@@ -428,7 +490,7 @@ TEST_F(GenerateTest, LifetimeDays_ZeroOrNegative_Rejected) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile       = ids_path;
-    gp.configFile      = cfg_path;
+    gp.config      = cfg_path;
     gp.outFile         = (tmpDir / "out.cbor").string();
     gp.lifetimeDays    = 0;
     gp.lifetimeDaysSet = true;
@@ -442,7 +504,7 @@ TEST_F(GenerateTest, LifetimeDays_AboveMax_Rejected) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile       = ids_path;
-    gp.configFile      = cfg_path;
+    gp.config      = cfg_path;
     gp.outFile         = (tmpDir / "out.cbor").string();
     gp.lifetimeDays    = constants::kMaxValidityDays + 1;
     gp.lifetimeDaysSet = true;
@@ -454,7 +516,7 @@ TEST_F(GenerateTest, NotAfter_Only_Accepted) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.notBefore  = "2026-01-01T00:00:00Z";
     gp.notAfter   = "2026-06-01T00:00:00Z";
@@ -466,7 +528,7 @@ TEST_F(GenerateTest, NotBeforeFeb31_ReturnsError) {
     const auto cfg_path = write_config();
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = (tmpDir / "out.cbor").string();
     gp.notBefore  = "2026-02-31T00:00:00Z";
     EXPECT_EQ(run_generate(gp), ExitCode::Input);
@@ -515,7 +577,7 @@ TEST_F(GenerateTest, OutputCbor_ShapeMatchesSpec) {
 
     GenerateParams gp;
     gp.inputFile   = ids_path;
-    gp.configFile  = cfg_path;
+    gp.config  = cfg_path;
     gp.outFile     = out_path;
     gp.signerName  = "Spec Signer";
     gp.ownerName   = "Spec Owner";
@@ -671,7 +733,7 @@ TEST_F(GenerateTest, OutputCbor_TagIdIsDeterministic) {
     auto run_once = [&](const std::string& out_path) -> std::vector<uint8_t> {
         GenerateParams gp;
         gp.inputFile = ids_path;
-        gp.configFile = cfg_path;
+        gp.config = cfg_path;
         gp.outFile    = out_path;
         gp.notBefore  = "2026-01-01T00:00:00Z";
         gp.notAfter   = "2027-01-01T00:00:00Z";
@@ -692,7 +754,7 @@ TEST_F(GenerateTest, OutputAtomicallyReplacesExistingFile) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = out_path;
     ASSERT_EQ(run_generate(gp), ExitCode::Success);
 
@@ -709,7 +771,7 @@ TEST_F(GenerateTest, OutputCleansUpTempOnFailure) {
 
     GenerateParams gp;
     gp.inputFile  = ids_path;
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
     gp.outFile    = bogus;
     EXPECT_EQ(run_generate(gp), ExitCode::Operational);
     EXPECT_FALSE(std::filesystem::exists(bogus + ".tmp"));
@@ -851,7 +913,7 @@ TEST_F(SignerResolutionTest, CliX5chainOverridesConfigPubkey_Success) {
         cfg_path, "config-schema-version: 1\n"
                   "signer:\n"
                   "  pubkey: /nonexistent/config-pubkey.pem\n");
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }
@@ -869,7 +931,7 @@ TEST_F(SignerResolutionTest, CliPubkeyOverridesConfigX5chain_Success) {
         cfg_path, "config-schema-version: 1\n"
                   "signer:\n"
                   "  x5chain: /nonexistent/config-chain.pem\n");
-    gp.configFile = cfg_path;
+    gp.config = cfg_path;
 
     EXPECT_EQ(run_generate(gp), ExitCode::Success);
 }

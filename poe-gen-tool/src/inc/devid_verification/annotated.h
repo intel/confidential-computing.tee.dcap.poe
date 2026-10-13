@@ -48,6 +48,11 @@ struct SourceAuthenticityCheck {
     RevocationStatus revocation;
     std::optional<std::string> signing_cert_chain_pem;
     std::optional<bool> cert_chain_anchor_verified;
+
+    [[nodiscard]] static SourceAuthenticityCheck not_applicable() noexcept {
+        return SourceAuthenticityCheck{CheckOutcome::kNotApplicable, SourceAuthenticityMechanism::kNone,
+                                       RevocationStatus::kNotApplicable, std::nullopt, std::nullopt};
+    }
 };
 
 struct OwnershipCheck {

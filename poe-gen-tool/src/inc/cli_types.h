@@ -6,12 +6,14 @@
 #pragma once
 
 #include <istream>
+#include <optional>
 #include <string>
 #include <variant>
 
 #include "commands/extract.h"
 #include "commands/generate.h"
 #include "commands/print.h"
+#include "commands/verify_devid.h"
 #include "exit_codes.h"
 
 namespace intel::dcap::poe::gen {
@@ -27,6 +29,7 @@ enum class Command {
     kPrepare,
     kPrint,
     kIssue,
+    kVerifyDevid,
     kVersion,
 };
 
@@ -53,6 +56,8 @@ inline std::istream& operator>>(std::istream& in, Command& command) {
         command = Command::kPrint;
     } else if (token == "issue") {
         command = Command::kIssue;
+    } else if (token == "verify-devid") {
+        command = Command::kVerifyDevid;
     } else if (token == "version") {
         command = Command::kVersion;
     } else {
@@ -76,7 +81,7 @@ struct ParsedOptions {
     // Subcommand-specific options. Only the field corresponding to the
     // selected `command` is meaningful; the others remain default-constructed.
     struct GenerateOptions {
-        std::string configFile;
+        std::optional<std::string> configFile;
         std::string signerName;
         std::string ownerName;
         std::string kid;
@@ -101,6 +106,8 @@ struct ParsedOptions {
     } genkey;
 
     struct PrepareOptions {
+        std::optional<std::string> trustedDevidProvider;
+        std::optional<int>         trustedDevidProviderTimeout;
         std::string outCtxFile;  // default: poe.ctx.cbor
         std::string outTbsFile;  // default: poe.tbs.cbor
     } prepare;
@@ -109,6 +116,15 @@ struct ParsedOptions {
         PrintArtifactType type = PrintArtifactType::kAuto;  // --type override
         bool              json = false;                     // --json flag
     } print;
+
+    struct VerifyDevidOptions {
+        VerifyDevidInputType type = VerifyDevidInputType::kAuto;
+        std::optional<std::string> configFile;
+        std::optional<std::string> trustedDevidProvider;
+        std::optional<int> trustedDevidProviderTimeout;
+        std::optional<std::string> pcmTrustAnchor;
+        std::optional<std::string> outFile;
+    } verifyDevid;
 };
 
 }  // namespace intel::dcap::poe::gen

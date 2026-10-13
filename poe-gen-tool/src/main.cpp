@@ -24,6 +24,7 @@
 #include "commands/prepare.h"
 #include "commands/print.h"
 #include "commands/issue.h"
+#include "commands/verify_devid.h"
 #include "exit_codes.h"
 #include "constants.h"
 #include "utility.h"
@@ -43,7 +44,7 @@ cxxopts::Options create_root_options() {
     options.add_options()
         ("v,verbose", "Show what is being done")
         ("h,help", "Show command help")
-        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | prepare | print | issue | version",
+        ("command", "Subcommand to run: extract | generate | derive-tbs | cat-sig | sign | genkey | prepare | print | issue | verify-devid | version",
          cxxopts::value<Command>());
 
     options.parse_positional({"command"});
@@ -338,6 +339,7 @@ void show_root_usage(const cxxopts::Options& options) {
     std::cout << "  prepare     Run extract -> generate -> derive-tbs in one step (external-signing flow)\n";
     std::cout << "  print       Pretty-print any tool artefact (JSON or CBOR) for inspection\n";
     std::cout << "  issue       Run extract -> generate -> sign in one step (local in-process signing)\n";
+    std::cout << "  verify-devid Verify device IDs from identifiers or a PCM\n";
     std::cout << "  version     Show tool version\n\n";
     std::cout << "Global options:\n";
     std::cout << "  --verbose can be placed before or after <command>\n\n";
@@ -402,6 +404,8 @@ cxxopts::Options create_prepare_options() {
         "        [--no-check-kid] [--strip-root] [--not-before <ts>]\n"
         "        [--not-after <ts> | --lifetime-days <n>]\n"
         "        [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
+        "        [--trusted-devid-provider <spec>]\n"
+        "        [--trusted-devid-provider-timeout=<seconds>]\n"
         "        [--out-ctx <file>] [--out-tbs <file>] <input_file>");
     options.add_options()
         ("h,help",           "Show this help message")
@@ -438,6 +442,10 @@ cxxopts::Options create_prepare_options() {
          "When false, refuse to issue if rim-validity extends past the chain"
          " (default: true -> emit one-shot WARN instead)",
          cxxopts::value<bool>()->default_value("true"))
+        ("trusted-devid-provider", "Trusted device-ID provider specification",
+         cxxopts::value<std::string>())
+        ("trusted-devid-provider-timeout", "Trusted device-ID provider timeout in seconds",
+         cxxopts::value<int>())
         ("out-ctx",          "Write the unsigned ctx envelope to <file> (default: poe.ctx.cbor)",
          cxxopts::value<std::string>())
         ("out-tbs",          "Write the COSE Sig_Structure to <file> (default: poe.tbs.cbor)",
@@ -510,6 +518,40 @@ cxxopts::Options create_issue_options() {
     return options;
 }
 
+// Subparser for the "verify-devid" command.
+cxxopts::Options create_verify_devid_options() {
+    cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
+                             "Intel(R) Platform Ownership Endorsement Generator");
+
+    options.custom_help(
+        "verify-devid [-t|--type <identifiers|pcm>] [--config <file>]\n"
+        "             [--trusted-devid-provider <spec>]\n"
+        "             [--trusted-devid-provider-timeout=<seconds>]\n"
+        "             [--pcm-trust-anchor <file>] [-o|--out <file>] <input_file>");
+    options.add_options()
+        ("h,help", "Show this help message")
+        ("t,type",
+         "Type of the input file (autodetected when omitted). One of: identifiers | pcm",
+         cxxopts::value<VerifyDevidInputType>())
+        ("config", "Configuration file", cxxopts::value<std::string>())
+        ("trusted-devid-provider", "Trusted device-ID provider specification",
+         cxxopts::value<std::string>())
+        ("trusted-devid-provider-timeout", "Trusted device-ID provider timeout in seconds",
+         cxxopts::value<int>())
+        ("pcm-trust-anchor", "PCM trust-anchor file", cxxopts::value<std::string>())
+        ("o,out", "Write verification output to <file>", cxxopts::value<std::string>());
+
+    // Collect the path from unmatched arguments so the parser's internal
+    // positional key cannot also become an undocumented named option.
+    options.positional_help("");
+    options.allow_unrecognised_options();
+    return options;
+}
+
+void show_verify_devid_usage(const cxxopts::Options& options) {
+    std::cout << options.help() << "\n";
+}
+
 void show_prepare_usage(const cxxopts::Options& options) {
     std::cout << options.help() << "\n";
     std::cout << "Examples:\n";
@@ -523,7 +565,11 @@ void show_prepare_usage(const cxxopts::Options& options) {
               << "  flow: extract -> generate -> derive-tbs. Produces the unsigned\n"
               << "  ctx envelope (--out-ctx) and the COSE Sig_Structure to sign\n"
               << "  externally (--out-tbs). Sign poe.tbs.cbor with your external\n"
-              << "  signer, then finish with 'cat-sig'.\n";
+              << "  signer, then finish with 'cat-sig'.\n"
+              << "  With --deviceids, a resolved trusted device-ID provider gates\n"
+              << "  generation after extraction. Without a provider, raw identifiers\n"
+              << "  continue; PIID-only extraction keeps the provider dormant.\n"
+              << "  Use verify-devid for a published annotated result.\n";
 }
 
 void show_issue_usage(const cxxopts::Options& options) {
@@ -604,7 +650,7 @@ void show_extract_usage(const cxxopts::Options& options) {
     }
 
     if (!rootResult.count("command")) {
-        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
+        std::cerr << "Error: Missing command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, verify-devid, version.\n";
         show_root_usage(rootOptions);
         return ExitCode::Input;
     }
@@ -934,6 +980,14 @@ void show_extract_usage(const cxxopts::Options& options) {
                     opts.generate.lifetimeDaysSet = true;
                 }
                 if (prepResult.count("refresh-uri"))   opts.generate.refreshUri  = prepResult["refresh-uri"].as<std::string>();
+                if (prepResult.count("trusted-devid-provider")) {
+                    opts.prepare.trustedDevidProvider =
+                        prepResult["trusted-devid-provider"].as<std::string>();
+                }
+                if (prepResult.count("trusted-devid-provider-timeout")) {
+                    opts.prepare.trustedDevidProviderTimeout =
+                        prepResult["trusted-devid-provider-timeout"].as<int>();
+                }
                 opts.generate.stripSelfSignedRoot       = prepResult["strip-root"].as<bool>();
                 opts.generate.noCheckKid                = prepResult["no-check-kid"].as<bool>();
                 opts.generate.allowValidityExceedsChain = prepResult["allow-validity-exceeds-chain"].as<bool>();
@@ -1071,6 +1125,71 @@ void show_extract_usage(const cxxopts::Options& options) {
             return opts;
         }
 
+        case Command::kVerifyDevid: {
+            auto verifyDevidOptions = create_verify_devid_options();
+
+            if (rootResult.count("help")) {
+                show_verify_devid_usage(verifyDevidOptions);
+                return ExitCode::Success;
+            }
+
+            try {
+                auto verifyResult = verifyDevidOptions.parse(
+                    static_cast<int>(subArgv.size()), subArgv.data());
+
+                if (verifyResult.count("help")) {
+                    show_verify_devid_usage(verifyDevidOptions);
+                    return ExitCode::Success;
+                }
+
+                if (has_duplicate_option(verifyResult)) {
+                    show_verify_devid_usage(verifyDevidOptions);
+                    return ExitCode::Input;
+                }
+
+                const auto& verifyArguments = verifyResult.unmatched();
+                if (verifyArguments.size() != 1) {
+                    std::cerr << "Error: 'verify-devid' accepts exactly one positional input path.\n";
+                    show_verify_devid_usage(verifyDevidOptions);
+                    return ExitCode::Input;
+                }
+                if (verifyArguments.front() != "-" && verifyArguments.front().starts_with('-')) {
+                    std::cerr << "Error: Unsupported verify-devid option '" << verifyArguments.front()
+                              << "'.\n";
+                    show_verify_devid_usage(verifyDevidOptions);
+                    return ExitCode::Input;
+                }
+
+                opts.fileName = verifyArguments.front();
+                if (verifyResult.count("type")) {
+                    opts.verifyDevid.type = verifyResult["type"].as<VerifyDevidInputType>();
+                }
+                if (verifyResult.count("config")) {
+                    opts.verifyDevid.configFile = verifyResult["config"].as<std::string>();
+                }
+                if (verifyResult.count("trusted-devid-provider")) {
+                    opts.verifyDevid.trustedDevidProvider =
+                        verifyResult["trusted-devid-provider"].as<std::string>();
+                }
+                if (verifyResult.count("trusted-devid-provider-timeout")) {
+                    opts.verifyDevid.trustedDevidProviderTimeout =
+                        verifyResult["trusted-devid-provider-timeout"].as<int>();
+                }
+                if (verifyResult.count("pcm-trust-anchor")) {
+                    opts.verifyDevid.pcmTrustAnchor =
+                        verifyResult["pcm-trust-anchor"].as<std::string>();
+                }
+                if (verifyResult.count("out")) {
+                    opts.verifyDevid.outFile = verifyResult["out"].as<std::string>();
+                }
+            } catch (const cxxopts::exceptions::exception& e) {
+                std::cerr << "Error parsing options: " << e.what() << '\n';
+                show_verify_devid_usage(verifyDevidOptions);
+                return ExitCode::Input;
+            }
+            return opts;
+        }
+
         case Command::kExtract: {
             auto extractOptions = create_extract_options();
 
@@ -1131,7 +1250,7 @@ void show_extract_usage(const cxxopts::Options& options) {
         }
 
         default:
-            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
+            std::cerr << "Error: Unknown command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, verify-devid, version.\n";
             show_root_usage(rootOptions);
             return ExitCode::Input;
     }
@@ -1155,7 +1274,7 @@ int main(int argc, const char* argv[]) {
             GenerateParams gp;
             gp.inputFile                  = opts.fileName;
             gp.outFile                    = opts.outFile;
-            gp.configFile                 = opts.generate.configFile;
+            gp.config                    = make_config_source(opts.generate.configFile);
             gp.signerName                 = opts.generate.signerName;
             gp.ownerName                  = opts.generate.ownerName;
             gp.kid                        = opts.generate.kid;
@@ -1234,6 +1353,8 @@ int main(int argc, const char* argv[]) {
             pp.stripSelfSignedRoot       = opts.generate.stripSelfSignedRoot;
             pp.noCheckKid                = opts.generate.noCheckKid;
             pp.allowValidityExceedsChain = opts.generate.allowValidityExceedsChain;
+            pp.trustedDevidProvider      = opts.prepare.trustedDevidProvider;
+            pp.trustedDevidProviderTimeout = opts.prepare.trustedDevidProviderTimeout;
             pp.outCtxFile                = opts.prepare.outCtxFile;
             pp.outTbsFile                = opts.prepare.outTbsFile;
             pp.verbose                   = opts.verbFlag;
@@ -1274,8 +1395,21 @@ int main(int argc, const char* argv[]) {
             return static_cast<int>(run_issue(ip));
         }
 
+        if (opts.command == Command::kVerifyDevid) {
+            VerifyDevidParams vp;
+            vp.inputFile                    = opts.fileName;
+            vp.type                         = opts.verifyDevid.type;
+            vp.config                      = make_config_source(opts.verifyDevid.configFile);
+            vp.trustedDevidProvider        = opts.verifyDevid.trustedDevidProvider;
+            vp.trustedDevidProviderTimeout = opts.verifyDevid.trustedDevidProviderTimeout;
+            vp.pcmTrustAnchor              = opts.verifyDevid.pcmTrustAnchor;
+            vp.outFile                     = opts.verifyDevid.outFile;
+            vp.verbose                      = opts.verbFlag;
+            return static_cast<int>(run_verify_devid(vp));
+        }
+
         if (opts.command != Command::kExtract) {
-            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, version.\n";
+            std::cerr << "Error: Unsupported command. Supported commands: extract, generate, derive-tbs, cat-sig, sign, genkey, prepare, print, issue, verify-devid, version.\n";
             return static_cast<int>(ExitCode::Input);
         }
 

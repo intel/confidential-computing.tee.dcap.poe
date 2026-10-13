@@ -26,6 +26,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace intel::dcap::poe::gen {
 
@@ -120,26 +121,12 @@ ExitCode run_generate(const GenerateParams& params) {
     };
 
 
-    // Distinguish an explicit --config from the resolved default so that
-    // a typoed user-supplied path produces a clear diagnostic instead of
-    // silently falling back to defaults. When no path resolves, the built-in
-    // defaults apply and no file is loaded.
-    const bool config_explicit = !params.configFile.empty();
-    const std::string config_path =
-        config_explicit ? params.configFile : resolve_config_path();
-    if (config_explicit && !std::filesystem::exists(config_path)) {
-        std::cerr << "[ERROR]: --config file '" << config_path
-                  << "' does not exist\n";
-        return ExitCode::Input;
-    }
     PoeConfig cfg;
-    if (!config_path.empty()) {
-        try {
-            cfg = load_poe_config(config_path);
-        } catch (const std::exception& e) {
-            std::cerr << "[ERROR]: Failed to load config: " << e.what() << '\n';
-            return ExitCode::Input;
-        }
+    try {
+        cfg = resolve_config(params.config);
+    } catch (const std::exception& error) {
+        std::cerr << "[ERROR]: Failed to load config: " << error.what() << '\n';
+        return ExitCode::Input;
     }
 
     // (a) signing identity sources: --x5chain XOR --pubkey

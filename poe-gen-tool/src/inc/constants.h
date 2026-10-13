@@ -42,11 +42,11 @@ inline constexpr int kMaxValidityDays = 36500;
 /// Maximum total DER size (in bytes) accepted for the x5chain bundle.
 inline constexpr std::size_t kMaxX5ChainEncodedBytes = 10240;
 
-/// Maximum encoded identifiers JSON document size.
-inline constexpr std::size_t kMaxIdentifiersJsonBytes = 1024U * 1024U;
-
 /// Maximum trusted device-ID inventory file size, in bytes.
 inline constexpr std::size_t kMaxDeviceIdInventoryBytes = 40U * 1024U * 1024U;
+
+/// Maximum encoded identifiers JSON document size.
+inline constexpr std::size_t kMaxIdentifiersJsonBytes = 1024U * 1024U;
 
 /// Outer CBOR tag wrapping the ctx envelope. ASCII "POEc" (big-endian).
 inline constexpr std::uint64_t kPoeCtxTag = 1347372387;
