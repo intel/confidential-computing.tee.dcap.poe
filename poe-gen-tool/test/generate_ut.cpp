@@ -834,6 +834,7 @@ protected:
         gp.inputFile = idsPath;
         gp.outFile   = (tmpDir / outName).string();
         gp.ownerName = "Test Owner";
+        gp.config = {};
         return gp;
     }
 };

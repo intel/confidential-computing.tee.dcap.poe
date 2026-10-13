@@ -112,7 +112,7 @@ std::vector<bool> ScriptProvider::verify(std::span<const DeviceId> device_ids) c
 
     CompletedProcess process;
     try {
-        process = run_sandboxed_process(executablePath, std::move(request), timeout, passthrough);
+        process = run_sandboxed_process(executablePath, std::move(request), timeout, std::move(passthrough));
     } catch (const SandboxError& error) {
         throw ScriptProviderError(ExitCode::Operational,
                                   "script provider '" + executablePath.string() + "' execution failed: " +

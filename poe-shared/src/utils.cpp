@@ -107,9 +107,6 @@ std::optional<std::vector<std::byte>> decode_hex(const std::string_view encoded)
 
     const std::size_t decoded_size = encoded.size() / 2U;
     std::vector<std::byte> decoded;
-    if (decoded_size > decoded.max_size()) {
-        return std::nullopt;
-    }
     decoded.reserve(decoded_size);
 
     for (std::size_t index = 0; index + 1 < encoded.size(); index += 2U) {
