@@ -5,6 +5,7 @@
  */
 
 #include "ctx_test_helpers.h"
+#include "exit_codes.h"
 #include "pem_test_helpers.h"
 #include "poe_tool_test_helpers.h"
 #include "commands/corim_builder.h"
@@ -13,11 +14,12 @@
 #include "cose_utils.h"
 #include "file_utils.h"
 #include "temp_dir.h"
+#include "test_data_loader.h"
+#include "utils.h"
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
-#include <ctime>
 #include <filesystem>
 #include <iostream>
 #include <sstream>
@@ -42,10 +44,15 @@ struct CoutCapture {
 const std::vector<uint8_t> kPiid = {
     0xE7, 0x42, 0x7F, 0x98, 0xF0, 0xB4, 0xCB, 0x00,
     0x16, 0x0B, 0xF0, 0x1C, 0x86, 0x22, 0xD0, 0xC7};
-const std::string kPiidHexUpper = "E7427F98F0B4CB00160BF01C8622D0C7";
-const std::string kOwner        = "Acme Platform Owner";
-const std::string kSigner       = "Intel Signer";
-const std::string kRefreshUri   = "https://example.intel.com/refresh";
+const std::string kPiidHexUpper       = "E7427F98F0B4CB00160BF01C8622D0C7";
+const std::string kPcmDeviceIdHexUpper = "AABBCCDDEEFF00112233445566778899";
+const std::string kPcmIssueDate        = "2026-02-28T12:34:56Z";
+const std::string kPcmNextUpdate       = "2026-03-01T00:00:00Z";
+const std::string kPcmLeafSubject      = "CN = PCM Leaf, O = PCM Test Org, OU = PCM Leaf Unit";
+const std::string kPcmRootSubject      = "CN = PCM Root, O = PCM Test Org, OU = PCM Root Unit";
+const std::string kOwner               = "Acme Platform Owner";
+const std::string kSigner              = "Intel Signer";
+const std::string kRefreshUri          = "https://example.intel.com/refresh";
 
 std::vector<uint8_t> make_protected_bytes(const std::string& signer = kSigner) {
     std::vector<uint8_t> kid(48, 0xAB);
@@ -73,6 +80,21 @@ protected:
         return p;
     }
 };
+
+void expect_print_input_error_contains(const PrintParams& params,
+                                       const std::string& expected_error_fragment) {
+    std::ostringstream out;
+    std::ostringstream err;
+    ExitCode rc;
+
+    {
+        StreamRestoreGuard guard(std::cout.rdbuf(out.rdbuf()), std::cerr.rdbuf(err.rdbuf()));
+        rc = run_print(params);
+    }
+
+    EXPECT_EQ(rc, ExitCode::Input);
+    EXPECT_NE(err.str().find(expected_error_fragment), std::string::npos) << err.str();
+}
 
 }  // namespace
 
@@ -145,10 +167,8 @@ TEST_F(PrintTest, Identifiers_DeviceIdsSurfaced) {
 
 // ─── pcm ─────────────────────────────────────────────────────────────────────
 
-TEST_F(PrintTest, Pcm_Autodetect) {
-    const auto p = write_json("pcm.json",
-        R"({"platformComposition":{"id":"PCM","version":1,"platformInstanceID":")" +
-        kPiidHexUpper + R"("},"signature":"00"})");
+TEST_F(PrintTest, Pcm_Autodetect_UsesParserFields) {
+    const auto p = test::copy_test_data("pcm/valid.json", tmpDir / "pcm.json");
     PrintParams pp;
     pp.inputFile = p.string();
     pp.json      = true;
@@ -157,8 +177,101 @@ TEST_F(PrintTest, Pcm_Autodetect) {
     ASSERT_EQ(run_print(pp), ExitCode::Success);
     const auto j = json::parse(cap.str());
     EXPECT_EQ(j.at("kind"), "pcm");
-    EXPECT_EQ(j.at("platformInstanceId"), kPiidHexUpper);
-    EXPECT_TRUE(j.at("signaturePresent").get<bool>());
+
+    const auto& payload = j.at("payload");
+    EXPECT_EQ(payload.at("id"), "PCM");
+    EXPECT_EQ(payload.at("version"), 1);
+    EXPECT_EQ(payload.at("issueDate"), kPcmIssueDate);
+    EXPECT_EQ(payload.at("nextUpdate"), kPcmNextUpdate);
+    EXPECT_EQ(payload.at("platformInstanceID"), kPiidHexUpper);
+    EXPECT_EQ(payload.at("deviceIDs"), json::array({kPcmDeviceIdHexUpper}));
+    EXPECT_EQ(j.at("signatureBytes"), 4);
+    EXPECT_EQ(j.at("issuerCertificateChainSubjects"), json::array({kPcmLeafSubject, kPcmRootSubject}));
+}
+
+TEST_F(PrintTest, Pcm_MissingIssuerChain_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/missing_issuer_chain.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "issuerCertificateChain");
+}
+
+TEST_F(PrintTest, Pcm_DuplicateDeviceIds_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/duplicate_device_ids.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "device IDs");
+}
+
+TEST_F(PrintTest, Pcm_MalformedSignature_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/malformed_signature.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "signature");
+}
+
+TEST_F(PrintTest, Pcm_InvalidBase64_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/invalid_base64_leaf.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "issuerCertificateChain entry");
+}
+
+TEST_F(PrintTest, Pcm_InvalidMiddleChainEntry_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/invalid_middle_chain_entry.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "base64");
+}
+
+TEST_F(PrintTest, Pcm_InvalidRoot_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/invalid_root.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "base64");
+}
+
+TEST_F(PrintTest, Pcm_InvalidDer_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/malformed_der_leaf.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "issuerCertificateChain entry subject");
+}
+
+TEST_F(PrintTest, Pcm_TrailingDerBytes_UsesPrefixSubject) {
+    const auto p = test::copy_test_data("pcm/trailing_der_leaf.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+    pp.json      = true;
+
+    CoutCapture cap;
+    ASSERT_EQ(run_print(pp), ExitCode::Success);
+    const auto j = json::parse(cap.str());
+    EXPECT_EQ(j.at("issuerCertificateChainSubjects"), json::array({kPcmLeafSubject, kPcmRootSubject}));
+}
+
+TEST_F(PrintTest, Pcm_WronglyTypedIssuerChain_ReturnsInput) {
+    const auto p = test::copy_test_data("pcm/wrongly_typed_issuer_chain.json", tmpDir / "pcm.json");
+    PrintParams pp;
+    pp.inputFile = p.string();
+    pp.type      = PrintArtifactType::kPcm;
+
+    expect_print_input_error_contains(pp, "issuerCertificateChain");
 }
 
 // ─── ctx ─────────────────────────────────────────────────────────────────────
@@ -331,15 +444,28 @@ TEST_F(PrintTest, SignedCorim_PrettyVerbose_RendersOutput) {
 }
 
 TEST_F(PrintTest, Pcm_PrettyMode_RendersOutput) {
-    const auto p = write_json("pcm.json",
-        R"({"platformComposition":{"id":"PCM","version":1,"platformInstanceID":")" +
-        kPiidHexUpper + R"("},"signature":"00"})");
+    const auto p = test::copy_test_data("pcm/valid.json", tmpDir / "pcm.json");
     PrintParams pp;
     pp.inputFile = p.string();  // pretty mode
 
     CoutCapture cap;
     ASSERT_EQ(run_print(pp), ExitCode::Success);
-    EXPECT_FALSE(cap.str().empty());
+    const auto out = cap.str();
+    EXPECT_NE(out.find("kind: pcm"), std::string::npos);
+    EXPECT_NE(out.find("platform-id"), std::string::npos);
+    EXPECT_NE(out.find(kPiidHexUpper), std::string::npos);
+    EXPECT_NE(out.find("device[0]"), std::string::npos);
+    EXPECT_NE(out.find(kPcmDeviceIdHexUpper), std::string::npos);
+    EXPECT_NE(out.find("4 bytes"), std::string::npos);
+    EXPECT_NE(out.find("issuer certificate chain:"), std::string::npos);
+    EXPECT_NE(out.find("cert[0]"), std::string::npos);
+    EXPECT_NE(out.find("cert[1]"), std::string::npos);
+
+    const auto leaf = out.find(kPcmLeafSubject);
+    const auto root = out.find(kPcmRootSubject);
+    EXPECT_NE(leaf, std::string::npos);
+    EXPECT_NE(root, std::string::npos);
+    EXPECT_LT(leaf, root);
 }
 
 // ─── --type override + mismatch ──────────────────────────────────────────────

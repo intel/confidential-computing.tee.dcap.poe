@@ -1,0 +1,14 @@
+{
+  "platformComposition": {
+    "id": "PCM",
+    "version": 1,
+    "issueDate": "2026-02-28T12:34:56Z",
+    "nextUpdate": "2026-03-01T00:00:00Z",
+    "platformInstanceID": "e7427f98f0b4cb00160bf01c8622d0c7",
+    "deviceIDs": [
+      "aabbccddeeff00112233445566778899"
+    ]
+  },
+  "signature": "deadbeef",
+  "issuerCertificateChain": {}
+}

@@ -8,11 +8,14 @@
 #include "cbor_helpers.h"
 #include "constants.h"
 #include "cose_utils.h"
+#include "devid_verification/pcm_parser.h"
 #include "error_io.h"
 #include "format.h"
 #include "id_types.h"
+#include "openssl_chain.h"
 #include "utility.h"
 #include "openssl_utils.h"
+#include "utils.h"
 #include "rfc3339.h"
 
 #include <cbor.h>
@@ -21,21 +24,24 @@
 
 #include <cctype>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <exception>
 #include <iostream>
 #include <optional>
 #include <stdexcept>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace intel::dcap::poe::gen {
 
 namespace {
 
-using nlohmann::json;
+using json = nlohmann::ordered_json;
 using namespace cbor_helpers;
 
 namespace shared = intel::dcap::poe::shared;
@@ -192,6 +198,31 @@ json decode_x5chain_subjects(const std::vector<std::vector<uint8_t>>& chain) {
     return subjects;
 }
 
+// Decode the PCM chain only for display; no certificate signature, path, or trust checks.
+json decode_pcm_issuer_certificate_chain_subjects(
+    const std::vector<std::string>& encoded_chain) {
+    std::vector<std::vector<std::byte>> chain;
+    chain.reserve(encoded_chain.size());
+    for (const auto& encoded : encoded_chain) {
+        auto decoded = shared::decode_base64(encoded);
+
+        if (!decoded.has_value()) {
+            throw std::runtime_error("issuerCertificateChain entry is not a valid base64 value");
+        }
+
+        chain.push_back(std::move(*decoded));
+    }
+
+    json subjects = json::array();
+    for (const auto& subject : shared::extract_subjects(chain)) {
+        if (!subject.has_value()) {
+            throw std::runtime_error("Failed to extract issuerCertificateChain entry subject");
+        }
+        subjects.push_back(*subject);
+    }
+    return subjects;
+}
+
 bool leaf_is_debug(const json& subjects) {
     if (!subjects.is_array() || subjects.empty()) return false;
     const auto& leaf = subjects.front();
@@ -247,29 +278,25 @@ json build_identifiers_model(const std::vector<uint8_t>& bytes, const std::strin
     return out;
 }
 
-json build_pcm_model(const std::vector<uint8_t>& bytes, const std::string& path) {
-    json doc = parse_json(bytes, path);
-    if (!doc.is_object() || !doc.contains("platformComposition"))
-        throw std::runtime_error("'" + path + "': not a PCM (missing 'platformComposition')");
-    const auto& pc = doc.at("platformComposition");
-    if (!pc.is_object())
-        throw std::runtime_error("'" + path + "': 'platformComposition' must be an object");
+json build_pcm_model(const std::vector<uint8_t>& bytes) {
+    const auto parsed = parse_pcm(std::as_bytes(std::span{bytes}));
 
-    json out = json::object();
-    out["kind"] = "pcm";
-    for (const char* key : {"id", "version", "issueDate", "nextUpdate"})
-        if (pc.contains(key)) out[key] = pc.at(key);
-    if (pc.contains("platformInstanceID")) {
-        if (!pc.at("platformInstanceID").is_string())
-            throw std::runtime_error("'" + path + "': 'platformInstanceID' must be a string");
-        out["platformInstanceId"] = hex_upper(pc.at("platformInstanceID").get<std::string>());
-    }
-    if (pc.contains("deviceIDs")) {
-        if (!pc.at("deviceIDs").is_array())
-            throw std::runtime_error("'" + path + "': 'deviceIDs' must be an array");
-        out["deviceIds"] = hex_array_upper(pc.at("deviceIDs"));
-    }
-    out["signaturePresent"] = doc.contains("signature");
+    json payload                  = json::object();
+    payload["id"]                 = "PCM";
+    payload["version"]            = 1;
+    payload["issueDate"]          = shared::format_rfc3339(parsed.issue_date);
+    payload["nextUpdate"]         = shared::format_rfc3339(parsed.next_update);
+    payload["platformInstanceID"] = std::string(parsed.piid.text());
+    payload["deviceIDs"]          = json::array();
+    for (const auto& device_id : parsed.device_ids)
+        payload["deviceIDs"].push_back(std::string(device_id.text()));
+
+    json out                              = json::object();
+    out["kind"]                           = "pcm";
+    out["payload"]                        = std::move(payload);
+    out["signatureBytes"]                 = parsed.signature_hex.size() / 2;
+    out["issuerCertificateChainSubjects"] =
+        decode_pcm_issuer_certificate_chain_subjects(parsed.issuer_certificate_chain);
     return out;
 }
 
@@ -507,16 +534,18 @@ void print_pretty(const json& m) {
     }
 
     if (kind == "pcm") {
+        const auto& payload = m.at("payload");
         for (const char* key : {"id", "version", "issueDate", "nextUpdate"}) {
-            if (m.contains(key)) {
-                const auto& v = m[key];
-                print_kv(key, v.is_string() ? v.get<std::string>() : v.dump());
-            }
+            const auto& value = payload.at(key);
+            print_kv(key, value.is_string() ? value.get<std::string>() : value.dump());
         }
-        if (m.contains("platformInstanceId"))
-            print_kv("platform-id", m["platformInstanceId"].get<std::string>());
-        if (m.contains("deviceIds")) print_indexed("device", m["deviceIds"]);
-        print_kv("signature", m.value("signaturePresent", false) ? "present" : "absent");
+        print_kv("platform-id", payload.at("platformInstanceID").get<std::string>());
+        print_indexed("device", payload.at("deviceIDs"));
+
+        const size_t signature_bytes = m.at("signatureBytes").get<size_t>();
+        print_kv("signatureBytes", std::to_string(signature_bytes) + " bytes");
+        std::cout << "issuer certificate chain:\n";
+        print_indexed("cert", m.at("issuerCertificateChainSubjects"));
         return;
     }
 
@@ -595,7 +624,7 @@ ExitCode run_print(const PrintParams& params) {
                 model = build_identifiers_model(bytes, params.inputFile);
                 break;
             case PrintArtifactType::kPcm:
-                model = build_pcm_model(bytes, params.inputFile);
+                model = build_pcm_model(bytes);
                 break;
             case PrintArtifactType::kCtx:
                 model = build_ctx_model(bytes, params.inputFile);
