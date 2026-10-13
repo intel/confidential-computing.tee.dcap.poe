@@ -5,23 +5,14 @@
 
 #include "commands/prepare.h"
 
-#include "commands/verify_devid.h"
 #include "config/poe_config.h"
-#include "config/verification_options.h"
 #include "constants.h"
-#include "error_io.h"
-#include "file_utils.h"
-#include "platform_identifiers/parser.h"
 
 #include <cerrno>
 #include <cstring>
-#include <cstddef>
 #include <filesystem>
 #include <iostream>
-#include <optional>
-#include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <stdlib.h>
 
@@ -31,53 +22,12 @@
 
 namespace intel::dcap::poe::gen {
 
-namespace {
-
-[[nodiscard]] bool has_devid_provider(const PoeConfig& config, const PrepareParams& params) {
-    const VerificationCliOverrides overrides{
-        .provider       = params.trustedDevidProvider,
-        .timeoutSeconds = params.trustedDevidProviderTimeout,
-        .pcmTrustAnchor = std::nullopt,
-    };
-    return resolve_verification_options(config.verifyDeviceIds, overrides).provider.has_value();
-}
-
-[[nodiscard]] bool has_device_ids(const std::filesystem::path& identifiers_json) {
-    std::vector<std::byte> raw_bytes = shared::read_file<std::vector<std::byte>>(
-        identifiers_json, constants::kMaxIdentifiersJsonBytes, /*not_empty=*/true);
-
-    const auto identifiers = parse_identifiers(raw_bytes);
-    return identifiers.device_ids().has_value();
-}
-
-}  // namespace
-
 ExitCode run_prepare(const PrepareParams& params) {
     const auto log = [&](const std::string& msg) {
         if (params.verbose) {
             std::cerr << "[INFO] prepare: " << msg << '\n';
         }
     };
-
-    // Resolve and validate configuration.
-    const ConfigSource config_source = make_config_source(params.configFile);
-    PoeConfig config;
-    try {
-        config = resolve_config(config_source);
-    } catch (const std::exception& error) {
-        return report_error("Failed to load config: " + std::string{error.what()},
-                            ExitCode::Input);
-    }
-
-    bool has_trusted_devid_provider = false;
-    try {
-        has_trusted_devid_provider = has_devid_provider(config, params);
-    } catch (const std::invalid_argument& error) {
-        return report_error("Invalid verify-devid options: " + std::string{error.what()},
-                            ExitCode::Input);
-    } catch (const std::exception& error) {
-        return report_error(error.what(), ExitCode::Internal);
-    }
 
     // Resolve output paths (SAS defaults: poe.ctx.cbor / poe.tbs.cbor).
     const std::string ctx_out = params.outCtxFile.empty()
@@ -133,53 +83,24 @@ ExitCode run_prepare(const PrepareParams& params) {
         return ExitCode::Operational;
     }
     const std::filesystem::path priv_dir = dir_template;
-    const std::string raw_identifiers_json =
-        (priv_dir / "platform-identifiers.raw.json").string();
-    const std::string annotated_identifiers_json =
-        (priv_dir / "platform-identifiers.annotated.json").string();
-
+    const std::string temp_json =
+        (priv_dir / "platform-identifiers.json").string();
 
     const ExitCode rc = [&]() -> ExitCode {
-        // Stage 1: extract -> private raw platform identifiers.
-        log("step 1/4 extract -> platform identifiers (intermediate)");
+        // Stage 1: extract -> private platform identifiers.
+        log("step 1/3 extract -> platform identifiers (intermediate)");
         if (const ExitCode r = run_extract(type, params.inputFile, params.verbose,
-                                           raw_identifiers_json, params.includeDeviceIds);
+                                           temp_json, params.includeDeviceIds);
             r != ExitCode::Success) {
             return r;
         }
 
-        bool device_ids_present = false;
-        try {
-            device_ids_present = has_device_ids(std::filesystem::path{raw_identifiers_json});
-        } catch (const std::exception& error) {
-            return report_error(error.what(), ExitCode::Internal);
-        }
-
-        std::string generate_input = raw_identifiers_json;
-        if (device_ids_present && has_trusted_devid_provider) {
-            // Stage 2: delegate verification to the standalone command. The
-            // raw and annotated handoffs remain distinct private files.
-            log("step 2/4 verify device IDs -> annotated handoff");
-            VerifyDevidParams vp;
-            vp.inputFile                   = raw_identifiers_json;
-            vp.type                        = VerifyDevidInputType::kIdentifiers;
-            vp.config                      = config;
-            vp.trustedDevidProvider        = params.trustedDevidProvider;
-            vp.trustedDevidProviderTimeout = params.trustedDevidProviderTimeout;
-            vp.outFile                     = annotated_identifiers_json;
-            vp.verbose                     = params.verbose;
-            if (const ExitCode r = run_verify_devid(vp); r != ExitCode::Success) {
-                return r;
-            }
-            generate_input = annotated_identifiers_json;
-        }
-
-        // Stage 3: generate -> ctx envelope, using the resolved config.
-        log("step 3/4 generate -> " + ctx_out);
+        // Stage 2: generate -> ctx envelope.
+        log("step 2/3 generate -> " + ctx_out);
         GenerateParams gp;
-        gp.inputFile                 = generate_input;
+        gp.inputFile                 = temp_json;
         gp.outFile                   = ctx_out;
-        gp.config                    = config;
+        gp.config                    = make_config_source(params.configFile);
         gp.signerName                = params.signerName;
         gp.ownerName                 = params.ownerName;
         gp.kid                       = params.kid;
@@ -198,8 +119,8 @@ ExitCode run_prepare(const PrepareParams& params) {
             return r;
         }
 
-        // Stage 4: derive-tbs -> Sig_Structure for the external signer.
-        log("step 4/4 derive-tbs -> " + tbs_out);
+        // Stage 3: derive-tbs -> Sig_Structure for the external signer.
+        log("step 3/3 derive-tbs -> " + tbs_out);
         DeriveTbsParams dp;
         dp.inputFile = ctx_out;
         dp.outFile   = tbs_out;

@@ -404,8 +404,6 @@ cxxopts::Options create_prepare_options() {
         "        [--no-check-kid] [--strip-root] [--not-before <ts>]\n"
         "        [--not-after <ts> | --lifetime-days <n>]\n"
         "        [--refresh-uri <uri>] [--allow-validity-exceeds-chain=<bool>]\n"
-        "        [--trusted-devid-provider <spec>]\n"
-        "        [--trusted-devid-provider-timeout=<seconds>]\n"
         "        [--out-ctx <file>] [--out-tbs <file>] <input_file>");
     options.add_options()
         ("h,help",           "Show this help message")
@@ -442,10 +440,6 @@ cxxopts::Options create_prepare_options() {
          "When false, refuse to issue if rim-validity extends past the chain"
          " (default: true -> emit one-shot WARN instead)",
          cxxopts::value<bool>()->default_value("true"))
-        ("trusted-devid-provider", "Trusted device-ID provider specification",
-         cxxopts::value<std::string>())
-        ("trusted-devid-provider-timeout", "Trusted device-ID provider timeout in seconds",
-         cxxopts::value<int>())
         ("out-ctx",          "Write the unsigned ctx envelope to <file> (default: poe.ctx.cbor)",
          cxxopts::value<std::string>())
         ("out-tbs",          "Write the COSE Sig_Structure to <file> (default: poe.tbs.cbor)",
@@ -566,10 +560,8 @@ void show_prepare_usage(const cxxopts::Options& options) {
               << "  ctx envelope (--out-ctx) and the COSE Sig_Structure to sign\n"
               << "  externally (--out-tbs). Sign poe.tbs.cbor with your external\n"
               << "  signer, then finish with 'cat-sig'.\n"
-              << "  With --deviceids, a resolved trusted device-ID provider gates\n"
-              << "  generation after extraction. Without a provider, raw identifiers\n"
-              << "  continue; PIID-only extraction keeps the provider dormant.\n"
-              << "  Use verify-devid for a published annotated result.\n";
+              << "  --deviceids includes IDs from a Platform Manifest without\n"
+              << "  verifying them. Use verify-devid separately for verification.\n";
 }
 
 void show_issue_usage(const cxxopts::Options& options) {
@@ -980,14 +972,6 @@ void show_extract_usage(const cxxopts::Options& options) {
                     opts.generate.lifetimeDaysSet = true;
                 }
                 if (prepResult.count("refresh-uri"))   opts.generate.refreshUri  = prepResult["refresh-uri"].as<std::string>();
-                if (prepResult.count("trusted-devid-provider")) {
-                    opts.prepare.trustedDevidProvider =
-                        prepResult["trusted-devid-provider"].as<std::string>();
-                }
-                if (prepResult.count("trusted-devid-provider-timeout")) {
-                    opts.prepare.trustedDevidProviderTimeout =
-                        prepResult["trusted-devid-provider-timeout"].as<int>();
-                }
                 opts.generate.stripSelfSignedRoot       = prepResult["strip-root"].as<bool>();
                 opts.generate.noCheckKid                = prepResult["no-check-kid"].as<bool>();
                 opts.generate.allowValidityExceedsChain = prepResult["allow-validity-exceeds-chain"].as<bool>();
@@ -1353,8 +1337,6 @@ int main(int argc, const char* argv[]) {
             pp.stripSelfSignedRoot       = opts.generate.stripSelfSignedRoot;
             pp.noCheckKid                = opts.generate.noCheckKid;
             pp.allowValidityExceedsChain = opts.generate.allowValidityExceedsChain;
-            pp.trustedDevidProvider      = opts.prepare.trustedDevidProvider;
-            pp.trustedDevidProviderTimeout = opts.prepare.trustedDevidProviderTimeout;
             pp.outCtxFile                = opts.prepare.outCtxFile;
             pp.outTbsFile                = opts.prepare.outTbsFile;
             pp.verbose                   = opts.verbFlag;

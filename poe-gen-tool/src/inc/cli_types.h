@@ -106,8 +106,6 @@ struct ParsedOptions {
     } genkey;
 
     struct PrepareOptions {
-        std::optional<std::string> trustedDevidProvider;
-        std::optional<int>         trustedDevidProviderTimeout;
         std::string outCtxFile;  // default: poe.ctx.cbor
         std::string outTbsFile;  // default: poe.tbs.cbor
     } prepare;
