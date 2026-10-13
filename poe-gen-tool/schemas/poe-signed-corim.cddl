@@ -16,6 +16,14 @@ $tee-platform-instance-id-type /= bstr .size 16
 $tee-platform-instance-id-type /= bstr .size 32
 $tee-owner-name-type           /= tstr .size (1..1024)
 
+; Register POE's profile-private values with CoRIM's extension socket.
+$$measurement-values-map-extension //= (	
+  tee.platform-instance-id => $tee-platform-instance-id-type	
+)	
+$$measurement-values-map-extension //= (	
+  tee.owner-name => $tee-owner-name-type	
+)
+
 ; Aliases for base CDDL/COSE/CoRIM types, restated here for self-containment.
 
 cose-label = int / tstr
@@ -70,7 +78,7 @@ poe-corim-meta-map = {
 
 poe-signer-map = {
   0 => tstr,                        ; signer-name (== CWT iss)
-  ? 1 => any                        ; signer-uri (base CoRIM)
+  ? 1 => #6.32(tstr)                ; signer-uri (base CoRIM)
 }
 
 ; --- Unprotected header
@@ -141,13 +149,13 @@ poe-triples-map = {
 ; ------------------------------------------------------------
 
 poe-cond-endorse-triple-record = [
-  conditions:            [ poe-condition-stateful-env ],
-  endorsement-additions: [ poe-endorsement-stateful-env ],
+  conditions:   [ poe-stateful-environment-record ],
+  endorsements: [ poe-endorsed-triple-record ],
 ]
 
 ; --- Conditions side: PIID-bearing environment
 
-poe-condition-stateful-env = [
+poe-stateful-environment-record = [
   environment: poe-piid-environment-map,
   claims-list: [ poe-piid-measurement-map ],  ; [+ measurement-map]
 ]
@@ -175,9 +183,9 @@ poe-piid-mval-map = {
 
 ; --- Endorsements side: Owner identity
 
-poe-endorsement-stateful-env = [
-  environment:  poe-owner-environment-map,
-  measurements: [ poe-owner-measurement-map ],  ; [+ measurement-map]
+poe-endorsed-triple-record = [
+  condition:   poe-owner-environment-map,
+  endorsement: [ poe-owner-measurement-map ],  ; [+ measurement-map]
 ]
 
 poe-owner-environment-map = {
