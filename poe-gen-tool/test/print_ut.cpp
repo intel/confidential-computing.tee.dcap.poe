@@ -183,8 +183,8 @@ TEST_F(PrintTest, Pcm_Autodetect_UsesParserFields) {
     EXPECT_EQ(payload.at("version"), 1);
     EXPECT_EQ(payload.at("issueDate"), kPcmIssueDate);
     EXPECT_EQ(payload.at("nextUpdate"), kPcmNextUpdate);
-    EXPECT_EQ(payload.at("platformInstanceID"), kPiidHexUpper);
-    EXPECT_EQ(payload.at("deviceIDs"), json::array({kPcmDeviceIdHexUpper}));
+    EXPECT_EQ(payload.at("platformInstanceId"), kPiidHexUpper);
+    EXPECT_EQ(payload.at("deviceIds"), json::array({kPcmDeviceIdHexUpper}));
     EXPECT_EQ(j.at("signatureBytes"), 4);
     EXPECT_EQ(j.at("issuerCertificateChainSubjects"), json::array({kPcmLeafSubject, kPcmRootSubject}));
 }

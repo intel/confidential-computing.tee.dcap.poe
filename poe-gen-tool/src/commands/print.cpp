@@ -286,10 +286,10 @@ json build_pcm_model(const std::vector<uint8_t>& bytes) {
     payload["version"]            = 1;
     payload["issueDate"]          = shared::format_rfc3339(parsed.issue_date);
     payload["nextUpdate"]         = shared::format_rfc3339(parsed.next_update);
-    payload["platformInstanceID"] = std::string(parsed.piid.text());
-    payload["deviceIDs"]          = json::array();
+    payload["platformInstanceId"] = std::string(parsed.piid.text());
+    payload["deviceIds"]          = json::array();
     for (const auto& device_id : parsed.device_ids)
-        payload["deviceIDs"].push_back(std::string(device_id.text()));
+        payload["deviceIds"].push_back(std::string(device_id.text()));
 
     json out                              = json::object();
     out["kind"]                           = "pcm";
@@ -539,8 +539,8 @@ void print_pretty(const json& m) {
             const auto& value = payload.at(key);
             print_kv(key, value.is_string() ? value.get<std::string>() : value.dump());
         }
-        print_kv("platform-id", payload.at("platformInstanceID").get<std::string>());
-        print_indexed("device", payload.at("deviceIDs"));
+        print_kv("platform-id", payload.at("platformInstanceId").get<std::string>());
+        print_indexed("device", payload.at("deviceIds"));
 
         const size_t signature_bytes = m.at("signatureBytes").get<size_t>();
         print_kv("signatureBytes", std::to_string(signature_bytes) + " bytes");

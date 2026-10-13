@@ -60,8 +60,8 @@ nlohmann::ordered_json make_body(nlohmann::ordered_json id = "PCM", nlohmann::or
         {"version", std::move(version)},
         {"issueDate", std::move(issue_date)},
         {"nextUpdate", std::move(next_update)},
-        {"platformInstanceID", std::move(platform_instance)},
-        {"deviceIDs", std::move(device_ids)},
+        {"platformInstanceId", std::move(platform_instance)},
+        {"deviceIds", std::move(device_ids)},
     };
 }
 
@@ -121,7 +121,7 @@ TEST(PcmParserTest, ValidEnvelopeReturnsAllPublicFields) {
     EXPECT_EQ(result.issuer_certificate_chain, (std::vector<std::string>{"leaf-placeholder", "root-placeholder"}));
 
     const auto expected_signed_bytes = owned_bytes(std::string_view{
-        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceID":"aAbBcCdDeEfF00112233445566778899","deviceIDs":["aAbBcCdDeEfF00112233445566778899","00112233445566778899AABBCCDDEEFF"]})"});
+        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceId":"aAbBcCdDeEfF00112233445566778899","deviceIds":["aAbBcCdDeEfF00112233445566778899","00112233445566778899AABBCCDDEEFF"]})"});
     EXPECT_EQ(result.signed_bytes, expected_signed_bytes);
 }
 
@@ -248,7 +248,7 @@ TEST(PcmParserTest, RequiresEnvelopeMemberTypes) {
 TEST(PcmParserTest, RequiresBodyMembers) {
     for (const auto member :
          {std::string_view{"id"}, std::string_view{"version"}, std::string_view{"issueDate"},
-          std::string_view{"nextUpdate"}, std::string_view{"platformInstanceID"}, std::string_view{"deviceIDs"}}) {
+          std::string_view{"nextUpdate"}, std::string_view{"platformInstanceId"}, std::string_view{"deviceIds"}}) {
         auto body = make_body();
         body.erase(std::string{member});
         expect_rejected(make_envelope(body));
@@ -286,7 +286,7 @@ TEST(PcmParserTest, AcceptsUnknownEnvelopeAndBodyMembersAndRetainsUnknownBodyVal
     ASSERT_TRUE(parsed.has_value());
 
     const auto expected_signed_bytes = owned_bytes(std::string_view{
-        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceID":"aAbBcCdDeEfF00112233445566778899","deviceIDs":["aAbBcCdDeEfF00112233445566778899","00112233445566778899AABBCCDDEEFF"],"unexpected":"retained"})"});
+        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceId":"aAbBcCdDeEfF00112233445566778899","deviceIds":["aAbBcCdDeEfF00112233445566778899","00112233445566778899AABBCCDDEEFF"],"unexpected":"retained"})"});
     EXPECT_EQ(parsed->signed_bytes, expected_signed_bytes);
 }
 
@@ -377,8 +377,8 @@ TEST(PcmParserTest, WhitespaceDoesNotAffectCompactSignedBody) {
     "version" : 1,
     "issueDate" : "2026-02-28T12:34:56Z",
     "nextUpdate" : "2026-03-01T00:00:00Z",
-    "platformInstanceID" : "aAbBcCdDeEfF00112233445566778899",
-    "deviceIDs" : [ "bb00112233445566778899AABBCCDDEE", "aa00112233445566778899AABBCCDDEE", "cc00112233445566778899AABBCCDDEE" ]
+    "platformInstanceId" : "aAbBcCdDeEfF00112233445566778899",
+    "deviceIds" : [ "bb00112233445566778899AABBCCDDEE", "aa00112233445566778899AABBCCDDEE", "cc00112233445566778899AABBCCDDEE" ]
   }
 }
 )JSON"});
@@ -392,16 +392,16 @@ TEST(PcmParserTest, WhitespaceDoesNotAffectCompactSignedBody) {
 
     EXPECT_EQ(compact->signed_bytes, whitespace->signed_bytes);
     const auto expected_signed_bytes = owned_bytes(std::string_view{
-        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceID":"aAbBcCdDeEfF00112233445566778899","deviceIDs":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"]})"});
+        R"({"id":"PCM","version":1,"issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceId":"aAbBcCdDeEfF00112233445566778899","deviceIds":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"]})"});
     EXPECT_EQ(compact->signed_bytes, expected_signed_bytes);
 }
 
 TEST(PcmParserTest, ReorderedBodyMembersChangeSignedBytesAndAreNotJcsSorted) {
     const auto ordered_body   = make_body("PCM", 1, ISSUE_DATE, NEXT_UPDATE, PIID_16, ORDERED_DEVICE_IDS);
     const auto reordered_body = nlohmann::ordered_json{
-        {"deviceIDs", ORDERED_DEVICE_IDS}, {"id", "PCM"},
+        {"deviceIds", ORDERED_DEVICE_IDS}, {"id", "PCM"},
         {"issueDate", ISSUE_DATE},        {"version", 1},
-        {"platformInstanceID", PIID_16},  {"nextUpdate", NEXT_UPDATE},
+        {"platformInstanceId", PIID_16},  {"nextUpdate", NEXT_UPDATE},
     };
 
     const auto ordered_input   = json_to_bytes(make_envelope(ordered_body));
@@ -420,11 +420,11 @@ TEST(PcmParserTest, ReorderedBodyMembersChangeSignedBytesAndAreNotJcsSorted) {
     EXPECT_NE(ordered->signed_bytes, reordered->signed_bytes);
 
     const auto expected_reordered_bytes = owned_bytes(std::string_view{
-        R"({"deviceIDs":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"],"id":"PCM","issueDate":"2026-02-28T12:34:56Z","version":1,"platformInstanceID":"aAbBcCdDeEfF00112233445566778899","nextUpdate":"2026-03-01T00:00:00Z"})"});
+        R"({"deviceIds":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"],"id":"PCM","issueDate":"2026-02-28T12:34:56Z","version":1,"platformInstanceId":"aAbBcCdDeEfF00112233445566778899","nextUpdate":"2026-03-01T00:00:00Z"})"});
     EXPECT_EQ(reordered->signed_bytes, expected_reordered_bytes);
 
     const auto jcs_sorted_bytes = owned_bytes(std::string_view{
-        R"({"deviceIDs":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"],"id":"PCM","issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceID":"aAbBcCdDeEfF00112233445566778899","version":1})"});
+        R"({"deviceIds":["bb00112233445566778899AABBCCDDEE","aa00112233445566778899AABBCCDDEE","cc00112233445566778899AABBCCDDEE"],"id":"PCM","issueDate":"2026-02-28T12:34:56Z","nextUpdate":"2026-03-01T00:00:00Z","platformInstanceId":"aAbBcCdDeEfF00112233445566778899","version":1})"});
     EXPECT_NE(ordered->signed_bytes, jcs_sorted_bytes);
     EXPECT_NE(reordered->signed_bytes, jcs_sorted_bytes);
 }

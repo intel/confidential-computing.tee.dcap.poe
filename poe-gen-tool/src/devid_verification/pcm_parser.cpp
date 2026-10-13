@@ -120,7 +120,7 @@ ParsedPcm parse_pcm(std::span<const std::byte> input) {
         throw PcmParseError(error.what());
     }
 
-    const auto& piid_text = required_string(body, "platformInstanceID");
+    const auto& piid_text = required_string(body, "platformInstanceId");
     const auto piid       = [&]() -> PlatformInstanceId {
         try {
             return PlatformInstanceId::parse(piid_text);
@@ -129,10 +129,10 @@ ParsedPcm parse_pcm(std::span<const std::byte> input) {
         }
     }();
 
-    const auto& device_values = required_member(body, "deviceIDs");
-    if (!device_values.is_array()) throw PcmParseError("PCM member 'deviceIDs' must be an array");
+    const auto& device_values = required_member(body, "deviceIds");
+    if (!device_values.is_array()) throw PcmParseError("PCM member 'deviceIds' must be an array");
     if (device_values.empty() || device_values.size() > 1024) {
-        throw PcmParseError("PCM body member 'deviceIDs' must contain between 1 and 1024 entries");
+        throw PcmParseError("PCM body member 'deviceIds' must contain between 1 and 1024 entries");
     }
 
     std::vector<DeviceId> device_ids;
