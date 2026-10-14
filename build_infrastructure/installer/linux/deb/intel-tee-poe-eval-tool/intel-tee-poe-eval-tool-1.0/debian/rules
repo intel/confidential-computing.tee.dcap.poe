@@ -10,10 +10,6 @@
 override_dh_strip:
 	dh_strip --no-automatic-dbgsym
 
-# Intentionally skip dh_dwz as a workaround for Debian 10 build failures.
-override_dh_dwz:
-	:
-
 override_dh_fixperms:
 	dh_fixperms
 	find debian -name 'poe-eval-tool' -type f -exec chmod 0755 {} +
