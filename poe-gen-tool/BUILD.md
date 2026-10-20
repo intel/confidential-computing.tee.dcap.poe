@@ -15,7 +15,7 @@ the CMake configure step can succeed.
 
 | Dependency    | Version | Purpose                                     |
 |:--------------|:--------|:--------------------------------------------|
-| OpenSSL       | 3.x     | PEM parsing, randomness                     |
+| OpenSSL       | 3.5.9   | PEM parsing, randomness                     |
 | cxxopts       | 3.x     | Command-line option parsing                 |
 | GoogleTest    | v1.14.0 | Unit tests                                  |
 | libcbor       | 0.11.0  | CBOR encoding for `generate` (poe.ctx.cbor) |
@@ -23,6 +23,11 @@ the CMake configure step can succeed.
 | nlohmann/json | v3.11.3 | JSON parsing of `platform_identifiers.json` |
 
 Supported architectures: x86_64, aarch64.
+
+The `script:` device-ID provider uses POSIX/Linux process and privilege
+controls. The documented dropped-privilege invocation also requires
+`setpriv` (util-linux) and a `nobody` account; see the
+[provider instructions](README.md#script-provider-and-dropped-privileges).
 
 ## How to build this tool
 

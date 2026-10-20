@@ -2,8 +2,9 @@
 # Sample configuration for `poe-gen-tool`.
 #
 # Copy this file to `poe-gen-tool.cfg` and point the tool at it via
-# $POE_GEN_TOOL_CONFIG or `-c/--config FILE`. Any field can also be overridden
-# on the command line; CLI flags take precedence over values read from here.
+# $POE_GEN_TOOL_CONFIG or `-c/--config FILE`. Supported CLI flags override
+# their corresponding settings here. Script environment passthrough is
+# config-only.
 #
 # The file is a single YAML 1.2 mapping. Unknown sections or keys are rejected.
 # =============================================================================
@@ -39,3 +40,16 @@ endorsement:
   # Optional URI for the COSE refresh-uri header; may embed a {PIID} token.
   # refresh-uri: "https://example.com/corim/{PIID}"
 
+
+# Optional operator-side device-ID verification. This section is used by
+# verify-devid only; prepare, issue, and generate do not perform these checks.
+# verify-devid:
+#   trusted-devid-provider: "file:/srv/poe/inventory.txt"
+#   # Alternatively: "script:/usr/local/libexec/poe-device-provider"
+#   pcm-trust-anchor: "/srv/poe/pcm-roots.pem"  # optional PEM anchor bundle
+#   script:
+#     timeout-seconds: 10      # positive; script provider default is 10 seconds
+#     passthrough-env: []      # additional names; HOME and PATH already forwarded
+#
+# PCM without a provider authenticates the source only: result=unverified,
+# ownership=skipped, exit code 0. Revocation checking remains manual.

@@ -47,8 +47,8 @@ Options:
   -p, --poe FILE                    Path to signed POE CoRIM file (required)
   -r, --reference-quote FILE        Path to TEE Quote file (required)
   -A, --poe-trust-anchor VALUE      Trust material for the signing certificate chain:
-                                    a PEM root CA file, a directory of trusted certs
-                                    (OpenSSL CAdir/CApath layout), or a SHA-256
+                                    a PEM CA file, a directory of trusted certs
+                                    (one PEM certificate per regular file), or a SHA-256
                                     fingerprint (hex, colon/space separators allowed)
                                     of the expected root certificate
   -T, --verification-timestamp TS   RFC 3339 timestamp to evaluate validity against
@@ -85,8 +85,8 @@ Examples:
                          --poe-trust-anchor AA:BB:CC:...:FF --json
 ```
 
-`id-owner` performs the following checks, in order, and fails closed on the
-first one that does not pass:
+`id-owner` performs the following checks. Verification failures stop the
+command; `kid` mismatch is warning-only:
 
 1. Parses the signed CoRIM and verifies its `ESP384` (`-51`) or legacy
    `ES384` (`-35`) signature against the embedded `x5chain`.

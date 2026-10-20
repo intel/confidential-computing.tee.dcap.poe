@@ -2,7 +2,10 @@
 
 A major step in Intel's [Platform Ownership Endorsement](https://www.intel.com/content/www/us/en/developer/articles/technical/software-security-guidance/technical-documentation/platform-ownership-endorsements.html) flow is to extract platform identities and to generate signed POE structures.
 
-For now, this tool is able to extract Platform Instance IDs (PIID) and Processor Registration IDs (PRID) from Platform Manifests, PCK Certificates, or SGX/TD Quotes.
+This tool extracts Platform Instance IDs (PIIDs) from Platform Manifests, PCK Certificates,
+or SGX/TD Quotes, and optionally Processor Registration IDs (PRID) from Platform Manifests.
+It can also authenticate Platform Composition Manifests (PCMs) and check device-ID membership
+against an operator-controlled inventory or script provider.
 
 ## Prerequisites
 
@@ -29,18 +32,19 @@ Usage:
   -h, --help     Show command help
 
 Commands:
-  extract     Extract PIID/PRID from pm, pck_cert, or quote
-  generate    Generate the unsigned PoE context envelope (poe.ctx.cbor)
-  derive-tbs  Derive COSE Sig_Structure (to-be-signed) bytes from poe.ctx.cbor
-  cat-sig     Assemble the final signed CoRIM from poe.ctx.cbor + external
-              raw ECDSA P-384 signature
-  sign        Sign poe.ctx.cbor in-process with a local PEM key
-              (ECDSA P-384 / SHA-384)
-  genkey      Generate a debug ES384 chain (root + leaf) for local testing
-  prepare     Run extract -> generate -> derive-tbs in one step (external-signing flow)
-  issue       Run extract -> generate -> sign in one step (local in-process signing)
-  print       Pretty-print any tool artefact (JSON or CBOR) for inspection
-  version     Show tool version
+  extract      Extract PIID/PRID from pm, pck_cert, or quote
+  generate     Generate the unsigned PoE context envelope (poe.ctx.cbor)
+  derive-tbs   Derive COSE Sig_Structure (to-be-signed) bytes from poe.ctx.cbor
+  cat-sig      Assemble the final signed CoRIM from poe.ctx.cbor + external
+               raw ECDSA P-384 signature
+  sign         Sign poe.ctx.cbor in-process with a local PEM key
+               (ECDSA P-384 / SHA-384)
+  genkey       Generate a debug P-384 chain (root + leaf) for local testing
+  prepare      Run extract -> generate -> derive-tbs in one step (external-signing flow)
+  issue        Run extract -> generate -> sign in one step (local in-process signing)
+  print        Pretty-print any tool artefact (JSON or CBOR) for inspection
+  verify-devid Verify device IDs from identifiers JSON or a PCM
+  version      Show tool version
 
 Global options:
   --verbose can be placed before or after <command>
@@ -208,6 +212,187 @@ the [`generate` command](#generate-command) and its
 
 The class of the first failing step is what surfaces; subsequent steps are not run.
 
+## Device-ID Verification
+
+`verify-devid` is a separate operator-side check. To check a manifest before
+signing, extract its identifiers with `--deviceids`, run `verify-devid`,
+require exit code 0 **and** a `verified` result, then use the individual
+`generate`/signing commands on the identifiers under your control.
+`generate` consumes the PIID, not a verification authorization: it does not
+require a successful check or trust saved annotations.
+
+### `verify-devid` Command
+
+```text
+Usage:
+  poe-gen-tool verify-devid [--type <identifiers|pcm>] [--config <file>]
+      [--trusted-devid-provider <spec>]
+      [--trusted-devid-provider-timeout <seconds>]
+      [--pcm-trust-anchor <pem-file>] [--out <file>] <input_file>
+
+Options:
+  -h, --help                         Show command help
+  -t, --type TYPE                    Force identifiers JSON or PCM (default: autodetect)
+      --config FILE                  Config file; same search rules as generate
+      --trusted-devid-provider SPEC  file:<path> or script:<absolute-executable-path>
+      --trusted-devid-provider-timeout SECONDS
+                                     Positive script timeout (default: 10 seconds)
+      --pcm-trust-anchor FILE        PEM trust-anchor bundle for PCM authentication
+  -o, --out FILE                     Write annotated identifiers JSON (default: stdout)
+```
+
+CLI values override the `verify-devid` configuration section. An explicit
+CLI timeout requires a script provider.
+
+```bash
+poe-gen-tool extract --type pm --deviceids --out identifiers.json platform_manifest.bin
+poe-gen-tool verify-devid --trusted-devid-provider file:inventory.txt \
+  --out checked-identifiers.json identifiers.json
+# Only continue after checking the exit status and the result annotation.
+poe-gen-tool generate -x signer-chain.pem checked-identifiers.json
+
+poe-gen-tool verify-devid --type pcm --pcm-trust-anchor pcm-roots.pem \
+  --trusted-devid-provider file:inventory.txt --out checked-pcm.json pcm.json
+```
+
+#### Checks and trust boundaries
+
+- **Identifiers input** requires a nonempty `deviceIds` array and a trusted
+  provider. Every ID must be vouched for by the provider. The extracted
+  PIID/Device ID mapping is not authenticated by this check.
+- **PCM input** first authenticates the source: ECDSA P-384/SHA-384 signature,
+  inline certificate-chain edges, PCM validity, and certificate validity at
+  invocation time. `--pcm-trust-anchor` adds validation to an external PEM
+  anchor bundle. Without it, the inline chain alone does not establish external
+  trust. Revocation is never checked; arrange CRL/OCSP checks externally.
+- PCM authentication establishes a **PCM-authenticated binding**, not
+  operator-vouched membership. With a provider, membership is checked only
+  after source authentication succeeds. Without a provider, a valid PCM
+  produces `unverified` with ownership `skipped` and exit code 0.
+
+#### File provider
+
+`file:<path>` reads an operator-controlled inventory:
+
+```text
+# Device IDs in ascending lexical order
+A1B2C3D4E5F60718293A4B5C6D7E8F90
+B2C3D4E5F6071829304A5B6C7D8E9FA0
+```
+
+Each nonempty entry must be exactly 32 **uppercase** hex characters, sorted
+in nondecreasing order. Duplicates are allowed. Blank lines and comments
+starting with `#` in column one are ignored. Trailing whitespace is
+accepted; leading whitespace on an entry is not. An empty inventory
+vouches for no IDs. Protect the inventory against unauthorized changes.
+
+#### Script provider and dropped privileges
+
+This provider performs device-ID membership lookups.
+
+`script:<absolute-executable-path>` executes the provider directly.
+The provider reads a comma-separated list of canonical uppercase
+Device IDs followed by a newline on stdin. It writes a comma-separated
+subset of those IDs on stdout; an empty response vouches for none. No spaces,
+comments, unrequested IDs, or other stdout diagnostics are allowed. Use stderr
+for logs; stderr is inherited by the script process.
+
+Provider exit status `0` means complete membership and `3` means incomplete
+membership. Both statuses are accepted; the returned ID set determines the
+verdict. Other statuses, malformed output, signals, or execution failures yield
+command exit code 1. A timeout also yields 1.
+The timeout defaults to 10 seconds; configure it with
+`--trusted-devid-provider-timeout` or `verify-devid.script.timeout-seconds`.
+Only `HOME`, `PATH`, and explicitly configured `passthrough-env` variables
+are forwarded from the tool's environment.
+
+Before executing the provider, the tool attempts to drop the child process's
+privileges to the `nobody` account and its primary group, and clear supplementary
+groups. If it lacks permission to switch identity or clear groups, verification
+fails without executing the provider. This can happen when running as an
+arbitrary non-root user.
+
+**Running `poe-gen-tool` as root to work around this failure is not recommended.**
+Instead, start the tool with the required identity and groups already set.
+On Linux with `setpriv` from util-linux, use the following command; `setpriv`
+drops privileges before starting `poe-gen-tool`:
+
+```bash
+sudo setpriv \
+  --reuid=nobody --regid="$(id -g nobody)" --clear-groups \
+  poe-gen-tool verify-devid \
+  --trusted-devid-provider script:/usr/local/libexec/poe-device-provider \
+  /srv/poe/platform-identifiers.json
+```
+
+The executable, its interpreter and parent directories, input, and any
+config/anchor files must be accessible to `nobody`. An `--out` destination
+must also be writable by that account.
+
+Keep the provider and trusted inventory/configuration non-writable by
+`nobody`; do not solve access errors by making credentials world-readable.
+Provision any provider credentials deliberately for this execution identity.
+The tool sets `no_new_privs`, limits execution time and stdout, and
+cleans up its child process group. It is **not** filesystem or network
+isolation; the provider remains trusted operator-controlled code.
+
+#### Output and exit codes
+
+`verify-devid` emits JSON. This example shows authenticated PCM input with
+an external trust anchor and a file provider:
+
+```jsonc
+{
+  "syntaxVersion": 1,
+  "platformInstanceId": "AABBCCDDEEFF00112233445566778899",
+  "deviceIds": [
+    "00112233445566778899AABBCCDDEEFF"
+  ],
+  "deviceIdProvenanceVerification": {
+    "result": "verified", // verified: every ID vouched for;
+                          // rejected: at least one not vouched for;
+                          // unverified: PCM authenticated but no membership provider configured.
+    "verifiedAt": "2026-10-19T12:00:00Z", // Invocation timestamp in RFC 3339 UTC.
+    "checks": {
+      "sourceAuthenticity": {
+        "outcome": "pass", // pass for authenticated PCM;
+                           // not-applicable for identifiers.
+                           // PCM authentication failure stops the command
+                           // without annotated output.
+        "mechanism": "pcm-signature", // none for identifiers.
+        "revocation": "manual", // Check externally; not-applicable for identifiers.
+        "certChainAnchorVerified": true, // false without an external trust anchor;
+                                         // absent for identifiers input.
+        "signingCertChainPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
+          // Inline signing chain as PEM (abbreviated here); absent for identifiers input.
+      },
+      "ownership": {
+        "outcome": "pass", // pass: every ID vouched for;
+                           // fail: at least one not vouched for;
+                           // skipped: PCM input with no membership provider.
+        "mechanism": "file" // file or script: provider used;
+                            // none: membership check skipped.
+      }
+    }
+  }
+}
+```
+
+This is **unsigned audit/handoff data, not transferable trust**.
+
+| Code | Meaning |
+|:----:|---------|
+| 0 | All IDs vouched for (`verified`), or PCM authenticated without a provider (`unverified`) |
+| 1 | Provider execution/read/protocol/timeout failure, or output write failure |
+| 2 | Invalid options/config/input/inventory, missing required mapping/provider, or PCM authentication failure |
+| 3 | Provider did not vouch for every ID (`rejected`) |
+| 4 | Internal error |
+
+Completed verification writes annotated output even for rejection (code 3).
+Failures before completion do not publish it. `--out` is written atomically;
+without it JSON goes to stdout and diagnostics go to stderr. Treat a
+nonzero exit status as failure even if output was produced.
+
 ## Individual Commands
 
 The commands below are the building blocks `issue` and `prepare` combine
@@ -270,11 +455,11 @@ You can use it to validate output programmatically, for example with any JSON Sc
 
 - **Required fields by extraction type:**
 
-  | Field               | `--type pm` | `--type pck_cert` | `--type quote` |
-  |---------------------|:-----------:|:-----------------:|:--------------:|
-  | `syntaxVersion`     | present     | present           | present        |
-  | `platformInstanceId`| present     | present           | present        |
-  | `deviceIds`         | present     | absent            | absent         |
+  | Field                | `--type pm`             | `--type pck_cert` | `--type quote` |
+  |----------------------|:-----------------------:|:-----------------:|:--------------:|
+  | `syntaxVersion`      | present                 | present           | present        |
+  | `platformInstanceId` | present                 | present           | present        |
+  | `deviceIds`          | only with `--deviceids` | absent            | absent         |
 
 #### Example outputs
 
@@ -337,7 +522,7 @@ Options:
 
 Input:
   <platform_identifiers.json>  JSON object produced by `poe-gen-tool extract`,
-                               must contain at least the `platformInstanceId` field.
+                               must contain `syntaxVersion: 1` and `platformInstanceId`.
 
 Examples:
   poe-gen-tool generate platform_identifiers.json
@@ -381,8 +566,9 @@ resulting raw signature back into a final `COSE_Sign1`-tagged CoRIM.
 When `--config FILE` is supplied (or the tool resolves a default via
 `$POE_GEN_TOOL_CONFIG` / the packaged location / next to the executable),
 the tool reads a single YAML 1.2 mapping. Unknown top-level sections or keys
-are rejected (all violations reported together in one pass). Any field can
-still be overridden on the CLI; CLI flags take precedence:
+are rejected (all violations reported together in one pass). Supported CLI
+flags override their corresponding config fields; settings such as script
+environment passthrough are config-only:
 
 ```yaml
 # Required. Selects the configuration schema; only `1` is accepted.
@@ -406,6 +592,15 @@ endorsement:
   lifetime-days: 1825          # optional, ~P5Y; default 1825. XOR not-after.
   # not-after:  "2031-01-01T00:00:00Z"
   # refresh-uri: "https://example.com/corim/{PIID}"   # may embed {PIID}
+
+# Used only by verify-devid, not by prepare/issue/generate.
+verify-devid:
+  trusted-devid-provider: "file:/srv/poe/inventory.txt"
+  # pcm-trust-anchor: "/srv/poe/pcm-roots.pem"
+  # For script:/absolute/path instead of file:, see the dropped-privilege example.
+  script:
+    timeout-seconds: 10
+    passthrough-env: []        # HOME and PATH are already forwarded
 ```
 
 A fully-commented template ships alongside the tool at
@@ -714,6 +909,10 @@ When `--type` is omitted the artefact family is auto-detected by sniffing the
 content (JSON object/array vs. CBOR tag/shape). Supplying `--type` forces a
 strict decode against that family; a structural mismatch is reported as an
 input error (exit code 2) rather than silently falling back.
+
+For a PCM, `print` shows parsed body fields, signature byte count, and
+issuer certificate subjects. Displaying these fields does not authenticate
+the PCM; use `verify-devid` for that.
 
 For a `signed-corim` the tool surfaces the COSE algorithm, `kid`, signer
 name, refresh URI, the `x5chain` subject CNs (in order), the CoRIM validity

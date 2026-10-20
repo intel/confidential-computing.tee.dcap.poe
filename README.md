@@ -14,7 +14,7 @@ The repository provides two command-line tools and one C++ library:
 
 | Component | Purpose |
 |---|---|
-| [`poe-gen-tool`](poe-gen-tool/README.md) | Extracts platform identities and generates/signs POE CoRIMs |
+| [`poe-gen-tool`](poe-gen-tool/README.md) | Extracts platform identities, checks device-ID provenance, and generates/signs POE CoRIMs |
 | [`poe-eval-tool`](poe-eval-tool/README.md) | Verifies a signed POE CoRIM against a TEE quote and identifies the platform owner |
 | [`poe-eval-lib`](poe-eval-lib/README.md) | C++ library implementing the core POE verification logic; `poe-eval-tool` is built on top of it, and applications can embed it directly |
 
@@ -35,6 +35,7 @@ included) is the top-level `Makefile`:
 make              # release build of every component
 make DEBUG=1      # debug build
 make test         # build + run every component's unit tests
+make test PARALLEL=4  # limit both build and test concurrency
 ```
 
 Build a single component (useful while iterating):
@@ -74,7 +75,9 @@ libraries under `build/bin/` and `build/lib/`. See
 
 Used by a platform owner to extract platform identities (from a Platform
 Manifest, PCK Certificate, or SGX/TD Quote) and to generate and sign the
-resulting Platform Ownership Endorsement.
+resulting Platform Ownership Endorsement. Its separate `verify-devid`
+command authenticates PCMs and/or checks device-ID membership against an
+operator-controlled provider.
 
 For more details, see the [tool's README.md](poe-gen-tool/README.md).
 
