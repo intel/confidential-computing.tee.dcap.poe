@@ -36,6 +36,11 @@ constexpr std::string_view VER_PRODUCTNAME_STR = "poe-gen-tool";
 constexpr std::string_view STRPRODUCTVER = constants::kToolVersion;
 
 namespace {
+
+constexpr char CONFIG_OPTION_HELP[] =
+    "Config file (default: $POE_GEN_TOOL_CONFIG, then the"
+    " packaged location, then next to the executable)";
+
 cxxopts::Options create_root_options() {
     cxxopts::Options options(std::string(VER_PRODUCTNAME_STR),
                              "Intel(R) Platform Ownership Endorsement Generator");
@@ -67,8 +72,7 @@ cxxopts::Options create_generate_options() {
         "         [-o|--out <file>] <platform_identifiers.json>");
     options.add_options()
         ("h,help",           "Show this help message")
-        ("c,config",         "Config file (default: $POE_GEN_TOOL_CONFIG, then the"
-                             " packaged location, then next to the executable)",
+        ("c,config",         CONFIG_OPTION_HELP,
          cxxopts::value<std::string>())
         ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
@@ -412,7 +416,7 @@ cxxopts::Options create_prepare_options() {
          cxxopts::value<InputType>())
         ("d,deviceids",
          "Include the deviceIds (PRIDs) array (pm type only)")
-        ("c,config",         "Config file (default: poe-gen-tool.cfg)",
+        ("c,config",         CONFIG_OPTION_HELP,
          cxxopts::value<std::string>())
         ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
@@ -472,7 +476,7 @@ cxxopts::Options create_issue_options() {
          cxxopts::value<InputType>())
         ("d,deviceids",
          "Include the deviceIds (PRIDs) array (pm type only)")
-        ("c,config",         "Config file (default: poe-gen-tool.cfg)",
+        ("c,config",         CONFIG_OPTION_HELP,
          cxxopts::value<std::string>())
         ("S,signer-name",    "CoRIM signer name (overrides config; falls back to x5chain leaf CN)",
          cxxopts::value<std::string>())
@@ -527,7 +531,7 @@ cxxopts::Options create_verify_devid_options() {
         ("t,type",
          "Type of the input file (autodetected when omitted). One of: identifiers | pcm",
          cxxopts::value<VerifyDevidInputType>())
-        ("config", "Configuration file", cxxopts::value<std::string>())
+        ("c,config", CONFIG_OPTION_HELP, cxxopts::value<std::string>())
         ("trusted-devid-provider", "Trusted device-ID provider specification",
          cxxopts::value<std::string>())
         ("trusted-devid-provider-timeout", "Trusted device-ID provider timeout in seconds",

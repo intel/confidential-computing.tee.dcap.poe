@@ -191,6 +191,12 @@ TEST(VerifyDevidParseTest, TypeShortAlias_IsAccepted) {
     EXPECT_EQ(std::get<ParsedOptions>(result).verifyDevid.type, VerifyDevidInputType::kIdentifiers);
 }
 
+TEST(VerifyDevidParseTest, ConfigShortAlias_IsAccepted) {
+    auto result = runParse({"poe-gen-tool", "verify-devid", "-c", "verify.yml", "input"});
+    ASSERT_TRUE(std::holds_alternative<ParsedOptions>(result));
+    EXPECT_EQ(std::get<ParsedOptions>(result).verifyDevid.configFile, "verify.yml");
+}
+
 TEST(VerifyDevidParseTest, OutputShortAlias_IsAccepted) {
     auto result = runParse({"poe-gen-tool", "verify-devid", "-o", "result.json", "input"});
     ASSERT_TRUE(std::holds_alternative<ParsedOptions>(result));
