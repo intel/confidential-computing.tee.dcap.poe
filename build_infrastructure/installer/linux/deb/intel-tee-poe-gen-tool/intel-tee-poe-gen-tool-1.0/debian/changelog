@@ -1,5 +1,24 @@
 intel-tee-poe-gen-tool (9.9.9.9-1) unstable; urgency=low
 
-  * Initial release
+  * Release v1.28
+    See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.28 for full release notes.
+
+  * Key changes:
+    1. Added device-ID verification, including PCM parsing and source
+       authenticity validation, as a command.
+    2. Added file-backed and sandboxed script-backed device-ID providers and
+       serialization of annotated platform identifiers.
+    3. Updated the PoE CoRIM schema and generated PoE CoRIMs with ESP384.
+    4. Improved print output with parsed PCM fields and certificate subjects.
 
  -- Intel Confidential Computing Team <confidential.computing@intel.com>  Fri, 01 Jan 2100 00:00:00 +0000
+
+intel-tee-poe-gen-tool (1.27.100.1-all1) unstable; urgency=low
+
+  * Release v1.27
+    See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.27 for full release notes.
+
+  * Initial release of the Intel(R) Platform Ownership Endorsement Generator
+    tool, with RPM and DEB packaging.
+
+ -- Intel Confidential Computing Team <confidential.computing@intel.com>  Fri, 31 Jul 2026 00:00:00 +0000

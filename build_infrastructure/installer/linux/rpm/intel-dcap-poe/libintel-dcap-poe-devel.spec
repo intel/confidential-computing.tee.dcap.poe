@@ -38,4 +38,20 @@ echo "%dir %{_libdir}/cmake/libintel-dcap-poe" >> filelist
 
 %changelog
 *  @date@ Intel Confidential Computing Team <confidential.computing@intel.com> - @version@-1
-- Initial Release
+- Release v1.28
+	See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.28 for full release notes.
+
+- Key changes:
+	1. Added support for CoRIM profiles encoded as CBOR URI tags while retaining
+		 compatibility with legacy bare-string profiles, and accepted CoRIM kid
+		 values in either protected or unprotected COSE headers.
+	2. Centralized and hardened OpenSSL X.509 parsing, chain verification and RFC 3339
+		 timestamp validation.
+	3. Added ESP384 signature verification while retaining ES384 compatibility.
+
+* Fri Jul 31 2026 Intel Confidential Computing Team <confidential.computing@intel.com> - 1.27.100.1-1
+- Release v1.27
+	See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.27 for full release notes.
+
+- Initial release of the Intel(R) Platform Ownership Endorsement Evaluator C++
+	library development package, with RPM and DEB packaging.

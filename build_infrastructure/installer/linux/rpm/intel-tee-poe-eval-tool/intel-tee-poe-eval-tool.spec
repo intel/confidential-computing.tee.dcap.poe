@@ -84,4 +84,16 @@ fi
 
 %changelog
 *  @date@ Intel Confidential Computing Team <confidential.computing@intel.com> - @version@-1
-- Initial Release
+- Release v1.28
+    See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.28 for full release notes.
+
+- Key changes:
+    1. Added support for the updated PoE CoRIM schema.
+    2. Hardened CoRIM, certificate-chain and RFC 3339 validation.
+
+* Fri Jul 31 2026 Intel Confidential Computing Team <confidential.computing@intel.com> - 1.27.100.1-1
+- Release v1.27
+    See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.27 for full release notes.
+
+- Initial release of the Intel(R) Platform Ownership Endorsement Evaluator
+    tool, with RPM and DEB packaging.

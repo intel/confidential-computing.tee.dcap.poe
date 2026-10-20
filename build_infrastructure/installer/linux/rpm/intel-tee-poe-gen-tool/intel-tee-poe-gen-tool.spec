@@ -83,4 +83,20 @@ fi
 
 %changelog
 *  @date@ Intel Confidential Computing Team <confidential.computing@intel.com> - @version@-1
-- Initial Release
+- Release v1.28
+  See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.28 for full release notes.
+
+- Key changes:
+  1. Added device-ID verification, including PCM parsing and source
+      authenticity validation, as a command.
+  2. Added file-backed and sandboxed script-backed device-ID providers and
+      serialization of annotated platform identifiers.
+  3. Updated the PoE CoRIM schema and generated PoE CoRIMs with ESP384.
+  4. Improved print output with parsed PCM fields and certificate subjects.
+
+* Fri Jul 31 2026 Intel Confidential Computing Team <confidential.computing@intel.com> - 1.27.100.1-1
+- Release v1.27
+  See https://github.com/intel/confidential-computing.tee.dcap.poe/releases/tag/v1.27 for full release notes.
+
+- Initial release of the Intel(R) Platform Ownership Endorsement Generator
+    tool, with RPM and DEB packaging.
